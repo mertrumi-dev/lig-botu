@@ -2,9 +2,11 @@
 // Yeni komut eklemek: dosyasını oluştur, buraya ekle. Hem dispatcher hem deploy scripti bu listeyi kullanır.
 
 import type { SlashCommand } from "../types.ts";
+import { ayar } from "./ayar.ts";
 import { durum } from "./durum.ts";
+import { panel } from "./panel.ts";
 
-export const slashCommands: readonly SlashCommand[] = [durum];
+export const slashCommands: readonly SlashCommand[] = [durum, ayar, panel];
 
 export function buildCommandMap(): ReadonlyMap<string, SlashCommand> {
   const map = new Map<string, SlashCommand>();

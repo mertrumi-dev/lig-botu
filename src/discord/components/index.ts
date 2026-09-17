@@ -2,8 +2,9 @@
 // customId'ler "prefix:..." biçimindedir; dispatcher ilk ":"'ye kadar olan kısma göre eşleştirir.
 
 import type { ComponentHandler } from "../types.ts";
+import { kayitHandler } from "./kayit.ts";
 
-export const componentHandlers: readonly ComponentHandler[] = [];
+export const componentHandlers: readonly ComponentHandler[] = [kayitHandler];
 
 export function buildComponentMap(): ReadonlyMap<string, ComponentHandler> {
   const map = new Map<string, ComponentHandler>();

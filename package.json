@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node src/index.ts",
     "deploy": "node src/deploy-commands.ts",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
     "discord.js": "^14.27.0"

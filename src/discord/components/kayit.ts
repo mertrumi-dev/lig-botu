@@ -1,0 +1,454 @@
+// Kayıt akışı: buton → form → yetkili kanalı → onay/red.
+// customId'ler: kayit:apply | kayit:form | kayit:approve:<id> | kayit:reject:<id> | kayit:rejectform:<id>
+
+import {
+  AttachmentBuilder,
+  FileUploadBuilder,
+  LabelBuilder,
+  MessageFlags,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
+  type ButtonInteraction,
+  type Message,
+  type ModalSubmitInteraction,
+} from "discord.js";
+import { unlink } from "node:fs/promises";
+import {
+  DuplicateRegistrationError,
+  approve,
+  deletePending,
+  findActiveByGameId,
+  findActiveByUser,
+  findById,
+  insertPending,
+  reject,
+  setStaffMessageId,
+  type Player,
+} from "../../db/players.ts";
+import { getGuildSettings, type GuildSettings } from "../../db/settings.ts";
+import {
+  FORM_FIELDS,
+  KAYIT_IDS,
+  avatarAttachmentName,
+  buildStaffButtons,
+  buildStaffEmbed,
+  type DecisionInfo,
+} from "../../kayit/staffMessage.ts";
+import {
+  GAME_NAME_MAX,
+  GAME_NAME_MIN,
+  IMAGE_MAX_BYTES,
+  buildNickname,
+  imageExtension,
+  validateGameId,
+  validateGameName,
+  validateImage,
+} from "../../kayit/validation.ts";
+import { log } from "../../logger.ts";
+import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
+import { isStaff } from "../permissions.ts";
+import type { AppContext, ComponentHandler } from "../types.ts";
+
+export { KAYIT_IDS };
+
+const EPHEMERAL = { flags: MessageFlags.Ephemeral } as const;
+const NOT_CONFIGURED = "Kayıt sistemi henüz hazır değil (yetkili kanalı ayarlanmamış). Lütfen yetkililere haber ver.";
+const NO_PERMISSION = "Bu işlem için yetkin yok.";
+
+export const kayitHandler: ComponentHandler = {
+  prefix: "kayit",
+  async execute(interaction, ctx) {
+    const [, action, arg] = interaction.customId.split(":");
+    const playerId = arg ? Number.parseInt(arg, 10) : Number.NaN;
+
+    if (action === "apply" && interaction.isButton()) return handleApply(interaction, ctx);
+    if (action === "form" && interaction.isModalSubmit()) return handleForm(interaction, ctx);
+    if (action === "approve" && interaction.isButton() && Number.isInteger(playerId)) {
+      return handleApprove(interaction, ctx, playerId);
+    }
+    if (action === "reject" && interaction.isButton() && Number.isInteger(playerId)) {
+      return handleRejectButton(interaction, ctx, playerId);
+    }
+    if (action === "rejectform" && interaction.isModalSubmit() && Number.isInteger(playerId)) {
+      return handleRejectForm(interaction, ctx, playerId);
+    }
+
+    log.warn("Geçersiz kayıt customId", { customId: interaction.customId, userId: interaction.user.id });
+    await interaction.reply({ content: "Bu buton geçerli değil.", ...EPHEMERAL });
+  },
+};
+
+// ---------------------------------------------------------------- Oyuncu tarafı
+
+async function handleApply(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
+  const settings = getGuildSettings(ctx.db, interaction.guildId);
+  if (!settings.staffChannelId) {
+    await interaction.reply({ content: NOT_CONFIGURED, ...EPHEMERAL });
+    return;
+  }
+
+  const existing = findActiveByUser(ctx.db, interaction.guildId, interaction.user.id);
+  if (existing?.status === "approved") {
+    await interaction.reply({
+      content: `Zaten kayıtlısın: **${existing.gameName}${existing.gameId}**. İsim/ID değişikliği için yetkililere başvur.`,
+      ...EPHEMERAL,
+    });
+    return;
+  }
+  if (existing?.status === "pending") {
+    await interaction.reply({ content: "Kaydın yetkili onayında bekliyor. Onaylanınca haber verilecek.", ...EPHEMERAL });
+    return;
+  }
+
+  await interaction.showModal(buildRegistrationModal());
+}
+
+function buildRegistrationModal(): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId(KAYIT_IDS.form)
+    .setTitle("Lige Kayıt")
+    .addLabelComponents(
+      new LabelBuilder()
+        .setLabel("Oyun içi isim")
+        .setDescription("Oyundaki adın, birebir aynı yazılmalı.")
+        .setTextInputComponent(
+          new TextInputBuilder()
+            .setCustomId(FORM_FIELDS.name)
+            .setStyle(TextInputStyle.Short)
+            .setMinLength(GAME_NAME_MIN)
+            .setMaxLength(GAME_NAME_MAX)
+            .setRequired(true),
+        ),
+      new LabelBuilder()
+        .setLabel("Oyun içi ID")
+        .setDescription("# ile başlayan ID. Örnek: #c48f57")
+        .setTextInputComponent(
+          new TextInputBuilder()
+            .setCustomId(FORM_FIELDS.id)
+            .setStyle(TextInputStyle.Short)
+            .setMinLength(3)
+            .setMaxLength(13)
+            .setPlaceholder("#c48f57")
+            .setRequired(true),
+        ),
+      new LabelBuilder()
+        .setLabel("Profil resmi")
+        .setDescription("PNG, JPG veya WEBP; en fazla 8 MB.")
+        .setFileUploadComponent(
+          new FileUploadBuilder().setCustomId(FORM_FIELDS.image).setMinValues(1).setMaxValues(1).setRequired(true),
+        ),
+    );
+}
+
+async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext): Promise<void> {
+  // Resim indirme ağ işlemi; 3 sn sınırını aşmamak için önce "bekle" deriz.
+  await interaction.deferReply(EPHEMERAL);
+  const guildId = interaction.guildId;
+  const userId = interaction.user.id;
+
+  const settings = getGuildSettings(ctx.db, guildId);
+  if (!settings.staffChannelId) {
+    await interaction.editReply(NOT_CONFIGURED);
+    return;
+  }
+
+  const name = validateGameName(interaction.fields.getTextInputValue(FORM_FIELDS.name));
+  if (!name.ok) return void (await interaction.editReply(name.error));
+  const gameId = validateGameId(interaction.fields.getTextInputValue(FORM_FIELDS.id));
+  if (!gameId.ok) return void (await interaction.editReply(gameId.error));
+  const nickname = buildNickname(name.value, gameId.value);
+  if (!nickname.ok) return void (await interaction.editReply(nickname.error));
+
+  const attachment = interaction.fields.getUploadedFiles(FORM_FIELDS.image)?.first();
+  if (!attachment) return void (await interaction.editReply("Profil resmi yüklenmemiş."));
+  const image = validateImage(attachment.contentType, attachment.size);
+  if (!image.ok) return void (await interaction.editReply(image.error));
+
+  // Ön kontrol: kullanıcıya anlaşılır mesaj vermek için. Asıl kilit veritabanı indeksinde.
+  const byUser = findActiveByUser(ctx.db, guildId, userId);
+  if (byUser) {
+    await interaction.editReply(
+      byUser.status === "approved" ? "Zaten kayıtlısın." : "Kaydın yetkili onayında bekliyor.",
+    );
+    return;
+  }
+  if (findActiveByGameId(ctx.db, guildId, gameId.value)) {
+    await interaction.editReply(
+      `**${gameId.value}** ID'si başka bir kayıtta kullanılıyor. ID'ni kontrol et; sence hata varsa yetkililere başvur.`,
+    );
+    return;
+  }
+
+  const fileName = `${userId}-${Date.now()}.${imageExtension(attachment.contentType!)}`;
+  let saved;
+  try {
+    saved = await saveUploadFromUrl(ctx.config.dataDir, "players", fileName, attachment.url, IMAGE_MAX_BYTES);
+  } catch (err) {
+    if (err instanceof UploadError) return void (await interaction.editReply(err.message));
+    throw err;
+  }
+
+  let player: Player;
+  try {
+    player = insertPending(ctx.db, {
+      guildId,
+      discordUserId: userId,
+      gameName: name.value,
+      gameId: gameId.value,
+      avatarPath: saved.relativePath,
+    });
+  } catch (err) {
+    await removeFile(saved.absolutePath);
+    if (err instanceof DuplicateRegistrationError) {
+      await interaction.editReply(
+        err.field === "discordUser" ? "Zaten aktif bir kaydın var." : `**${gameId.value}** ID'si başka bir kayıtta kullanılıyor.`,
+      );
+      return;
+    }
+    throw err;
+  }
+
+  const staffMessage = await postToStaffChannel(interaction, ctx, settings, player);
+  if (!staffMessage) {
+    // Yetkililere ulaşmayan başvuru "kayboldu" sanılmasın: geri al, kullanıcıya söyle.
+    deletePending(ctx.db, player.id);
+    await removeFile(saved.absolutePath);
+    await interaction.editReply("Başvurun yetkili kanalına iletilemedi. Lütfen yetkililere haber ver ve daha sonra tekrar dene.");
+    return;
+  }
+  setStaffMessageId(ctx.db, player.id, staffMessage.id);
+
+  log.info("Kayıt başvurusu alındı", { playerId: player.id, userId, gameId: gameId.value });
+  await interaction.editReply("Kaydın alındı ✅ Yetkililer onayladığında sana haber verilecek.");
+}
+
+async function postToStaffChannel(
+  interaction: ModalSubmitInteraction<"cached">,
+  ctx: AppContext,
+  settings: GuildSettings,
+  player: Player,
+): Promise<Message | null> {
+  try {
+    const channel = await interaction.guild.channels.fetch(settings.staffChannelId!);
+    if (!channel || !channel.isTextBased() || !channel.isSendable()) {
+      log.error("Yetkili kanalı bulunamadı veya yazılabilir değil", { channelId: settings.staffChannelId });
+      return null;
+    }
+    const file = new AttachmentBuilder(uploadAbsolutePath(ctx.config.dataDir, player.avatarPath), {
+      name: avatarAttachmentName(player),
+    });
+    return await channel.send({
+      embeds: [buildStaffEmbed(player, interaction.user.tag)],
+      components: [buildStaffButtons(player.id)],
+      files: [file],
+    });
+  } catch (err) {
+    log.error("Yetkili kanalına gönderim başarısız", { err, channelId: settings.staffChannelId, playerId: player.id });
+    return null;
+  }
+}
+
+async function removeFile(path: string): Promise<void> {
+  try {
+    await unlink(path);
+  } catch (err) {
+    log.warn("Dosya silinemedi", { err, path });
+  }
+}
+
+// ---------------------------------------------------------------- Yetkili tarafı
+
+async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppContext, playerId: number): Promise<void> {
+  const settings = getGuildSettings(ctx.db, interaction.guildId);
+  if (!isStaff(interaction.member, settings)) {
+    await interaction.reply({ content: NO_PERMISSION, ...EPHEMERAL });
+    return;
+  }
+  if (!settings.registeredRoleId) {
+    await interaction.reply({ content: "Önce `/ayar kayitli-rol` ile kayıtlı oyuncu rolünü ayarlayın.", ...EPHEMERAL });
+    return;
+  }
+
+  const player = findById(ctx.db, playerId);
+  if (!player || player.guildId !== interaction.guildId) {
+    await interaction.reply({ content: "Kayıt bulunamadı.", ...EPHEMERAL });
+    return;
+  }
+  if (player.status !== "pending") {
+    await interaction.reply({ content: alreadyDecidedText(player), ...EPHEMERAL });
+    return;
+  }
+
+  // Rol/takma ad işlemleri ağ çağrısı; önce butonu "işleniyor" durumuna al.
+  await interaction.deferUpdate();
+
+  if (!approve(ctx.db, playerId, interaction.user.id)) {
+    // Aynı anda başka bir yetkili işledi.
+    const fresh = findById(ctx.db, playerId);
+    await interaction.followUp({ content: fresh ? alreadyDecidedText(fresh) : "Kayıt bulunamadı.", ...EPHEMERAL });
+    return;
+  }
+
+  const warnings = await applyApprovalSideEffects(interaction, settings.registeredRoleId, player);
+  const decision: DecisionInfo = { status: "approved", decidedBy: interaction.user.id, warnings };
+  await updateStaffMessage(interaction.message, player, decision);
+
+  log.info("Kayıt onaylandı", { playerId, by: interaction.user.id, warnings });
+  await interaction.followUp({
+    content: warnings.length === 0 ? "Onaylandı ✅" : `Onaylandı, ancak:\n${warnings.map((w) => `⚠️ ${w}`).join("\n")}`,
+    ...EPHEMERAL,
+  });
+}
+
+/** Rol ver, takma ad ayarla, DM gönder. Hiçbiri onayı geri almaz; sorunlar uyarı olarak döner. */
+async function applyApprovalSideEffects(
+  interaction: ButtonInteraction<"cached">,
+  registeredRoleId: string,
+  player: Player,
+): Promise<string[]> {
+  const warnings: string[] = [];
+  const nickname = `${player.gameName}${player.gameId}`;
+
+  const member = await interaction.guild.members.fetch(player.discordUserId).catch(() => null);
+  if (!member) {
+    warnings.push("Oyuncu sunucuda bulunamadı; rol ve takma ad verilemedi.");
+    return warnings;
+  }
+
+  try {
+    await member.roles.add(registeredRoleId, `Kayıt onayı #${player.id}`);
+  } catch (err) {
+    log.warn("Rol verilemedi", { err, playerId: player.id, roleId: registeredRoleId });
+    warnings.push("Rol verilemedi. Botun rolü, kayıtlı rolünün üstünde mi ve 'Rolleri Yönet' izni var mı kontrol edin.");
+  }
+
+  try {
+    await member.setNickname(nickname, `Kayıt onayı #${player.id}`);
+  } catch (err) {
+    log.warn("Takma ad ayarlanamadı", { err, playerId: player.id });
+    warnings.push(
+      member.id === interaction.guild.ownerId
+        ? "Takma ad ayarlanamadı: sunucu sahibinin takma adını Discord kimseye değiştirtmez."
+        : "Takma ad ayarlanamadı. Botun rolü oyuncunun en yüksek rolünün üstünde mi ve 'Takma Adları Yönet' izni var mı kontrol edin.",
+    );
+  }
+
+  await member
+    .send(
+      `TPL lig kaydın onaylandı ✅\nOyun içi isim: **${player.gameName}**\nOyun ID: **${player.gameId}**\nSunucudaki takma adın **${nickname}** olarak ayarlandı.`,
+    )
+    .catch(() => log.debug("Onay DM'i gönderilemedi (DM kapalı olabilir)", { userId: player.discordUserId }));
+
+  return warnings;
+}
+
+async function handleRejectButton(
+  interaction: ButtonInteraction<"cached">,
+  ctx: AppContext,
+  playerId: number,
+): Promise<void> {
+  const settings = getGuildSettings(ctx.db, interaction.guildId);
+  if (!isStaff(interaction.member, settings)) {
+    await interaction.reply({ content: NO_PERMISSION, ...EPHEMERAL });
+    return;
+  }
+  const player = findById(ctx.db, playerId);
+  if (!player || player.guildId !== interaction.guildId) {
+    await interaction.reply({ content: "Kayıt bulunamadı.", ...EPHEMERAL });
+    return;
+  }
+  if (player.status !== "pending") {
+    await interaction.reply({ content: alreadyDecidedText(player), ...EPHEMERAL });
+    return;
+  }
+
+  await interaction.showModal(
+    new ModalBuilder()
+      .setCustomId(KAYIT_IDS.rejectForm(playerId))
+      .setTitle(`Kaydı Reddet #${playerId}`)
+      .addLabelComponents(
+        new LabelBuilder()
+          .setLabel("Red sebebi")
+          .setDescription("Oyuncuya DM ile iletilir.")
+          .setTextInputComponent(
+            new TextInputBuilder()
+              .setCustomId(FORM_FIELDS.reason)
+              .setStyle(TextInputStyle.Paragraph)
+              .setMinLength(3)
+              .setMaxLength(300)
+              .setRequired(true),
+          ),
+      ),
+  );
+}
+
+async function handleRejectForm(
+  interaction: ModalSubmitInteraction<"cached">,
+  ctx: AppContext,
+  playerId: number,
+): Promise<void> {
+  await interaction.deferReply(EPHEMERAL);
+  const settings = getGuildSettings(ctx.db, interaction.guildId);
+  if (!isStaff(interaction.member, settings)) {
+    await interaction.editReply(NO_PERMISSION);
+    return;
+  }
+
+  const reason = interaction.fields.getTextInputValue(FORM_FIELDS.reason).trim();
+  const player = findById(ctx.db, playerId);
+  if (!player || player.guildId !== interaction.guildId) {
+    await interaction.editReply("Kayıt bulunamadı.");
+    return;
+  }
+  if (!reject(ctx.db, playerId, interaction.user.id, reason)) {
+    const fresh = findById(ctx.db, playerId);
+    await interaction.editReply(fresh ? alreadyDecidedText(fresh) : "Kayıt bulunamadı.");
+    return;
+  }
+
+  const decision: DecisionInfo = { status: "rejected", decidedBy: interaction.user.id, reason };
+  const staffMessage = interaction.message ?? (await fetchStaffMessage(interaction, settings, player));
+  if (staffMessage) await updateStaffMessage(staffMessage, player, decision);
+  else log.warn("Red sonrası yetkili mesajı güncellenemedi", { playerId });
+
+  const user = await interaction.client.users.fetch(player.discordUserId).catch(() => null);
+  await user
+    ?.send(`TPL lig kaydın reddedildi ❌\nSebep: ${reason}\nBilgilerini düzeltip yeniden kayıt olabilirsin.`)
+    .catch(() => log.debug("Red DM'i gönderilemedi (DM kapalı olabilir)", { userId: player.discordUserId }));
+
+  log.info("Kayıt reddedildi", { playerId, by: interaction.user.id });
+  await interaction.editReply("Reddedildi ❌ Oyuncuya sebep iletildi (DM'i açıksa).");
+}
+
+// ---------------------------------------------------------------- Yardımcılar
+
+function alreadyDecidedText(player: Player): string {
+  if (player.status === "approved") return `Bu kayıt zaten onaylanmış${player.decidedBy ? ` (<@${player.decidedBy}>)` : ""}.`;
+  if (player.status === "rejected") return `Bu kayıt zaten reddedilmiş${player.decidedBy ? ` (<@${player.decidedBy}>)` : ""}.`;
+  return "Bu kayıt hâlâ beklemede.";
+}
+
+async function updateStaffMessage(message: Message, player: Player, decision: DecisionInfo): Promise<void> {
+  const tag = message.embeds[0]?.fields.find((f) => f.name === "Discord")?.value.match(/\((.+)\)$/)?.[1] ?? "?";
+  try {
+    await message.edit({ embeds: [buildStaffEmbed(player, tag, decision)], components: [] });
+  } catch (err) {
+    log.warn("Yetkili mesajı güncellenemedi", { err, playerId: player.id, messageId: message.id });
+  }
+}
+
+async function fetchStaffMessage(
+  interaction: ModalSubmitInteraction<"cached">,
+  settings: GuildSettings,
+  player: Player,
+): Promise<Message | null> {
+  if (!settings.staffChannelId || !player.staffMessageId) return null;
+  try {
+    const channel = await interaction.guild.channels.fetch(settings.staffChannelId);
+    if (!channel || !channel.isTextBased()) return null;
+    return await channel.messages.fetch(player.staffMessageId);
+  } catch {
+    return null;
+  }
+}

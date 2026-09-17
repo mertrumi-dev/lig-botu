@@ -1,0 +1,157 @@
+// Oyuncu kayıtları deposu. Tüm sorgular senkron; tekillik veritabanı indeksleriyle garanti edilir.
+
+import type { Database } from "./index.ts";
+
+export type PlayerStatus = "pending" | "approved" | "rejected";
+
+export interface Player {
+  readonly id: number;
+  readonly guildId: string;
+  readonly discordUserId: string;
+  readonly gameName: string;
+  readonly gameId: string;
+  readonly avatarPath: string;
+  readonly status: PlayerStatus;
+  readonly staffMessageId: string | null;
+  readonly decidedBy: string | null;
+  readonly decidedAt: string | null;
+  readonly rejectReason: string | null;
+  readonly createdAt: string;
+}
+
+interface Row {
+  id: number;
+  guild_id: string;
+  discord_user_id: string;
+  game_name: string;
+  game_id: string;
+  avatar_path: string;
+  status: PlayerStatus;
+  staff_message_id: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  reject_reason: string | null;
+  created_at: string;
+}
+
+const COLUMNS =
+  "id, guild_id, discord_user_id, game_name, game_id, avatar_path, status, staff_message_id, decided_by, decided_at, reject_reason, created_at";
+
+function toPlayer(row: Row): Player {
+  return {
+    id: row.id,
+    guildId: row.guild_id,
+    discordUserId: row.discord_user_id,
+    gameName: row.game_name,
+    gameId: row.game_id,
+    avatarPath: row.avatar_path,
+    status: row.status,
+    staffMessageId: row.staff_message_id,
+    decidedBy: row.decided_by,
+    decidedAt: row.decided_at,
+    rejectReason: row.reject_reason,
+    createdAt: row.created_at,
+  };
+}
+
+/** Aynı Discord hesabı veya aynı oyun ID'si ile aktif kayıt varken ekleme denenirse fırlatılır. */
+export class DuplicateRegistrationError extends Error {
+  override readonly name = "DuplicateRegistrationError";
+  readonly field: "discordUser" | "gameId";
+  constructor(field: "discordUser" | "gameId") {
+    super(`Aktif kayıt zaten var: ${field}`);
+    this.field = field;
+  }
+}
+
+export function findActiveByUser(db: Database, guildId: string, discordUserId: string): Player | null {
+  const row = db
+    .prepare(
+      `SELECT ${COLUMNS} FROM players
+       WHERE guild_id = ? AND discord_user_id = ? AND status IN ('pending', 'approved')`,
+    )
+    .get(guildId, discordUserId) as Row | undefined;
+  return row ? toPlayer(row) : null;
+}
+
+export function findActiveByGameId(db: Database, guildId: string, gameId: string): Player | null {
+  const row = db
+    .prepare(
+      `SELECT ${COLUMNS} FROM players
+       WHERE guild_id = ? AND game_id = ? AND status IN ('pending', 'approved')`,
+    )
+    .get(guildId, gameId) as Row | undefined;
+  return row ? toPlayer(row) : null;
+}
+
+export function findById(db: Database, id: number): Player | null {
+  const row = db.prepare(`SELECT ${COLUMNS} FROM players WHERE id = ?`).get(id) as Row | undefined;
+  return row ? toPlayer(row) : null;
+}
+
+export interface NewRegistration {
+  readonly guildId: string;
+  readonly discordUserId: string;
+  readonly gameName: string;
+  readonly gameId: string;
+  readonly avatarPath: string;
+}
+
+export function insertPending(db: Database, reg: NewRegistration): Player {
+  try {
+    const result = db
+      .prepare(
+        `INSERT INTO players (guild_id, discord_user_id, game_name, game_id, avatar_path, status)
+         VALUES (?, ?, ?, ?, ?, 'pending')`,
+      )
+      .run(reg.guildId, reg.discordUserId, reg.gameName, reg.gameId, reg.avatarPath);
+    return findById(db, Number(result.lastInsertRowid))!;
+  } catch (err) {
+    // SQLite mesajı: "UNIQUE constraint failed: players.guild_id, players.discord_user_id" (sütun adları, indeks adı değil)
+    const message = (err as Error).message;
+    if (message.includes("UNIQUE constraint failed")) {
+      if (message.includes("players.discord_user_id")) throw new DuplicateRegistrationError("discordUser");
+      if (message.includes("players.game_id")) throw new DuplicateRegistrationError("gameId");
+    }
+    throw err;
+  }
+}
+
+export function setStaffMessageId(db: Database, id: number, staffMessageId: string): void {
+  db.prepare(
+    `UPDATE players SET staff_message_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+  ).run(staffMessageId, id);
+}
+
+/** Yalnızca 'pending' durumundaki kaydı onaylar. İki yetkili aynı anda basarsa yalnızca biri true alır. */
+export function approve(db: Database, id: number, decidedBy: string): boolean {
+  const result = db
+    .prepare(
+      `UPDATE players
+       SET status = 'approved', decided_by = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       WHERE id = ? AND status = 'pending'`,
+    )
+    .run(decidedBy, id);
+  return result.changes === 1;
+}
+
+/** Yalnızca 'pending' durumundaki kaydı reddeder. */
+export function reject(db: Database, id: number, decidedBy: string, reason: string): boolean {
+  const result = db
+    .prepare(
+      `UPDATE players
+       SET status = 'rejected', decided_by = ?, reject_reason = ?,
+           decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       WHERE id = ? AND status = 'pending'`,
+    )
+    .run(decidedBy, reason, id);
+  return result.changes === 1;
+}
+
+/** Yetkili kanalına iletilemeyen başvuruyu geri alır (yalnızca bekleyen kayıt silinir). */
+export function deletePending(db: Database, id: number): boolean {
+  const result = db.prepare("DELETE FROM players WHERE id = ? AND status = 'pending'").run(id);
+  return result.changes === 1;
+}
