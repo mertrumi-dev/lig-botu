@@ -10,19 +10,13 @@ Mamoball TPL ligi için Discord yönetim botu.
 ## Kurulum
 
 1. `.env.example` dosyasını `.env` adıyla kopyala ve değerleri doldur (token, uygulama ID, sunucu ID).
-2. Komutları Discord sunucusuna kaydet (komut listesi değiştiğinde tekrar çalıştırılır):
+2. Komutları Discord sunucusuna kaydet (komut listesi değiştiğinde tekrar çalıştırılır): `deploy.cmd` dosyasına çift tıkla
+   (veya terminalde `npm run deploy`).
+3. Botu başlat: `bot.cmd` dosyasına çift tıkla (veya terminalde `npm start`).
+   Durdurmak için pencerede `Ctrl+C`.
 
-   ```bash
-   npm run deploy
-   ```
-
-3. Botu başlat:
-
-   ```bash
-   npm start
-   ```
-
-   Durdurmak için terminalde `Ctrl+C`.
+Not: Windows PowerShell'de `npm` komutu "running scripts is disabled" hatası verirse `.cmd` dosyalarını kullan;
+bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`DISCORD_GUILD_ID`) komutları yeniden kaydet.
 
 ## Komutlar
 
