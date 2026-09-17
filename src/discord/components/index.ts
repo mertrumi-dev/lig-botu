@@ -1,0 +1,25 @@
+// Buton / menü / form işleyicilerinin tek listesi.
+// customId'ler "prefix:..." biçimindedir; dispatcher ilk ":"'ye kadar olan kısma göre eşleştirir.
+
+import type { ComponentHandler } from "../types.ts";
+
+export const componentHandlers: readonly ComponentHandler[] = [];
+
+export function buildComponentMap(): ReadonlyMap<string, ComponentHandler> {
+  const map = new Map<string, ComponentHandler>();
+  for (const handler of componentHandlers) {
+    if (handler.prefix.includes(":")) {
+      throw new Error(`Component prefix ":" içeremez: ${handler.prefix}`);
+    }
+    if (map.has(handler.prefix)) {
+      throw new Error(`Aynı prefix ile iki component handler tanımlı: ${handler.prefix}`);
+    }
+    map.set(handler.prefix, handler);
+  }
+  return map;
+}
+
+export function customIdPrefix(customId: string): string {
+  const index = customId.indexOf(":");
+  return index === -1 ? customId : customId.slice(0, index);
+}

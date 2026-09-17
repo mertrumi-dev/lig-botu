@@ -1,0 +1,16 @@
+# Bağımlılıklar
+node_modules/
+
+# Sırlar — token burada durur, asla commit'lenmez
+.env
+.env.*
+!.env.example
+
+# Çalışma verisi: veritabanı, yüklenen resimler, loglar
+data/
+*.log
+
+# İşletim sistemi / editör
+Thumbs.db
+.DS_Store
+.vscode/
