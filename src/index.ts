@@ -1,14 +1,16 @@
 // Giriş noktası. Başlangıç sırası:
 //   1. config (.env) → 2. logger → 3. veritabanı + migration → 4. Discord istemcisi
-//   → 5. dispatcher (tek listener) → 6. login → 7. hazır
+//   → 5. dispatcher (tek listener) → 6. login → 7. hazır → 8. haftalık paylaşım döngüsü
 // Kapanış: SIGINT/SIGTERM (Ctrl+C) → Discord bağlantısı kapatılır → veritabanı kapatılır → çıkış.
 
+import { Events } from "discord.js";
 import { join } from "node:path";
 import { ConfigError, loadConfig } from "./config.ts";
 import { openDatabase } from "./db/index.ts";
 import { createClient } from "./discord/client.ts";
 import { registerInteractionDispatcher } from "./discord/interactions.ts";
 import type { AppContext } from "./discord/types.ts";
+import { startScheduler, stopScheduler } from "./lig/scheduler.ts";
 import { closeFile, enableFile, log, setLevel } from "./logger.ts";
 
 const SHUTDOWN_TIMEOUT_MS = 5_000;
@@ -24,12 +26,14 @@ async function main(): Promise<void> {
   const ctx: AppContext = { config, db, client, startedAt: Date.now() };
 
   registerInteractionDispatcher(ctx);
+  client.once(Events.ClientReady, () => startScheduler(ctx));
 
   let shuttingDown = false;
   const shutdown = (reason: string, exitCode = 0): void => {
     if (shuttingDown) return;
     shuttingDown = true;
     log.info("Kapanış başladı", { reason });
+    stopScheduler();
 
     // Kapanış takılırsa (ör. ağ) süreci yine de bitir.
     const forceExit = setTimeout(() => {

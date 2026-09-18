@@ -60,6 +60,9 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   tek sayıda takımda haftalık "bay"), tüm program fikstür kanalına, başlangıç puan durumu (0) puan durumu kanalına atılır.
   1. hafta, başlatmadan sonraki ilk **Pazartesi 02:00 (TR)**; sonra her hafta aynı saatte sıradaki hafta + güncel puan durumu.
   Puan 3/1/0; sıralama puan → averaj → atılan gol → isim. Başladıktan sonra takımlar değiştirilemez.
+- **Haftalık paylaşım:** bot her dakika sırası gelen ligleri kontrol eder; Pazartesi 02:00 (TR) sıradaki haftanın fikstürünü fikstür
+  kanalına, güncel puan durumunu puan durumu kanalına atar. Bot o saatte kapalıysa açılınca hemen telafi eder (kaçan haftalar sırayla).
+  Kanal yazılamıyorsa hafta atlanmaz, 1 saat sonra yeniden denenir. Son hafta atıldıktan bir hafta sonra son puan durumu ile döngü biter.
 
 ## Dosyalar
 
