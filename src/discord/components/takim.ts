@@ -5,14 +5,15 @@
 import {
   FileUploadBuilder,
   LabelBuilder,
-  MessageFlags,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
   UserSelectMenuBuilder,
   userMention,
   type ButtonInteraction,
+  type EmbedBuilder,
   type Message,
+  type MessageComponentInteraction,
   type ModalSubmitInteraction,
 } from "discord.js";
 import { unlink } from "node:fs/promises";
@@ -56,13 +57,24 @@ import {
 } from "../../takim/validation.ts";
 import { isStaff } from "../permissions.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
+import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
 
 export { TAKIM_IDS };
 
-const EPHEMERAL = { flags: MessageFlags.Ephemeral } as const;
-const CLOSED = "Takım başvuruları şu an kapalı.";
-const NOT_REGISTERED = "Takım başvurusu için önce lige kayıt olmalısın (kayıt kanalındaki butonu kullan).";
-const NO_PERMISSION = "Bu işlem için yetkin yok.";
+type Payload = { embeds: EmbedBuilder[] };
+type Replyable = MessageComponentInteraction<"cached"> | ModalSubmitInteraction<"cached">;
+
+const APPLY_FAILED = "Başvuru yapılamadı";
+const CLOSED = msg.warning("Takım başvuruları kapalı", "Şu an yeni başvuru veya düzenleme yapılamıyor.");
+const NOT_REGISTERED = msg.error("Takım başvurusu için önce lige kayıt olmalısın (kayıt kanalındaki butonu kullan).", APPLY_FAILED);
+const NO_PERMISSION = msg.error("Bu işlem için yetkin yok.", "Yetki yok");
+const NOT_FOUND = msg.error("Başvuru bulunamadı.");
+
+/** Duruma göre (ertelenmiş/cevaplanmış ya da değil) kişiye özel cevap verir. */
+async function respond(interaction: Replyable, payload: Payload): Promise<void> {
+  if (interaction.deferred || interaction.replied) await interaction.editReply(payload);
+  else await interaction.reply({ ...payload, ...EPHEMERAL });
+}
 
 export const takimHandler: ComponentHandler = {
   prefix: "takim",
@@ -87,7 +99,7 @@ export const takimHandler: ComponentHandler = {
     }
 
     log.warn("Geçersiz takım customId", { customId: interaction.customId, userId: interaction.user.id });
-    await interaction.reply({ content: "Bu buton geçerli değil.", ...EPHEMERAL });
+    await respond(interaction, msg.error("Bu buton geçerli değil."));
   },
 };
 
@@ -98,8 +110,8 @@ interface Gate {
   readonly me: Player;
 }
 
-/** Başvuru açık mı ve kişi onaylı kayıtlı mı? Değilse kullanıcıya mesaj döner. */
-function gate(ctx: AppContext, guildId: string, userId: string): { ok: true; value: Gate } | { ok: false; error: string } {
+/** Başvuru açık mı ve kişi onaylı kayıtlı mı? Değilse kullanıcıya gösterilecek mesaj döner. */
+function gate(ctx: AppContext, guildId: string, userId: string): { ok: true; value: Gate } | { ok: false; error: Payload } {
   const season = getCurrentSeason(ctx.db, guildId);
   if (!season || !season.applicationsOpen) return { ok: false, error: CLOSED };
   const me = findActiveByUser(ctx.db, guildId, userId);
@@ -107,23 +119,26 @@ function gate(ctx: AppContext, guildId: string, userId: string): { ok: true; val
   return { ok: true, value: { season, me } };
 }
 
-function describeExisting(found: NonNullable<ReturnType<typeof findActiveByPlayer>>): string {
+function describeExisting(found: NonNullable<ReturnType<typeof findActiveByPlayer>>): Payload {
   const { application, role } = found;
-  if (application.status === "approved") return `**${application.name}** takımındasın (onaylı).`;
+  if (application.status === "approved") return msg.info("🏆 Takımın belli", `**${application.name}** takımındasın (onaylı).`);
   if (role === "player") {
-    return `**${application.name}** takımının başvurusunda oyuncu olarak görünüyorsun. Değişiklik için o takımın kaptanıyla konuş.`;
+    return msg.info(
+      "Zaten bir kadrodasın",
+      `**${application.name}** takımının başvurusunda oyuncu olarak görünüyorsun. Değişiklik için o takımın kaptanıyla konuş.`,
+    );
   }
-  return `Zaten bir başvurun var: **${application.name}**. Değiştirmek için **Başvurumu Düzenle** butonunu kullan.`;
+  return msg.info("Zaten bir başvurun var", `**${application.name}** — değiştirmek için **Başvurumu Düzenle** butonunu kullan.`);
 }
 
 // ---------------------------------------------------------------- Başvur / Düzenle
 
 async function handleApply(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
   const g = gate(ctx, interaction.guildId, interaction.user.id);
-  if (!g.ok) return void (await interaction.reply({ content: g.error, ...EPHEMERAL }));
+  if (!g.ok) return void (await respond(interaction, g.error));
 
   const existing = findActiveByPlayer(ctx.db, g.value.season.id, g.value.me.id);
-  if (existing) return void (await interaction.reply({ content: describeExisting(existing), ...EPHEMERAL }));
+  if (existing) return void (await respond(interaction, describeExisting(existing)));
 
   await interaction.showModal(buildTeamModal(TAKIM_IDS.form, `Sezon ${g.value.season.number} Takım Başvurusu`, {
     c1: [interaction.user.id],
@@ -132,14 +147,14 @@ async function handleApply(interaction: ButtonInteraction<"cached">, ctx: AppCon
 
 async function handleEditButton(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
   const g = gate(ctx, interaction.guildId, interaction.user.id);
-  if (!g.ok) return void (await interaction.reply({ content: g.error, ...EPHEMERAL }));
+  if (!g.ok) return void (await respond(interaction, g.error));
 
   const existing = findActiveByPlayer(ctx.db, g.value.season.id, g.value.me.id);
   if (!existing) {
-    return void (await interaction.reply({ content: "Henüz bir başvurun yok. Önce **Takım Başvurusu Yap**.", ...EPHEMERAL }));
+    return void (await respond(interaction, msg.info("Henüz bir başvurun yok", "Önce **Takım Başvurusu Yap** butonunu kullan.")));
   }
   if (existing.role === "player" || existing.application.status !== "pending") {
-    return void (await interaction.reply({ content: describeExisting(existing), ...EPHEMERAL }));
+    return void (await respond(interaction, describeExisting(existing)));
   }
 
   const roster = getRoster(ctx.db, existing.application.id);
@@ -217,8 +232,9 @@ async function handleForm(
   const userId = interaction.user.id;
 
   const g = gate(ctx, guildId, userId);
-  if (!g.ok) return void (await interaction.editReply(g.error));
+  if (!g.ok) return void (await respond(interaction, g.error));
   const { season, me } = g.value;
+  const fail = (text: string) => respond(interaction, msg.error(text, APPLY_FAILED));
 
   // Düzenleme: başvuru bekliyor olmalı ve kişi C1/C2 olmalı.
   let editing: TeamApplication | null = null;
@@ -226,12 +242,12 @@ async function handleForm(
     editing = findApplicationById(ctx.db, editAppId);
     const mine = findActiveByPlayer(ctx.db, season.id, me.id);
     if (!editing || editing.status !== "pending" || mine?.application.id !== editing.id || mine.role === "player") {
-      return void (await interaction.editReply("Bu başvuruyu düzenleyemezsin (bekleyen başvurun yok ya da kaptan değilsin)."));
+      return void (await fail("Bu başvuruyu düzenleyemezsin (bekleyen başvurun yok ya da kaptan değilsin)."));
     }
   }
 
   const name = validateTeamName(interaction.fields.getTextInputValue(TAKIM_FIELDS.name));
-  if (!name.ok) return void (await interaction.editReply(name.error));
+  if (!name.ok) return void (await fail(name.error));
 
   const roster = validateRosterSelection({
     submitterId: userId,
@@ -239,17 +255,17 @@ async function handleForm(
     c2: interaction.fields.getSelectedUsers(TAKIM_FIELDS.c2)?.first()?.id,
     players: [...(interaction.fields.getSelectedUsers(TAKIM_FIELDS.players)?.keys() ?? [])],
   });
-  if (!roster.ok) return void (await interaction.editReply(roster.errors.map((e) => `• ${e}`).join("\n")));
+  if (!roster.ok) return void (await fail(roster.errors.map((e) => `• ${e}`).join("\n")));
 
   const logoAttachment = interaction.fields.getUploadedFiles(TAKIM_FIELDS.logo)?.first() ?? null;
-  if (!logoAttachment && !editing) return void (await interaction.editReply("Takım logosu yüklenmemiş."));
+  if (!logoAttachment && !editing) return void (await fail("Takım logosu yüklenmemiş."));
   if (logoAttachment) {
     const image = validateImage(logoAttachment.contentType, logoAttachment.size);
-    if (!image.ok) return void (await interaction.editReply(image.error));
+    if (!image.ok) return void (await fail(image.error));
   }
 
   const resolved = resolveRoster(ctx, guildId, season, roster.value, editing?.id ?? null);
-  if (!resolved.ok) return void (await interaction.editReply(resolved.errors.map((e) => `• ${e}`).join("\n")));
+  if (!resolved.ok) return void (await fail(resolved.errors.map((e) => `• ${e}`).join("\n")));
 
   let newLogo: { relativePath: string; absolutePath: string } | null = null;
   if (logoAttachment) {
@@ -257,7 +273,7 @@ async function handleForm(
     try {
       newLogo = await saveUploadFromUrl(ctx.config.dataDir, "teams", fileName, logoAttachment.url, IMAGE_MAX_BYTES);
     } catch (err) {
-      if (err instanceof UploadError) return void (await interaction.editReply(err.message));
+      if (err instanceof UploadError) return void (await fail(err.message));
       throw err;
     }
   }
@@ -273,11 +289,17 @@ async function handleForm(
       });
       if (!ok) {
         if (newLogo) await removeFile(newLogo.absolutePath);
-        return void (await interaction.editReply("Başvuru artık düzenlenemiyor (durumu değişmiş)."));
+        return void (await fail("Başvuru artık düzenlenemiyor (durumu değişmiş)."));
       }
       if (newLogo) await removeFile(uploadAbsolutePath(ctx.config.dataDir, editing.logoPath));
       log.info("Takım başvurusu düzenlendi", { appId: editing.id, by: userId, season: season.number });
-      await interaction.editReply(`Başvurun güncellendi ✅ **${name.value}**\n${rosterLines(getRoster(ctx.db, editing.id))}`);
+      await interaction.editReply({
+        embeds: [
+          ui
+            .success("Başvurun güncellendi", `**${name.value}**`)
+            .addFields({ name: "Kadro", value: rosterLines(getRoster(ctx.db, editing.id)) }),
+        ],
+      });
     } else {
       const app = createApplication(ctx.db, {
         seasonId: season.id,
@@ -289,19 +311,26 @@ async function handleForm(
         roster: resolved.value,
       });
       log.info("Takım başvurusu alındı", { appId: app.id, by: userId, season: season.number, name: app.name });
-      await interaction.editReply(
-        `Başvurun alındı ✅ **${app.name}**\n${rosterLines(getRoster(ctx.db, app.id))}\n\nBaşvurular kapanana kadar **Başvurumu Düzenle** ile değiştirebilirsin.`,
-      );
+      await interaction.editReply({
+        embeds: [
+          ui
+            .success("Başvurun alındı", `**${app.name}** — Sezon ${season.number}`)
+            .addFields(
+              { name: "Kadro", value: rosterLines(getRoster(ctx.db, app.id)) },
+              { name: "Sırada ne var?", value: "Başvurular kapanana kadar **Başvurumu Düzenle** ile değiştirebilirsin. Kapanışta yetkililer onaylar; sonuç kaptanlara DM ile gelir." },
+            ),
+        ],
+      });
     }
   } catch (err) {
     if (newLogo) await removeFile(newLogo.absolutePath);
     if (err instanceof TeamNameTakenError) {
-      return void (await interaction.editReply(`**${name.value}** adı bu sezonda başka bir takım tarafından kullanılıyor.`));
+      return void (await fail(`**${name.value}** adı bu sezonda başka bir takım tarafından kullanılıyor.`));
     }
     if (err instanceof PlayerAlreadyInTeamError) {
       // Aynı anda başka bir başvuru aynı oyuncuyu aldı.
       const who = resolved.value.find((m) => m.playerId === err.playerId);
-      return void (await interaction.editReply(
+      return void (await fail(
         who ? `${userMention(who.discordUserId)} az önce başka bir takıma eklendi; kadroyu güncelleyip tekrar dene.` : "Kadrodaki bir oyuncu az önce başka bir takıma eklendi; tekrar dene.",
       ));
     }
@@ -355,20 +384,18 @@ async function loadForDecision(
   appId: number,
 ): Promise<{ app: TeamApplication; settings: GuildSettings } | null> {
   const settings = getGuildSettings(ctx.db, interaction.guildId);
-  const respond = async (content: string) =>
-    interaction.deferred ? interaction.editReply(content) : interaction.reply({ content, ...EPHEMERAL });
 
   if (!isStaff(interaction.member, settings)) {
-    await respond(NO_PERMISSION);
+    await respond(interaction, NO_PERMISSION);
     return null;
   }
   const app = findApplicationById(ctx.db, appId);
   if (!app || app.guildId !== interaction.guildId) {
-    await respond("Başvuru bulunamadı.");
+    await respond(interaction, NOT_FOUND);
     return null;
   }
   if (app.status !== "pending") {
-    await respond(alreadyDecidedText(app));
+    await respond(interaction, alreadyDecided(app));
     return null;
   }
   return { app, settings };
@@ -382,7 +409,7 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   await interaction.deferUpdate();
   if (!approveApplication(ctx.db, appId, interaction.user.id)) {
     const fresh = findApplicationById(ctx.db, appId);
-    await interaction.followUp({ content: fresh ? alreadyDecidedText(fresh) : "Başvuru bulunamadı.", ...EPHEMERAL });
+    await interaction.followUp({ ...(fresh ? alreadyDecided(fresh) : NOT_FOUND), ...EPHEMERAL });
     return;
   }
 
@@ -392,10 +419,8 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   await updateTeamStaffMessage(interaction.message, { ...app, status: "approved" }, roster, decision);
 
   log.info("Takım başvurusu onaylandı", { appId, by: interaction.user.id, roleId, warnings });
-  await interaction.followUp({
-    content: warnings.length === 0 ? `**${app.name}** onaylandı ✅` : `**${app.name}** onaylandı, ancak:\n${warnings.map((w) => `⚠️ ${w}`).join("\n")}`,
-    ...EPHEMERAL,
-  });
+  const done = ui.success("Takım onaylandı", `**${app.name}** ligde. ${roleId ? `Takım rolü <@&${roleId}> kadroya verildi.` : ""}`);
+  await interaction.followUp({ embeds: [withWarnings(done, warnings)], ...EPHEMERAL });
 }
 
 /** Takım rolünü oluştur, üyelere ver, kaptanlara DM. Sorunlar uyarı olarak döner; onay geri alınmaz. */
@@ -438,7 +463,13 @@ async function applyTeamApprovalSideEffects(
   }
 
   const captains = roster.filter((m) => m.role !== "player").map((m) => m.discordUserId);
-  await dmUsers(ctx, captains, `**${app.name}** takım başvurunuz onaylandı ✅ Takım rolü kadroya verildi.`);
+  await dmUsers(ctx, captains, {
+    embeds: [
+      ui
+        .success("Takım başvurunuz onaylandı", `**${app.name}** bu sezon ligde! Takım rolü kadroya verildi.`)
+        .addFields({ name: "Kadro", value: rosterLines(roster) }),
+    ],
+  });
 
   return { roleId, warnings };
 }
@@ -477,7 +508,7 @@ async function handleRejectForm(interaction: ModalSubmitInteraction<"cached">, c
   const roster = getRoster(ctx.db, appId); // red sonrası kadro silinir; önce al
   if (!rejectApplication(ctx.db, appId, interaction.user.id, reason)) {
     const fresh = findApplicationById(ctx.db, appId);
-    await interaction.editReply(fresh ? alreadyDecidedText(fresh) : "Başvuru bulunamadı.");
+    await interaction.editReply(fresh ? alreadyDecided(fresh) : NOT_FOUND);
     return;
   }
 
@@ -487,18 +518,25 @@ async function handleRejectForm(interaction: ModalSubmitInteraction<"cached">, c
   else log.warn("Red sonrası takım mesajı güncellenemedi", { appId });
 
   const captains = roster.filter((m) => m.role !== "player").map((m) => m.discordUserId);
-  await dmUsers(ctx, captains, `**${app.name}** takım başvurunuz reddedildi ❌\nSebep: ${reason}`);
+  await dmUsers(ctx, captains, {
+    embeds: [
+      ui
+        .error("Takım başvurunuz reddedildi", `**${app.name}** başvurusu yetkililer tarafından reddedildi. Kadrodaki oyuncular serbest kaldı.`)
+        .addFields({ name: "Sebep", value: reason }),
+    ],
+  });
 
   log.info("Takım başvurusu reddedildi", { appId, by: interaction.user.id });
-  await interaction.editReply(`**${app.name}** reddedildi ❌ Kaptanlara sebep iletildi (DM'leri açıksa). Oyuncular serbest kaldı.`);
+  await interaction.editReply(msg.success("Takım reddedildi", `**${app.name}** — kaptanlara sebep iletildi (DM'leri açıksa). Oyuncular serbest kaldı.`));
 }
 
 // ---------------------------------------------------------------- Yardımcılar
 
-function alreadyDecidedText(app: TeamApplication): string {
-  if (app.status === "approved") return `Bu başvuru zaten onaylanmış${app.decidedBy ? ` (${userMention(app.decidedBy)})` : ""}.`;
-  if (app.status === "rejected") return `Bu başvuru zaten reddedilmiş${app.decidedBy ? ` (${userMention(app.decidedBy)})` : ""}.`;
-  return "Bu başvuru hâlâ beklemede.";
+function alreadyDecided(app: TeamApplication): Payload {
+  const by = app.decidedBy ? ` (${userMention(app.decidedBy)})` : "";
+  if (app.status === "approved") return msg.info("Bu başvuru zaten işlenmiş", `✅ Onaylanmış${by}.`);
+  if (app.status === "rejected") return msg.info("Bu başvuru zaten işlenmiş", `❌ Reddedilmiş${by}.`);
+  return msg.info("Bu başvuru hâlâ beklemede");
 }
 
 async function updateTeamStaffMessage(
@@ -529,9 +567,9 @@ async function fetchStaffMessage(
   }
 }
 
-async function dmUsers(ctx: AppContext, userIds: readonly string[], text: string): Promise<void> {
+async function dmUsers(ctx: AppContext, userIds: readonly string[], payload: Payload): Promise<void> {
   for (const id of userIds) {
     const user = await ctx.client.users.fetch(id).catch(() => null);
-    await user?.send(text).catch(() => log.debug("DM gönderilemedi (DM kapalı olabilir)", { userId: id }));
+    await user?.send(payload).catch(() => log.debug("DM gönderilemedi (DM kapalı olabilir)", { userId: id }));
   }
 }

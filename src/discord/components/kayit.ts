@@ -5,7 +5,6 @@ import {
   AttachmentBuilder,
   FileUploadBuilder,
   LabelBuilder,
-  MessageFlags,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -49,12 +48,17 @@ import { log } from "../../logger.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { isStaff } from "../permissions.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
+import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
 
 export { KAYIT_IDS };
 
-const EPHEMERAL = { flags: MessageFlags.Ephemeral } as const;
-const NOT_CONFIGURED = "Kayıt sistemi henüz hazır değil (yetkili kanalı ayarlanmamış). Lütfen yetkililere haber ver.";
-const NO_PERMISSION = "Bu işlem için yetkin yok.";
+const NOT_CONFIGURED = msg.error(
+  "Kayıt sistemi henüz hazır değil (yetkili kanalı ayarlanmamış). Lütfen yetkililere haber ver.",
+  "Kayıt yapılamadı",
+);
+const NO_PERMISSION = msg.error("Bu işlem için yetkin yok.", "Yetki yok");
+const NOT_FOUND = msg.error("Kayıt bulunamadı.");
+const REG_FAILED = "Kayıt yapılamadı";
 
 export const kayitHandler: ComponentHandler = {
   prefix: "kayit",
@@ -75,29 +79,30 @@ export const kayitHandler: ComponentHandler = {
     }
 
     log.warn("Geçersiz kayıt customId", { customId: interaction.customId, userId: interaction.user.id });
-    await interaction.reply({ content: "Bu buton geçerli değil.", ...EPHEMERAL });
+    await interaction.reply({ ...msg.error("Bu buton geçerli değil."), ...EPHEMERAL });
   },
 };
 
 // ---------------------------------------------------------------- Oyuncu tarafı
 
+const ALREADY_APPROVED = (p: Player) =>
+  msg.info("🪪 Zaten kayıtlısın", `Kayıtlı bilgin: **${p.gameName}${p.gameId}**\nİsim/ID değişikliği için yetkililere başvur.`);
+const PENDING = msg.warning("Kaydın onay bekliyor", "Yetkililer onayladığında sana haber verilecek.");
+
 async function handleApply(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
   const settings = getGuildSettings(ctx.db, interaction.guildId);
   if (!settings.staffChannelId) {
-    await interaction.reply({ content: NOT_CONFIGURED, ...EPHEMERAL });
+    await interaction.reply({ ...NOT_CONFIGURED, ...EPHEMERAL });
     return;
   }
 
   const existing = findActiveByUser(ctx.db, interaction.guildId, interaction.user.id);
   if (existing?.status === "approved") {
-    await interaction.reply({
-      content: `Zaten kayıtlısın: **${existing.gameName}${existing.gameId}**. İsim/ID değişikliği için yetkililere başvur.`,
-      ...EPHEMERAL,
-    });
+    await interaction.reply({ ...ALREADY_APPROVED(existing), ...EPHEMERAL });
     return;
   }
   if (existing?.status === "pending") {
-    await interaction.reply({ content: "Kaydın yetkili onayında bekliyor. Onaylanınca haber verilecek.", ...EPHEMERAL });
+    await interaction.reply({ ...PENDING, ...EPHEMERAL });
     return;
   }
 
@@ -153,30 +158,28 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
     return;
   }
 
+  const fail = (text: string) => interaction.editReply(msg.error(text, REG_FAILED));
+
   const name = validateGameName(interaction.fields.getTextInputValue(FORM_FIELDS.name));
-  if (!name.ok) return void (await interaction.editReply(name.error));
+  if (!name.ok) return void (await fail(name.error));
   const gameId = validateGameId(interaction.fields.getTextInputValue(FORM_FIELDS.id));
-  if (!gameId.ok) return void (await interaction.editReply(gameId.error));
+  if (!gameId.ok) return void (await fail(gameId.error));
   const nickname = buildNickname(name.value, gameId.value);
-  if (!nickname.ok) return void (await interaction.editReply(nickname.error));
+  if (!nickname.ok) return void (await fail(nickname.error));
 
   const attachment = interaction.fields.getUploadedFiles(FORM_FIELDS.image)?.first();
-  if (!attachment) return void (await interaction.editReply("Profil resmi yüklenmemiş."));
+  if (!attachment) return void (await fail("Profil resmi yüklenmemiş."));
   const image = validateImage(attachment.contentType, attachment.size);
-  if (!image.ok) return void (await interaction.editReply(image.error));
+  if (!image.ok) return void (await fail(image.error));
 
   // Ön kontrol: kullanıcıya anlaşılır mesaj vermek için. Asıl kilit veritabanı indeksinde.
   const byUser = findActiveByUser(ctx.db, guildId, userId);
   if (byUser) {
-    await interaction.editReply(
-      byUser.status === "approved" ? "Zaten kayıtlısın." : "Kaydın yetkili onayında bekliyor.",
-    );
+    await interaction.editReply(byUser.status === "approved" ? ALREADY_APPROVED(byUser) : PENDING);
     return;
   }
   if (findActiveByGameId(ctx.db, guildId, gameId.value)) {
-    await interaction.editReply(
-      `**${gameId.value}** ID'si başka bir kayıtta kullanılıyor. ID'ni kontrol et; sence hata varsa yetkililere başvur.`,
-    );
+    await fail(`**${gameId.value}** ID'si başka bir kayıtta kullanılıyor. ID'ni kontrol et; sence hata varsa yetkililere başvur.`);
     return;
   }
 
@@ -185,7 +188,7 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
   try {
     saved = await saveUploadFromUrl(ctx.config.dataDir, "players", fileName, attachment.url, IMAGE_MAX_BYTES);
   } catch (err) {
-    if (err instanceof UploadError) return void (await interaction.editReply(err.message));
+    if (err instanceof UploadError) return void (await fail(err.message));
     throw err;
   }
 
@@ -201,7 +204,7 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
   } catch (err) {
     await removeFile(saved.absolutePath);
     if (err instanceof DuplicateRegistrationError) {
-      await interaction.editReply(
+      await fail(
         err.field === "discordUser" ? "Zaten aktif bir kaydın var." : `**${gameId.value}** ID'si başka bir kayıtta kullanılıyor.`,
       );
       return;
@@ -214,13 +217,20 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
     // Yetkililere ulaşmayan başvuru "kayboldu" sanılmasın: geri al, kullanıcıya söyle.
     deletePending(ctx.db, player.id);
     await removeFile(saved.absolutePath);
-    await interaction.editReply("Başvurun yetkili kanalına iletilemedi. Lütfen yetkililere haber ver ve daha sonra tekrar dene.");
+    await fail("Başvurun yetkili kanalına iletilemedi. Lütfen yetkililere haber ver ve daha sonra tekrar dene.");
     return;
   }
   setStaffMessageId(ctx.db, player.id, staffMessage.id);
 
   log.info("Kayıt başvurusu alındı", { playerId: player.id, userId, gameId: gameId.value });
-  await interaction.editReply("Kaydın alındı ✅ Yetkililer onayladığında sana haber verilecek.");
+  const done = ui
+    .success("Kaydın alındı", "Yetkililer onayladığında sana haber verilecek.")
+    .addFields(
+      { name: "Oyun içi isim", value: player.gameName, inline: true },
+      { name: "Oyun ID", value: player.gameId, inline: true },
+      { name: "Takma adın olacak", value: nickname.value, inline: true },
+    );
+  await interaction.editReply({ embeds: [done] });
 }
 
 async function postToStaffChannel(
@@ -262,21 +272,24 @@ async function removeFile(path: string): Promise<void> {
 async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppContext, playerId: number): Promise<void> {
   const settings = getGuildSettings(ctx.db, interaction.guildId);
   if (!isStaff(interaction.member, settings)) {
-    await interaction.reply({ content: NO_PERMISSION, ...EPHEMERAL });
+    await interaction.reply({ ...NO_PERMISSION, ...EPHEMERAL });
     return;
   }
   if (!settings.registeredRoleId) {
-    await interaction.reply({ content: "Önce `/ayar kayitli-rol` ile kayıtlı oyuncu rolünü ayarlayın.", ...EPHEMERAL });
+    await interaction.reply({
+      ...msg.error("Önce `/ayar kayitli-rol` ile kayıtlı oyuncu rolünü ayarlayın.", "Kayıtlı rolü ayarlanmamış"),
+      ...EPHEMERAL,
+    });
     return;
   }
 
   const player = findById(ctx.db, playerId);
   if (!player || player.guildId !== interaction.guildId) {
-    await interaction.reply({ content: "Kayıt bulunamadı.", ...EPHEMERAL });
+    await interaction.reply({ ...NOT_FOUND, ...EPHEMERAL });
     return;
   }
   if (player.status !== "pending") {
-    await interaction.reply({ content: alreadyDecidedText(player), ...EPHEMERAL });
+    await interaction.reply({ ...alreadyDecided(player), ...EPHEMERAL });
     return;
   }
 
@@ -286,7 +299,7 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   if (!approve(ctx.db, playerId, interaction.user.id)) {
     // Aynı anda başka bir yetkili işledi.
     const fresh = findById(ctx.db, playerId);
-    await interaction.followUp({ content: fresh ? alreadyDecidedText(fresh) : "Kayıt bulunamadı.", ...EPHEMERAL });
+    await interaction.followUp({ ...(fresh ? alreadyDecided(fresh) : NOT_FOUND), ...EPHEMERAL });
     return;
   }
 
@@ -295,10 +308,8 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   await updateStaffMessage(interaction.message, player, decision);
 
   log.info("Kayıt onaylandı", { playerId, by: interaction.user.id, warnings });
-  await interaction.followUp({
-    content: warnings.length === 0 ? "Onaylandı ✅" : `Onaylandı, ancak:\n${warnings.map((w) => `⚠️ ${w}`).join("\n")}`,
-    ...EPHEMERAL,
-  });
+  const done = ui.success("Kayıt onaylandı", `**${player.gameName}${player.gameId}** artık kayıtlı.`);
+  await interaction.followUp({ embeds: [withWarnings(done, warnings)], ...EPHEMERAL });
 }
 
 /** Rol ver, takma ad ayarla, DM gönder. Hiçbiri onayı geri almaz; sorunlar uyarı olarak döner. */
@@ -335,9 +346,17 @@ async function applyApprovalSideEffects(
   }
 
   await member
-    .send(
-      `TPL lig kaydın onaylandı ✅\nOyun içi isim: **${player.gameName}**\nOyun ID: **${player.gameId}**\nSunucudaki takma adın **${nickname}** olarak ayarlandı.`,
-    )
+    .send({
+      embeds: [
+        ui
+          .success("TPL lig kaydın onaylandı", "Artık ligde oynayabilir ve takım başvurularına katılabilirsin.")
+          .addFields(
+            { name: "Oyun içi isim", value: player.gameName, inline: true },
+            { name: "Oyun ID", value: player.gameId, inline: true },
+            { name: "Takma adın", value: nickname, inline: true },
+          ),
+      ],
+    })
     .catch(() => log.debug("Onay DM'i gönderilemedi (DM kapalı olabilir)", { userId: player.discordUserId }));
 
   return warnings;
@@ -350,16 +369,16 @@ async function handleRejectButton(
 ): Promise<void> {
   const settings = getGuildSettings(ctx.db, interaction.guildId);
   if (!isStaff(interaction.member, settings)) {
-    await interaction.reply({ content: NO_PERMISSION, ...EPHEMERAL });
+    await interaction.reply({ ...NO_PERMISSION, ...EPHEMERAL });
     return;
   }
   const player = findById(ctx.db, playerId);
   if (!player || player.guildId !== interaction.guildId) {
-    await interaction.reply({ content: "Kayıt bulunamadı.", ...EPHEMERAL });
+    await interaction.reply({ ...NOT_FOUND, ...EPHEMERAL });
     return;
   }
   if (player.status !== "pending") {
-    await interaction.reply({ content: alreadyDecidedText(player), ...EPHEMERAL });
+    await interaction.reply({ ...alreadyDecided(player), ...EPHEMERAL });
     return;
   }
 
@@ -398,12 +417,12 @@ async function handleRejectForm(
   const reason = interaction.fields.getTextInputValue(FORM_FIELDS.reason).trim();
   const player = findById(ctx.db, playerId);
   if (!player || player.guildId !== interaction.guildId) {
-    await interaction.editReply("Kayıt bulunamadı.");
+    await interaction.editReply(NOT_FOUND);
     return;
   }
   if (!reject(ctx.db, playerId, interaction.user.id, reason)) {
     const fresh = findById(ctx.db, playerId);
-    await interaction.editReply(fresh ? alreadyDecidedText(fresh) : "Kayıt bulunamadı.");
+    await interaction.editReply(fresh ? alreadyDecided(fresh) : NOT_FOUND);
     return;
   }
 
@@ -414,19 +433,26 @@ async function handleRejectForm(
 
   const user = await interaction.client.users.fetch(player.discordUserId).catch(() => null);
   await user
-    ?.send(`TPL lig kaydın reddedildi ❌\nSebep: ${reason}\nBilgilerini düzeltip yeniden kayıt olabilirsin.`)
+    ?.send({
+      embeds: [
+        ui
+          .error("TPL lig kaydın reddedildi", "Bilgilerini düzeltip yeniden kayıt olabilirsin.")
+          .addFields({ name: "Sebep", value: reason }),
+      ],
+    })
     .catch(() => log.debug("Red DM'i gönderilemedi (DM kapalı olabilir)", { userId: player.discordUserId }));
 
   log.info("Kayıt reddedildi", { playerId, by: interaction.user.id });
-  await interaction.editReply("Reddedildi ❌ Oyuncuya sebep iletildi (DM'i açıksa).");
+  await interaction.editReply(msg.success("Kayıt reddedildi", "Oyuncuya sebep iletildi (DM'i açıksa)."));
 }
 
 // ---------------------------------------------------------------- Yardımcılar
 
-function alreadyDecidedText(player: Player): string {
-  if (player.status === "approved") return `Bu kayıt zaten onaylanmış${player.decidedBy ? ` (<@${player.decidedBy}>)` : ""}.`;
-  if (player.status === "rejected") return `Bu kayıt zaten reddedilmiş${player.decidedBy ? ` (<@${player.decidedBy}>)` : ""}.`;
-  return "Bu kayıt hâlâ beklemede.";
+function alreadyDecided(player: Player) {
+  const by = player.decidedBy ? ` (<@${player.decidedBy}>)` : "";
+  if (player.status === "approved") return msg.info("Bu kayıt zaten işlenmiş", `✅ Onaylanmış${by}.`);
+  if (player.status === "rejected") return msg.info("Bu kayıt zaten işlenmiş", `❌ Reddedilmiş${by}.`);
+  return msg.info("Bu kayıt hâlâ beklemede");
 }
 
 async function updateStaffMessage(message: Message, player: Player, decision: DecisionInfo): Promise<void> {

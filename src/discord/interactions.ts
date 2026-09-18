@@ -2,14 +2,17 @@
 // Tek bir "interactionCreate" listener'ı vardır; komutları isme, buton/menü/formları customId prefix'ine göre yönlendirir.
 // Her hata burada yakalanır: loglanır ve kullanıcıya stack trace içermeyen kısa bir mesaj gösterilir.
 
-import { Events, MessageFlags, type Interaction, type RepliableInteraction } from "discord.js";
+import { Events, type Interaction, type RepliableInteraction } from "discord.js";
 import { log } from "../logger.ts";
 import { buildCommandMap } from "./commands/index.ts";
 import { buildComponentMap, customIdPrefix } from "./components/index.ts";
 import type { AppContext, ComponentHandler, SlashCommand } from "./types.ts";
+import { EPHEMERAL, msg } from "./ui.ts";
 
-const GENERIC_ERROR = "Bir hata oluştu, işlem tamamlanamadı. Sorun sürerse yetkililere haber verin.";
-const WRONG_GUILD = "Bu bot yalnızca lig sunucusunda çalışır.";
+const GENERIC_ERROR = msg.error("Bir hata oluştu, işlem tamamlanamadı. Sorun sürerse yetkililere haber verin.", "Beklenmeyen hata");
+const WRONG_GUILD = msg.error("Bu bot yalnızca lig sunucusunda çalışır.");
+const UNKNOWN_COMMAND = msg.error("Bu komut artık mevcut değil.");
+const UNKNOWN_COMPONENT = msg.error("Bu buton artık geçerli değil.");
 
 let registered = false;
 
@@ -48,7 +51,7 @@ async function dispatch(
       const command = commands.get(interaction.commandName);
       if (!command) {
         log.warn("Bilinmeyen komut", { name: interaction.commandName, userId: interaction.user.id });
-        await safeReply(interaction, "Bu komut artık mevcut değil.");
+        await safeReply(interaction, UNKNOWN_COMMAND);
         return;
       }
       log.debug("Komut çalıştırılıyor", { name: interaction.commandName, userId: interaction.user.id });
@@ -61,7 +64,7 @@ async function dispatch(
       const handler = components.get(prefix);
       if (!handler) {
         log.warn("Bilinmeyen component", { customId: interaction.customId, userId: interaction.user.id });
-        await safeReply(interaction, "Bu buton artık geçerli değil.");
+        await safeReply(interaction, UNKNOWN_COMPONENT);
         return;
       }
       log.debug("Component işleniyor", { customId: interaction.customId, userId: interaction.user.id });
@@ -84,12 +87,12 @@ async function dispatch(
 }
 
 /** Interaction'ın durumuna göre (henüz cevaplanmadı / ertelendi / cevaplandı) uygun yolla, sadece kullanıcıya görünen mesaj gönderir. */
-async function safeReply(interaction: RepliableInteraction, content: string): Promise<void> {
+async function safeReply(interaction: RepliableInteraction, payload: ReturnType<typeof msg.error>): Promise<void> {
   try {
     if (interaction.deferred || interaction.replied) {
-      await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
+      await interaction.followUp({ ...payload, ...EPHEMERAL });
     } else {
-      await interaction.reply({ content, flags: MessageFlags.Ephemeral });
+      await interaction.reply({ ...payload, ...EPHEMERAL });
     }
   } catch (err) {
     // Interaction süresi dolmuş (3 sn) veya zaten kapanmış olabilir; bu noktada yapılacak bir şey yok.

@@ -1,13 +1,13 @@
 // /panel — butonlu panel mesajlarını kanala atar. Yalnızca "Sunucuyu Yönet" izni olanlar görür.
 //   /panel kayit   bulunulan kanala "Lige Kayıt Ol" butonu
+//   /panel takim   bulunulan kanala "Takım Başvurusu Yap" / "Başvurumu Düzenle" butonları
+// Onay cevabı yalnızca komutu yazana görünür: panel oyuncu kanalına gidiyor, oraya ikinci bir mesaj düşmesin.
 
 import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  EmbedBuilder,
   InteractionContextType,
-  MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
 } from "discord.js";
@@ -18,6 +18,7 @@ import { log } from "../../logger.ts";
 import { TAKIM_IDS } from "../../takim/staffMessage.ts";
 import { TEAM_SIZE_MAX, TEAM_SIZE_MIN } from "../../takim/validation.ts";
 import type { SlashCommand } from "../types.ts";
+import { EPHEMERAL, UI_COLORS, msg, ui, withWarnings } from "../ui.ts";
 
 export const panel: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -34,40 +35,40 @@ export const panel: SlashCommand = {
 
     const channel = interaction.channel;
     if (!channel || !channel.isSendable()) {
-      await interaction.reply({ content: "Bu kanala mesaj gönderemiyorum.", flags: MessageFlags.Ephemeral });
+      await interaction.reply({ ...msg.error("Bu kanala mesaj gönderemiyorum."), ...EPHEMERAL });
       return;
     }
 
     if (sub === "takim") {
       const season = getCurrentSeason(ctx.db, interaction.guildId);
-      const embed = new EmbedBuilder()
-        .setTitle(season ? `Sezon ${season.number} — Takım Başvurusu` : "Takım Başvurusu")
+      const embed = ui
+        .info(season ? `🏆 Sezon ${season.number} — Takım Başvurusu` : "🏆 Takım Başvurusu")
         .setDescription(
           [
             "**Takım Başvurusu Yap** butonuna bas; takım adını, logonu ve kadronu tek formda gir.",
             "",
-            `• Kadro: C1 kaptan + C2 kaptan + ${TEAM_SIZE_MIN - 2}-${TEAM_SIZE_MAX - 2} oyuncu (toplam ${TEAM_SIZE_MIN}-${TEAM_SIZE_MAX} kişi)`,
-            "• Herkes lige **kayıtlı** olmalı; bir oyuncu yalnızca **bir** takımda olabilir",
-            "• Başvuruyu C1 veya C2 kaptan gönderir; kapanışa kadar **Başvurumu Düzenle** ile değiştirebilir",
-            "• Başvurular kapandığında hepsi yetkili onayına gider",
+            `👥 **Kadro:** C1 kaptan + C2 kaptan + ${TEAM_SIZE_MIN - 2}-${TEAM_SIZE_MAX - 2} oyuncu (toplam ${TEAM_SIZE_MIN}-${TEAM_SIZE_MAX} kişi)`,
+            "🪪 Herkes lige **kayıtlı** olmalı; bir oyuncu yalnızca **bir** takımda olabilir",
+            "✏️ Başvuruyu C1 veya C2 kaptan gönderir; kapanışa kadar **Başvurumu Düzenle** ile değiştirebilir",
+            "🔒 Başvurular kapandığında hepsi yetkili onayına gider",
           ].join("\n"),
-        )
-        .setColor(0x3498db);
+        );
       const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(TAKIM_IDS.apply).setLabel("Takım Başvurusu Yap").setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId(TAKIM_IDS.edit).setLabel("Başvurumu Düzenle").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(TAKIM_IDS.apply).setLabel("Takım Başvurusu Yap").setEmoji("🏆").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(TAKIM_IDS.edit).setLabel("Başvurumu Düzenle").setEmoji("✏️").setStyle(ButtonStyle.Secondary),
       );
       await channel.send({ embeds: [embed], components: [row] });
       log.info("Takım paneli gönderildi", { channelId: channel.id, by: interaction.user.id });
-      const warning = season?.applicationsOpen
-        ? ""
-        : "\n⚠️ Başvurular şu an kapalı; `/basvuru ac sezon:<numara>` yapılana kadar buton çalışmaz.";
-      await interaction.reply({ content: `Takım paneli gönderildi.${warning}`, flags: MessageFlags.Ephemeral });
+
+      const confirm = ui.success("Takım paneli gönderildi");
+      withWarnings(confirm, season?.applicationsOpen ? [] : ["Başvurular şu an kapalı; `/basvuru ac sezon:<numara>` yapılana kadar buton çalışmaz."]);
+      await interaction.reply({ embeds: [confirm], ...EPHEMERAL });
       return;
     }
 
-    const embed = new EmbedBuilder()
-      .setTitle("Lige Kayıt")
+    const embed = ui
+      .info("🪪 Lige Kayıt")
+      .setColor(UI_COLORS.success)
       .setDescription(
         [
           "Ligde oynayabilmek için önce kayıt olmalısın.",
@@ -77,20 +78,16 @@ export const panel: SlashCommand = {
           "",
           "⚠️ İsim ve ID sonradan değiştirilemez; doğru girdiğinden emin ol.",
         ].join("\n"),
-      )
-      .setColor(0x2ecc71);
-
+      );
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(KAYIT_IDS.apply).setLabel("Lige Kayıt Ol").setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(KAYIT_IDS.apply).setLabel("Lige Kayıt Ol").setEmoji("🪪").setStyle(ButtonStyle.Success),
     );
-
     await channel.send({ embeds: [embed], components: [row] });
     log.info("Kayıt paneli gönderildi", { channelId: channel.id, by: interaction.user.id });
 
     const settings = getGuildSettings(ctx.db, interaction.guildId);
-    const warning = settings.staffChannelId
-      ? ""
-      : "\n⚠️ Yetkili kanalı henüz ayarlanmadı; `/ayar yetkili-kanal` yapılana kadar kayıt butonu çalışmaz.";
-    await interaction.reply({ content: `Kayıt paneli gönderildi.${warning}`, flags: MessageFlags.Ephemeral });
+    const confirm = ui.success("Kayıt paneli gönderildi");
+    withWarnings(confirm, settings.staffChannelId ? [] : ["Yetkili kanalı henüz ayarlanmadı; `/ayar yetkili-kanal` yapılana kadar kayıt butonu çalışmaz."]);
+    await interaction.reply({ embeds: [confirm], ...EPHEMERAL });
   },
 };

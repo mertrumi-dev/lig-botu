@@ -1,15 +1,15 @@
 // /durum — botun ayakta olup olmadığını, gecikmeyi ve veritabanı sağlığını gösterir.
-// Yalnızca "Sunucuyu Yönet" yetkisi olanlara görünür; cevap sadece komutu yazana gösterilir.
+// Yalnızca "Sunucuyu Yönet" yetkisi olanlara görünür; cevap kanalda herkese açıktır.
 
 import {
   InteractionContextType,
-  MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
   version as discordJsVersion,
 } from "discord.js";
 import { currentSchemaVersion, pingDatabase } from "../../db/index.ts";
 import type { SlashCommand } from "../types.ts";
+import { UI_COLORS, ui } from "../ui.ts";
 
 function formatUptime(ms: number): string {
   const totalMinutes = Math.floor(ms / 60_000);
@@ -36,14 +36,17 @@ export const durum: SlashCommand = {
     const schemaVersion = dbHealthy ? currentSchemaVersion(ctx.db) : null;
     const wsPing = ctx.client.ws.ping;
 
-    const lines = [
-      dbHealthy ? "🟢 **Bot çalışıyor**" : "🟠 **Bot çalışıyor, veritabanı sorunlu**",
-      `Gecikme: ${wsPing >= 0 ? `${Math.round(wsPing)} ms` : "henüz ölçülmedi"}`,
-      `Çalışma süresi: ${formatUptime(Date.now() - ctx.startedAt)}`,
-      `Veritabanı: ${dbHealthy ? `sağlıklı (şema v${schemaVersion})` : "YANIT VERMİYOR"}`,
-      `Sürüm: Node ${process.version} · discord.js ${discordJsVersion}`,
-    ];
+    const embed = ui
+      .info("🤖 Bot Durumu")
+      .setColor(dbHealthy ? UI_COLORS.success : UI_COLORS.warning)
+      .addFields(
+        { name: "Durum", value: dbHealthy ? "🟢 Çalışıyor" : "🟠 Veritabanı sorunlu", inline: true },
+        { name: "Gecikme", value: wsPing >= 0 ? `${Math.round(wsPing)} ms` : "henüz ölçülmedi", inline: true },
+        { name: "Çalışma süresi", value: formatUptime(Date.now() - ctx.startedAt), inline: true },
+        { name: "Veritabanı", value: dbHealthy ? `Sağlıklı · şema v${schemaVersion}` : "YANIT VERMİYOR", inline: true },
+        { name: "Sürüm", value: `Node ${process.version} · discord.js ${discordJsVersion}`, inline: true },
+      );
 
-    await interaction.reply({ content: lines.join("\n"), flags: MessageFlags.Ephemeral });
+    await interaction.reply({ embeds: [embed] });
   },
 };

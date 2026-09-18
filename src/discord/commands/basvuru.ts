@@ -1,17 +1,18 @@
-// /basvuru — takım başvurularını yönetir. Yalnızca "Sunucuyu Yönet" izni olanlar görür.
+// /basvuru — takım başvurularını yönetir. Yalnızca "Sunucuyu Yönet" izni olanlar görür; cevaplar kanalda herkese açıktır.
 //   /basvuru ac sezon:15   sezonu (yoksa) oluşturur ve başvuruları açar
 //   /basvuru kapat         başvuruları kapatır; bekleyenlerin tümü yetkili kanalına düşer
 //   /basvuru durum         açık/kapalı, sayılar ve takım adları
 
-import { InteractionContextType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
+import { InteractionContextType, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 import { getCurrentSeason, getOrCreateSeason, setApplicationsOpen } from "../../db/seasons.ts";
 import { getGuildSettings } from "../../db/settings.ts";
 import { listApplications } from "../../db/teams.ts";
 import { log } from "../../logger.ts";
 import { postTeamApplicationToStaff } from "../../takim/staffPost.ts";
 import type { SlashCommand } from "../types.ts";
+import { UI_COLORS, msg, ui, withWarnings } from "../ui.ts";
 
-const EPHEMERAL = { flags: MessageFlags.Ephemeral } as const;
+const NO_SEASON = msg.error("Henüz sezon yok. Önce `/basvuru ac sezon:<numara>` ile sezonu başlatın.", "Sezon bulunamadı");
 
 export const basvuru: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -41,37 +42,37 @@ export const basvuru: SlashCommand = {
       const number = interaction.options.getInteger("sezon", true);
       const settings = getGuildSettings(ctx.db, guildId);
       if (!settings.staffChannelId) {
-        await interaction.reply({ content: "Önce `/ayar yetkili-kanal` ile yetkili kanalını ayarlayın.", ...EPHEMERAL });
+        await interaction.reply(msg.error("Önce `/ayar yetkili-kanal` ile yetkili kanalını ayarlayın.", "Yetkili kanalı yok"));
         return;
       }
       let season;
       try {
         season = getOrCreateSeason(ctx.db, guildId, number);
       } catch (err) {
-        await interaction.reply({ content: (err as Error).message, ...EPHEMERAL });
+        await interaction.reply(msg.error((err as Error).message, "Sezon açılamadı"));
         return;
       }
       if (season.applicationsOpen) {
-        await interaction.reply({ content: `Sezon ${season.number} başvuruları zaten açık.`, ...EPHEMERAL });
+        await interaction.reply(msg.info(`Sezon ${season.number}`, "Takım başvuruları zaten **açık**."));
         return;
       }
       setApplicationsOpen(ctx.db, season.id, true);
       log.info("Takım başvuruları açıldı", { guildId, season: season.number, by: interaction.user.id });
-      await interaction.reply({
-        content: `Sezon ${season.number} takım başvuruları **açıldı**. Kanala panel için: \`/panel takim\``,
-        ...EPHEMERAL,
-      });
+      await interaction.reply(
+        msg.success(
+          `Sezon ${season.number} takım başvuruları açıldı`,
+          "Kaptanlar artık başvuru yapabilir ve kapanışa kadar düzenleyebilir.\nKanala buton eklemek için: `/panel takim`",
+        ),
+      );
       return;
     }
 
     if (sub === "kapat") {
       const season = getCurrentSeason(ctx.db, guildId);
-      if (!season) {
-        await interaction.reply({ content: "Henüz sezon yok. Önce `/basvuru ac sezon:<numara>`.", ...EPHEMERAL });
-        return;
-      }
-      // Gönderim ağ işlemi; yanıtı ertele.
-      await interaction.deferReply(EPHEMERAL);
+      if (!season) return void (await interaction.reply(NO_SEASON));
+
+      // Gönderim ağ işlemi; yanıtı ertele (herkese açık).
+      await interaction.deferReply();
 
       if (season.applicationsOpen) {
         setApplicationsOpen(ctx.db, season.id, false);
@@ -89,32 +90,36 @@ export const basvuru: SlashCommand = {
         else failed.push(app.name);
       }
 
-      const lines = [
-        `Sezon ${season.number} başvuruları **kapalı**.`,
-        `Yetkili kanalına gönderilen: ${sent}`,
-        ...(failed.length > 0 ? [`⚠️ Gönderilemeyen: ${failed.join(", ")} — tekrar denemek için \`/basvuru kapat\``] : []),
-        ...(pending.length === 0 ? ["Gönderilecek yeni başvuru yoktu."] : []),
-      ];
-      await interaction.editReply(lines.join("\n"));
+      const embed = ui
+        .success(`Sezon ${season.number} takım başvuruları kapatıldı`, "Yeni başvuru ve düzenleme artık yapılamaz.")
+        .addFields({
+          name: "Yetkili kanalına gönderilen",
+          value: pending.length === 0 ? "Gönderilecek yeni başvuru yoktu." : `${sent} başvuru`,
+        });
+      withWarnings(embed, failed.length > 0 ? [`Gönderilemeyen: ${failed.join(", ")} — tekrar denemek için \`/basvuru kapat\``] : []);
+      await interaction.editReply({ embeds: [embed] });
       return;
     }
 
     if (sub === "durum") {
       const season = getCurrentSeason(ctx.db, guildId);
-      if (!season) {
-        await interaction.reply({ content: "Henüz sezon yok. Önce `/basvuru ac sezon:<numara>`.", ...EPHEMERAL });
-        return;
-      }
+      if (!season) return void (await interaction.reply(NO_SEASON));
+
       const apps = listApplications(ctx.db, season.id);
       const byStatus = { pending: [] as string[], approved: [] as string[], rejected: [] as string[] };
       for (const a of apps) byStatus[a.status].push(a.name);
-      const lines = [
-        `**Sezon ${season.number}** — başvurular ${season.applicationsOpen ? "🟢 açık" : "🔴 kapalı"}`,
-        `Bekleyen (${byStatus.pending.length}): ${byStatus.pending.join(", ") || "-"}`,
-        `Onaylı (${byStatus.approved.length}): ${byStatus.approved.join(", ") || "-"}`,
-        `Reddedilen (${byStatus.rejected.length}): ${byStatus.rejected.join(", ") || "-"}`,
-      ];
-      await interaction.reply({ content: lines.join("\n").slice(0, 1900), ...EPHEMERAL });
+      const list = (names: string[]) => (names.length > 0 ? names.map((n) => `• ${n}`).join("\n") : "—").slice(0, 1024);
+
+      const embed = ui
+        .info(`📋 Sezon ${season.number} — Takım Başvuruları`)
+        .setColor(season.applicationsOpen ? UI_COLORS.success : UI_COLORS.neutral)
+        .setDescription(season.applicationsOpen ? "🟢 Başvurular **açık**" : "🔴 Başvurular **kapalı**")
+        .addFields(
+          { name: `⏳ Bekleyen (${byStatus.pending.length})`, value: list(byStatus.pending), inline: true },
+          { name: `✅ Onaylı (${byStatus.approved.length})`, value: list(byStatus.approved), inline: true },
+          { name: `❌ Reddedilen (${byStatus.rejected.length})`, value: list(byStatus.rejected), inline: true },
+        );
+      await interaction.reply({ embeds: [embed] });
       return;
     }
   },

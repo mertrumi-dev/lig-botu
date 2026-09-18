@@ -1,5 +1,5 @@
-// /ayar — botun sunucu ayarları. Yalnızca "Sunucuyu Yönet" izni olanlar görür.
-//   /ayar yetkili-kanal kanal:#...   kayıt başvurularının düşeceği kanal
+// /ayar — botun sunucu ayarları. Yalnızca "Sunucuyu Yönet" izni olanlar görür; cevaplar kanalda herkese açıktır.
+//   /ayar yetkili-kanal kanal:#...   kayıt ve takım başvurularının düşeceği kanal
 //   /ayar yetkili-rol rol:@...        onay/red yapabilecek rol (yöneticiler her zaman yapabilir)
 //   /ayar kayitli-rol rol:@...        onaylanan oyuncuya verilecek rol
 //   /ayar goster                      mevcut ayarlar
@@ -7,16 +7,16 @@
 import {
   ChannelType,
   InteractionContextType,
-  MessageFlags,
   PermissionFlagsBits,
   SlashCommandBuilder,
   channelMention,
   roleMention,
   type Role,
 } from "discord.js";
-import { getGuildSettings, setGuildSetting } from "../../db/settings.ts";
+import { getGuildSettings, setGuildSetting, type GuildSettings } from "../../db/settings.ts";
 import { log } from "../../logger.ts";
 import type { SlashCommand } from "../types.ts";
+import { ui, withWarnings } from "../ui.ts";
 
 const STAFF_CHANNEL_NEEDS = [
   PermissionFlagsBits.ViewChannel,
@@ -37,6 +37,14 @@ function roleWarnings(role: Role): string[] {
   return warnings;
 }
 
+function settingsFields(s: GuildSettings) {
+  return [
+    { name: "Yetkili kanalı", value: s.staffChannelId ? channelMention(s.staffChannelId) : "— ayarlanmadı", inline: true },
+    { name: "Yetkili rolü", value: s.staffRoleId ? roleMention(s.staffRoleId) : "— yalnızca yöneticiler", inline: true },
+    { name: "Kayıtlı oyuncu rolü", value: s.registeredRoleId ? roleMention(s.registeredRoleId) : "— ayarlanmadı", inline: true },
+  ];
+}
+
 export const ayar: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName("ayar")
@@ -46,7 +54,7 @@ export const ayar: SlashCommand = {
     .addSubcommand((sub) =>
       sub
         .setName("yetkili-kanal")
-        .setDescription("Kayıt başvurularının düşeceği yetkili kanalını ayarlar")
+        .setDescription("Kayıt ve takım başvurularının düşeceği yetkili kanalını ayarlar")
         .addChannelOption((opt) =>
           opt
             .setName("kanal")
@@ -75,13 +83,8 @@ export const ayar: SlashCommand = {
     const sub = interaction.options.getSubcommand(true);
 
     if (sub === "goster") {
-      const s = getGuildSettings(ctx.db, guildId);
-      const lines = [
-        `Yetkili kanalı: ${s.staffChannelId ? channelMention(s.staffChannelId) : "ayarlanmadı"}`,
-        `Yetkili rolü: ${s.staffRoleId ? roleMention(s.staffRoleId) : "ayarlanmadı (yalnızca yöneticiler)"}`,
-        `Kayıtlı oyuncu rolü: ${s.registeredRoleId ? roleMention(s.registeredRoleId) : "ayarlanmadı"}`,
-      ];
-      await interaction.reply({ content: lines.join("\n"), flags: MessageFlags.Ephemeral });
+      const embed = ui.info("⚙️ Bot Ayarları").addFields(settingsFields(getGuildSettings(ctx.db, guildId)));
+      await interaction.reply({ embeds: [embed] });
       return;
     }
 
@@ -91,14 +94,15 @@ export const ayar: SlashCommand = {
       const missing = me ? STAFF_CHANNEL_NEEDS.filter((p) => !channel.permissionsFor(me).has(p)) : [];
       setGuildSetting(ctx.db, guildId, "staffChannelId", channel.id);
       log.info("Ayar güncellendi", { guildId, key: "staffChannelId", by: interaction.user.id });
-      const warning =
+
+      const embed = ui.success("Yetkili kanalı ayarlandı", `Kayıt ve takım başvuruları ${channelMention(channel.id)} kanalına düşecek.`);
+      withWarnings(
+        embed,
         missing.length > 0
-          ? "\n⚠️ Botun bu kanalda görme/yazma/dosya ekleme izni eksik görünüyor. Kanal izinlerini kontrol edin; yoksa başvurular buraya düşmez."
-          : "";
-      await interaction.reply({
-        content: `Yetkili kanalı ${channelMention(channel.id)} olarak ayarlandı.${warning}`,
-        flags: MessageFlags.Ephemeral,
-      });
+          ? ["Botun bu kanalda görme/yazma/dosya ekleme izni eksik görünüyor. Kanal izinlerini kontrol edin; yoksa başvurular buraya düşmez."]
+          : [],
+      );
+      await interaction.reply({ embeds: [embed] });
       return;
     }
 
@@ -107,12 +111,13 @@ export const ayar: SlashCommand = {
       const key = sub === "yetkili-rol" ? "staffRoleId" : "registeredRoleId";
       setGuildSetting(ctx.db, guildId, key, role.id);
       log.info("Ayar güncellendi", { guildId, key, by: interaction.user.id });
-      const warnings = sub === "kayitli-rol" ? roleWarnings(role) : [];
-      const label = sub === "yetkili-rol" ? "Yetkili rolü" : "Kayıtlı oyuncu rolü";
-      await interaction.reply({
-        content: [`${label} ${roleMention(role.id)} olarak ayarlandı.`, ...warnings.map((w) => `⚠️ ${w}`)].join("\n"),
-        flags: MessageFlags.Ephemeral,
-      });
+
+      const embed =
+        sub === "yetkili-rol"
+          ? ui.success("Yetkili rolü ayarlandı", `${roleMention(role.id)} rolündekiler kayıt ve takım başvurularını onaylayıp reddedebilir.`)
+          : ui.success("Kayıtlı oyuncu rolü ayarlandı", `Kaydı onaylanan oyunculara ${roleMention(role.id)} verilecek.`);
+      withWarnings(embed, sub === "kayitli-rol" ? roleWarnings(role) : []);
+      await interaction.reply({ embeds: [embed] });
       return;
     }
   },

@@ -40,7 +40,9 @@ export interface DecisionInfo {
 
 export function buildStaffEmbed(player: Player, discordTag: string, decision?: DecisionInfo): EmbedBuilder {
   const embed = new EmbedBuilder()
-    .setTitle(`Kayıt Başvurusu #${player.id}`)
+    .setTitle(`🪪 Kayıt Başvurusu #${player.id}`)
+    .setFooter({ text: "TPL Lig Botu" })
+    .setTimestamp()
     .addFields(
       { name: "Oyun içi isim", value: player.gameName, inline: true },
       { name: "Oyun ID", value: player.gameId, inline: true },

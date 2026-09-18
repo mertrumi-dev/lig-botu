@@ -55,7 +55,9 @@ export function buildTeamStaffEmbed(
   decision?: TeamDecisionInfo,
 ): EmbedBuilder {
   const embed = new EmbedBuilder()
-    .setTitle(`Takım Başvurusu #${app.id} — ${app.name}`)
+    .setTitle(`🏆 Takım Başvurusu #${app.id} — ${app.name}`)
+    .setFooter({ text: "TPL Lig Botu" })
+    .setTimestamp()
     .addFields(
       { name: `Kadro (${roster.length} kişi)`, value: rosterLines(roster) || "-" },
       { name: "Gönderen", value: userMention(app.submittedBy), inline: true },
