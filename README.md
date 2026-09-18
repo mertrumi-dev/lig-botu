@@ -25,8 +25,8 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   Kanallar (yetkili, log, ID) yetkili panelindeki **Kanal Ayarla** formundan seçilir.
 - `/panel kayit` — bulunulan kanala "Lige Kayıt Ol" butonu.
 - `/panel takim` — bulunulan kanala "Takım Başvurusu Yap" / "Başvurumu Düzenle" butonları.
-- `/panel yetkili` — bulunulan kanala yetkili paneli (Oyuncu İsim/ID Güncelle, Takım Kadrosu Düzenle, Yetki Yönet, Yetkili Listesi,
-  Kanal Ayarla).
+- `/panel yetkili` — bulunulan kanala yetkili paneli (Oyuncu İsim/ID Güncelle, Takım Kadrosu Düzenle, Lig Ayarla, Yetki Yönet,
+  Yetkili Listesi, Kanal Ayarla).
 - `/ayar ana-yonetici ekle|cikar kullanici:@...` — bot yetkisi dağıtabilen kişiler; yalnızca sunucu sahibi kullanır.
 - `/basvuru ac sezon:<n>` — sezonu (yoksa) oluşturur ve takım başvurularını açar.
 - `/basvuru kapat` — başvuruları kapatır; bekleyenlerin tümü yetkili kanalına Onayla/Reddet ile düşer.
@@ -52,6 +52,10 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   mevcut kadroyla dolu gelen formda değiştirilir. Kadro kuralları aynen ("gönderen kaptan olmalı" hariç). Onaylı takımda
   takım rolü çıkanlardan alınır, girenlere verilir; kaptan rolü kaptanlığa göre eklenir/alınır. Ad ve logo buradan değişmez.
   Seçim listesi en fazla 25 takım gösterir.
+- **Lig (ana yönetici):** panelden **Lig Ayarla** → lig listesi; **Lig Oluştur** formu: ad, takım sayısı, takımlar (sezonun onaylı ve
+  boşta takımları; her seçeneğin altında kadrosu), fikstür kanalı, puan durumu kanalı. Lig "bekliyor" olarak kaydolur; listeden seçilip
+  kartında takımlar/kadrolar görülür, **Düzenle** ile takımlar ve kanallar değiştirilir (yalnızca bekleyen ligde). Bir takım sezonda tek
+  ligde; lig adı sezonda tekil. Her takımın devre başına 3 hükmen, 3 erteleme hakkı vardır (kullanımı sonuç girişiyle gelecek).
 
 ## Dosyalar
 

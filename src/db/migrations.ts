@@ -144,4 +144,39 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE players ADD COLUMN id_log_message_id TEXT;
     `,
   },
+  {
+    id: 8,
+    name: "leagues",
+    sql: `
+      -- Lig: sezona bağlı, onaylı takımlardan kurulur. 'waiting' → başlatılınca 'active' (fikstür üretilir).
+      CREATE TABLE leagues (
+        id                   INTEGER PRIMARY KEY,
+        guild_id             TEXT NOT NULL,
+        season_id            INTEGER NOT NULL REFERENCES seasons (id),
+        name                 TEXT NOT NULL,
+        name_key             TEXT NOT NULL,
+        team_count           INTEGER NOT NULL,
+        fixture_channel_id   TEXT NOT NULL,   -- haftalık fikstürün atılacağı kanal
+        standings_channel_id TEXT NOT NULL,   -- haftalık puan durumunun atılacağı kanal
+        status               TEXT NOT NULL CHECK (status IN ('waiting', 'active', 'finished')),
+        created_by           TEXT NOT NULL,
+        started_at           TEXT,
+        next_post_at         TEXT,            -- sıradaki haftalık paylaşım zamanı (UTC)
+        last_posted_round    INTEGER NOT NULL DEFAULT 0,
+        created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE UNIQUE INDEX leagues_active_name ON leagues (season_id, name_key) WHERE status != 'finished';
+      CREATE INDEX leagues_season ON leagues (season_id, status);
+
+      -- Ligin takımları. Bir takım sezonda tek ligde: UNIQUE (season_id, team_application_id).
+      CREATE TABLE league_teams (
+        league_id           INTEGER NOT NULL REFERENCES leagues (id) ON DELETE CASCADE,
+        season_id           INTEGER NOT NULL REFERENCES seasons (id),
+        team_application_id INTEGER NOT NULL REFERENCES team_applications (id),
+        PRIMARY KEY (league_id, team_application_id),
+        UNIQUE (season_id, team_application_id)
+      );
+    `,
+  },
 ];

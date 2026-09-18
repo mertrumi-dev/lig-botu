@@ -21,6 +21,7 @@ import type { GuildSettings } from "../db/settings.ts";
 import type { RosterEntry, TeamStatus } from "../db/teams.ts";
 import { GAME_NAME_MAX } from "../kayit/validation.ts";
 import { PLAYERS_MAX, PLAYERS_MIN } from "../takim/validation.ts";
+import { LIG_IDS } from "../lig/panel.ts";
 import { CHANNEL_SETTINGS } from "./channels.ts";
 import { PERMISSIONS, PERMISSION_KEYS } from "./permissions.ts";
 
@@ -66,6 +67,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         "🔑 **Yetki Yönet** — bir kişiye bot yetkilerini verir/alır *(yalnızca ana yönetici)*",
         "📋 **Yetkili Listesi** — kimde hangi yetki var *(yalnızca ana yönetici)*",
         "📡 **Kanal Ayarla** — yetkili, log ve ID kanallarını seçer *(yalnızca ana yönetici)*",
+        "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, ligi başlat *(yalnızca ana yönetici)*",
         "",
         "Yetkisi olmayan kişi butona bastığında **Yetki yok** görür.",
       ].join("\n"),
@@ -75,6 +77,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
   const actions = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(YETKILI_IDS.player).setLabel("Oyuncu İsim/ID Güncelle").setEmoji("🪪").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(YETKILI_IDS.team).setLabel("Takım Kadrosu Düzenle").setEmoji("👥").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(LIG_IDS.panel).setLabel("Lig Ayarla").setEmoji("🏆").setStyle(ButtonStyle.Primary),
   );
   const admin = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(YETKILI_IDS.manage).setLabel("Yetki Yönet").setEmoji("🔑").setStyle(ButtonStyle.Secondary),

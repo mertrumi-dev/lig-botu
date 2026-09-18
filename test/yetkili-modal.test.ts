@@ -23,7 +23,7 @@ describe("yetkili paneli", () => {
   it("panel butonları doğru customId ile üretilir", () => {
     const panel = buildYetkiliPanel();
     const ids = panel.components.flatMap((row) => row.toJSON().components.map((c) => (c as { custom_id: string }).custom_id));
-    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.team, YETKILI_IDS.manage, YETKILI_IDS.list, YETKILI_IDS.channels]);
+    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.team, "lig:panel", YETKILI_IDS.manage, YETKILI_IDS.list, YETKILI_IDS.channels]);
     assert.equal(panel.embeds.length, 1);
   });
 
