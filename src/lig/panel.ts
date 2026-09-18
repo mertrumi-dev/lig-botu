@@ -173,8 +173,8 @@ export function buildLeagueModal(customId: string, title: string, teams: readonl
         .setLabel("Takımlar")
         .setDescription(`Onaylı takımlar; her seçeneğin altında kadrosu. En fazla ${LEAGUE_TEAMS_MAX}.`)
         .setStringSelectMenuComponent(teamSelect),
-      new LabelBuilder().setLabel("Fikstür kanalı").setDescription("Haftalık fikstür her hafta buraya atılır.").setChannelSelectMenuComponent(fixture),
-      new LabelBuilder().setLabel("Puan durumu kanalı").setDescription("Haftalık puan durumu her hafta buraya atılır.").setChannelSelectMenuComponent(standings),
+      new LabelBuilder().setLabel("Fikstür kanalı").setDescription("Her gün 02:00'de o haftanın fikstürü buraya atılır.").setChannelSelectMenuComponent(fixture),
+      new LabelBuilder().setLabel("Puan durumu kanalı").setDescription("Her gün 02:00'de güncel puan durumu buraya atılır.").setChannelSelectMenuComponent(standings),
     );
 }
 

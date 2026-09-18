@@ -28,9 +28,9 @@ describe("fikstür ve puan durumu kartları", () => {
     assert.match(all, /⏸️ .* — \*bay\*/);
   });
   it("haftalık kart", () => {
-    const e = buildWeekEmbed(league, 3, ids, matches.filter((m) => m.round === 3), teams).toJSON();
+    const e = buildWeekEmbed(league, 3, new Date("2026-09-22T23:00:00Z"), ids, matches.filter((m) => m.round === 3), teams).toJSON();
     assert.equal(e.title, "📅 Süper Lig — 3. Hafta");
-    assert.match(e.description ?? "", /1\. Devre · 3\/10/);
+    assert.match(e.description ?? "", /1\. Devre · 3\/10 · 📆 <t:1790118000:D>/);
   });
   it("puan durumu: hizalı tablo, uzun ad kısaltılır, sıfır durumu açıklaması", () => {
     const rows = computeStandings(ids, [], new Map([...teams].map(([id, t]) => [id, t.name])));

@@ -79,13 +79,22 @@ export function buildFullFixtureEmbeds(league: League, teamIds: readonly number[
   return embeds;
 }
 
-/** Haftanın fikstürü. */
-export function buildWeekEmbed(league: League, round: number, teamIds: readonly number[], roundMatches: readonly Match[], teams: TeamMap): EmbedBuilder {
+/** Haftanın (günün) fikstürü. `day`: bu haftanın oynandığı gün. */
+export function buildWeekEmbed(
+  league: League,
+  round: number,
+  day: Date,
+  teamIds: readonly number[],
+  roundMatches: readonly Match[],
+  teams: TeamMap,
+): EmbedBuilder {
   const half = roundMatches[0]?.half ?? (round <= roundsPerHalf(teamIds.length) ? 1 : 2);
   return new EmbedBuilder()
     .setColor(FIXTURE_COLOR)
     .setTitle(`📅 ${league.name} — ${round}. Hafta`)
-    .setDescription(`${halfLabel(half)} · ${round}/${totalRounds(teamIds.length)}\n\n${roundLines(teamIds, roundMatches, teams)}`)
+    .setDescription(
+      `${halfLabel(half)} · ${round}/${totalRounds(teamIds.length)} · 📆 ${time(day, TimestampStyles.LongDate)}\n\n${roundLines(teamIds, roundMatches, teams)}`,
+    )
     .setFooter({ text: FOOTER })
     .setTimestamp();
 }
@@ -121,5 +130,5 @@ export function buildStandingsEmbed(league: League, rows: readonly StandingRow[]
 }
 
 export function startedLine(nextPostAt: Date, rounds: number): string {
-  return `${rounds} hafta sürecek. 1. hafta fikstürü ${time(nextPostAt, TimestampStyles.LongDateTime)} tarihinde paylaşılacak; sonra her hafta aynı saatte sıradaki hafta ve güncel puan durumu.`;
+  return `${rounds} hafta sürecek (1 hafta = 1 gün). 1. hafta ${time(nextPostAt, TimestampStyles.LongDateTime)} tarihinde paylaşılacak; sonra her gün aynı saatte sıradaki hafta ve güncel puan durumu.`;
 }

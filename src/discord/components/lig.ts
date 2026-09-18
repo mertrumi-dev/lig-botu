@@ -41,7 +41,7 @@ import {
 import { generateDoubleRoundRobin, totalRounds } from "../../lig/fixture.ts";
 import { postFullFixture, postStandings } from "../../lig/post.ts";
 import { startedLine } from "../../lig/render.ts";
-import { nextWeeklyPostAt } from "../../lig/schedule.ts";
+import { nextPostAt } from "../../lig/schedule.ts";
 import { validateLeagueName, validateTeamCount, validateTeamSelection } from "../../lig/validation.ts";
 import { log } from "../../logger.ts";
 import { teamNameKey } from "../../takim/validation.ts";
@@ -274,7 +274,7 @@ async function handleStartAsk(interaction: ButtonInteraction<"cached">, ctx: App
   const embed = ui.warning(
     `${league.name} başlatılsın mı?`,
     [
-      `**${teamIds.length} takım**, **${totalRounds(teamIds.length)} hafta** (çift devre).`,
+      `**${teamIds.length} takım**, **${totalRounds(teamIds.length)} hafta** (çift devre; 1 hafta = 1 gün).`,
       `Fikstür üretilip ${channelMention(league.fixtureChannelId)} kanalına, puan durumu ${channelMention(league.standingsChannelId)} kanalına atılacak.`,
       "Başladıktan sonra takımlar **değiştirilemez**.",
     ].join("\n"),
@@ -298,13 +298,13 @@ async function handleStart(interaction: ButtonInteraction<"cached">, ctx: AppCon
   }
 
   const fixture = generateDoubleRoundRobin(teamIds);
-  const nextPostAt = nextWeeklyPostAt(new Date());
-  if (!startLeague(ctx.db, league.id, fixture, nextPostAt)) {
+  const firstPostAt = nextPostAt(new Date());
+  if (!startLeague(ctx.db, league.id, fixture, firstPostAt)) {
     // Aynı anda ikinci tıklama.
     return void (await interaction.editReply(msg.info("Lig zaten başlamış")));
   }
   const started = findLeagueById(ctx.db, league.id)!;
-  log.info("Lig başlatıldı", { leagueId: league.id, by: interaction.user.id, teams: teamIds.length, matches: fixture.length, nextPostAt: nextPostAt.toISOString() });
+  log.info("Lig başlatıldı", { leagueId: league.id, by: interaction.user.id, teams: teamIds.length, matches: fixture.length, nextPostAt: firstPostAt.toISOString() });
 
   const warnings: string[] = [];
   const w1 = await postFullFixture(interaction.guild, ctx, started);
@@ -313,7 +313,7 @@ async function handleStart(interaction: ButtonInteraction<"cached">, ctx: AppCon
   if (w2) warnings.push(w2);
 
   const rounds = totalRounds(teamIds.length);
-  const done = ui.success(`${league.name} başladı`, startedLine(nextPostAt, rounds));
+  const done = ui.success(`${league.name} başladı`, startedLine(firstPostAt, rounds));
   await interaction.editReply({ embeds: [withWarnings(done, warnings), buildLeagueCard(started, leagueTeamViews(ctx, started.id))] });
   await audit(ctx, interaction.guild, {
     action: "Lig başlatıldı",

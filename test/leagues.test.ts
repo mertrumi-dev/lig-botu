@@ -129,7 +129,7 @@ describe("ligler", () => {
 
     assert.deepEqual(listLeaguesDueForPost(db, new Date("2026-09-20T22:59:00Z")).map((x) => x.id), []);
     assert.deepEqual(listLeaguesDueForPost(db, at).map((x) => x.id), [l.id]);
-    markPosted(db, l.id, 1, new Date("2026-09-27T23:00:00Z"));
+    markPosted(db, l.id, 1, new Date("2026-09-21T23:00:00Z"));
     assert.equal(findLeagueById(db, l.id)?.lastPostedRound, 1);
     assert.deepEqual(listLeaguesDueForPost(db, at), []);
     markPosted(db, l.id, 6, null);

@@ -44,9 +44,9 @@ export async function postFullFixture(guild: Guild, ctx: AppContext, league: Lea
   return sendEmbeds(guild, league.fixtureChannelId, embeds, "Fikstür");
 }
 
-export async function postWeek(guild: Guild, ctx: AppContext, league: League, round: number): Promise<string | null> {
+export async function postWeek(guild: Guild, ctx: AppContext, league: League, round: number, day: Date): Promise<string | null> {
   const teamIds = getLeagueTeamIds(ctx.db, league.id);
-  const embed = buildWeekEmbed(league, round, teamIds, listMatches(ctx.db, league.id, round), leagueTeamMap(ctx, teamIds));
+  const embed = buildWeekEmbed(league, round, day, teamIds, listMatches(ctx.db, league.id, round), leagueTeamMap(ctx, teamIds));
   return sendEmbeds(guild, league.fixtureChannelId, [embed], `${round}. hafta fikstürü`);
 }
 

@@ -1,6 +1,6 @@
-// Haftalık paylaşım döngüsü. Her dakika: sırası gelen (next_post_at geçmiş) aktif ligler için sıradaki haftanın
-// fikstürü ve güncel puan durumu atılır. Durum veritabanındadır (next_post_at, last_posted_round); bot kapalıyken
-// kaçan paylaşım açılışta hemen yapılır, birden fazla hafta kaçmışsa sırayla (dakikada bir) telafi edilir.
+// Günlük paylaşım döngüsü (Mamoball'da 1 hafta = 1 gün). Her dakika: sırası gelen (next_post_at geçmiş) aktif ligler için
+// sıradaki haftanın fikstürü ve güncel puan durumu atılır. Durum veritabanındadır (next_post_at, last_posted_round);
+// bot kapalıyken kaçan paylaşım açılışta hemen yapılır, birden fazla hafta kaçmışsa sırayla (dakikada bir) telafi edilir.
 // Bu otomatik bir işlemdir; log kanalına düşmez, yalnızca dosya loguna yazılır.
 
 import type { Guild } from "discord.js";
@@ -9,7 +9,7 @@ import { maxRound } from "../db/matches.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { postStandings, postWeek } from "./post.ts";
-import { addWeek } from "./schedule.ts";
+import { nextPeriod } from "./schedule.ts";
 
 const TICK_MS = 60_000;
 /** Gönderim başarısızsa (kanal silinmiş, izin yok) bu kadar sonra tekrar denenir; hafta atlanmaz. */
@@ -33,9 +33,9 @@ export function planWeeklyPost(lastPostedRound: number, lastRound: number): Week
 }
 
 export function startScheduler(ctx: AppContext): void {
-  if (timer) throw new Error("Haftalık paylaşım döngüsü zaten çalışıyor (çift başlatma engellendi)");
+  if (timer) throw new Error("Paylaşım döngüsü zaten çalışıyor (çift başlatma engellendi)");
   timer = setInterval(() => void runDuePosts(ctx), TICK_MS);
-  log.info("Haftalık paylaşım döngüsü başladı", { tickSeconds: TICK_MS / 1000 });
+  log.info("Günlük paylaşım döngüsü başladı (1 hafta = 1 gün, 02:00 TR)", { tickSeconds: TICK_MS / 1000 });
   void runDuePosts(ctx); // açılışta kaçanları telafi et
 }
 
@@ -52,7 +52,7 @@ export async function runDuePosts(ctx: AppContext, now = new Date()): Promise<vo
       await postDue(ctx, league, now);
     }
   } catch (err) {
-    log.error("Haftalık paylaşım döngüsü hatası", { err });
+    log.error("Paylaşım döngüsü hatası", { err });
   } finally {
     running = false;
   }
@@ -61,7 +61,7 @@ export async function runDuePosts(ctx: AppContext, now = new Date()): Promise<vo
 async function postDue(ctx: AppContext, league: League, now: Date): Promise<void> {
   const guild: Guild | null = ctx.client.guilds.cache.get(league.guildId) ?? (await ctx.client.guilds.fetch(league.guildId).catch(() => null));
   if (!guild) {
-    log.warn("Haftalık paylaşım: sunucu bulunamadı, 1 saat sonra tekrar", { leagueId: league.id });
+    log.warn("Paylaşım: sunucu bulunamadı, 1 saat sonra tekrar", { leagueId: league.id });
     markPosted(ctx.db, league.id, league.lastPostedRound, new Date(now.getTime() + RETRY_MS));
     return;
   }
@@ -77,20 +77,20 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
       return;
     }
     markPosted(ctx.db, league.id, league.lastPostedRound, null);
-    log.info("Lig fikstürü tamamlandı; haftalık paylaşım bitti", { leagueId: league.id });
+    log.info("Lig fikstürü tamamlandı; paylaşım döngüsü bitti", { leagueId: league.id });
     return;
   }
 
-  const w1 = await postWeek(guild, ctx, league, plan.round);
+  const w1 = await postWeek(guild, ctx, league, plan.round, scheduled);
   const w2 = await postStandings(guild, ctx, league, plan.playedRounds);
   if (w1 && w2) {
-    log.warn("Haftalık paylaşım gönderilemedi, 1 saat sonra tekrar", { leagueId: league.id, round: plan.round, w1, w2 });
+    log.warn("Paylaşım gönderilemedi, 1 saat sonra tekrar", { leagueId: league.id, round: plan.round, w1, w2 });
     markPosted(ctx.db, league.id, league.lastPostedRound, new Date(now.getTime() + RETRY_MS));
     return;
   }
-  if (w1 || w2) log.warn("Haftalık paylaşım kısmen gönderildi", { leagueId: league.id, round: plan.round, w1, w2 });
+  if (w1 || w2) log.warn("Paylaşım kısmen gönderildi", { leagueId: league.id, round: plan.round, w1, w2 });
 
-  // Kadans takvime bağlı (now'a değil): telafi paylaşımı sonraki haftayı kaydırmaz.
-  markPosted(ctx.db, league.id, plan.round, addWeek(scheduled));
-  log.info("Haftalık paylaşım yapıldı", { leagueId: league.id, round: plan.round, next: addWeek(scheduled).toISOString() });
+  // Kadans takvime bağlı (now'a değil): telafi paylaşımı sonraki günü kaydırmaz.
+  markPosted(ctx.db, league.id, plan.round, nextPeriod(scheduled));
+  log.info("Haftanın fikstürü ve puan durumu paylaşıldı", { leagueId: league.id, round: plan.round, next: nextPeriod(scheduled).toISOString() });
 }
