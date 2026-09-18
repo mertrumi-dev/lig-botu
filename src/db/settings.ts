@@ -1,4 +1,4 @@
-// Sunucu ayarları (yetkili kanalı, yetkili rolü, kayıtlı rolü, log kanalı, kaptan rolü). Tek satır / sunucu.
+// Sunucu ayarları (yetkili kanalı, yetkili rolü, kayıtlı rolü, log kanalı, kaptan rolü, ID kanalı). Tek satır / sunucu.
 
 import type { Database } from "./index.ts";
 
@@ -9,6 +9,7 @@ export interface GuildSettings {
   readonly registeredRoleId: string | null;
   readonly logChannelId: string | null;
   readonly captainRoleId: string | null;
+  readonly idChannelId: string | null;
 }
 
 interface Row {
@@ -18,12 +19,13 @@ interface Row {
   registered_role_id: string | null;
   log_channel_id: string | null;
   captain_role_id: string | null;
+  id_channel_id: string | null;
 }
 
 export function getGuildSettings(db: Database, guildId: string): GuildSettings {
   const row = db
     .prepare(
-      `SELECT guild_id, staff_channel_id, staff_role_id, registered_role_id, log_channel_id, captain_role_id
+      `SELECT guild_id, staff_channel_id, staff_role_id, registered_role_id, log_channel_id, captain_role_id, id_channel_id
        FROM guild_settings WHERE guild_id = ?`,
     )
     .get(guildId) as Row | undefined;
@@ -34,10 +36,11 @@ export function getGuildSettings(db: Database, guildId: string): GuildSettings {
     registeredRoleId: row?.registered_role_id ?? null,
     logChannelId: row?.log_channel_id ?? null,
     captainRoleId: row?.captain_role_id ?? null,
+    idChannelId: row?.id_channel_id ?? null,
   };
 }
 
-export type SettingKey = "staffChannelId" | "staffRoleId" | "registeredRoleId" | "logChannelId" | "captainRoleId";
+export type SettingKey = "staffChannelId" | "staffRoleId" | "registeredRoleId" | "logChannelId" | "captainRoleId" | "idChannelId";
 
 const COLUMN: Record<SettingKey, string> = {
   staffChannelId: "staff_channel_id",
@@ -45,6 +48,7 @@ const COLUMN: Record<SettingKey, string> = {
   registeredRoleId: "registered_role_id",
   logChannelId: "log_channel_id",
   captainRoleId: "captain_role_id",
+  idChannelId: "id_channel_id",
 };
 
 export function setGuildSetting(db: Database, guildId: string, key: SettingKey, value: string): void {

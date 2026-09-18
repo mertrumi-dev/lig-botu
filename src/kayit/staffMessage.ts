@@ -46,7 +46,7 @@ export function buildStaffEmbed(player: Player, discordTag: string, decision?: D
     .addFields(
       { name: "Oyun içi isim", value: player.gameName, inline: true },
       { name: "Oyun ID", value: player.gameId, inline: true },
-      { name: "Takma ad olacak", value: `${player.gameName}${player.gameId}`, inline: true },
+      { name: "Takma ad olacak", value: player.gameName, inline: true },
       { name: "Discord", value: `${userMention(player.discordUserId)} (${discordTag})`, inline: false },
       { name: "Başvuru", value: time(new Date(player.createdAt), TimestampStyles.ShortDateTime), inline: true },
     )

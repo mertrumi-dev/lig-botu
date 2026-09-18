@@ -27,6 +27,7 @@ import {
   type Player,
 } from "../../db/players.ts";
 import { getGuildSettings, type GuildSettings } from "../../db/settings.ts";
+import { upsertIdCard } from "../../kayit/idCard.ts";
 import {
   FORM_FIELDS,
   KAYIT_IDS,
@@ -39,7 +40,6 @@ import {
   GAME_NAME_MAX,
   GAME_NAME_MIN,
   IMAGE_MAX_BYTES,
-  buildNickname,
   imageExtension,
   validateGameId,
   validateGameName,
@@ -167,8 +167,6 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
   if (!name.ok) return void (await fail(name.error));
   const gameId = validateGameId(interaction.fields.getTextInputValue(FORM_FIELDS.id));
   if (!gameId.ok) return void (await fail(gameId.error));
-  const nickname = buildNickname(name.value, gameId.value);
-  if (!nickname.ok) return void (await fail(nickname.error));
 
   const attachment = interaction.fields.getUploadedFiles(FORM_FIELDS.image)?.first();
   if (!attachment) return void (await fail("Profil resmi yüklenmemiş."));
@@ -231,7 +229,6 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
     .addFields(
       { name: "Oyun içi isim", value: player.gameName, inline: true },
       { name: "Oyun ID", value: player.gameId, inline: true },
-      { name: "Takma adın olacak", value: nickname.value, inline: true },
     );
   await interaction.editReply({ embeds: [done] });
 }
@@ -307,6 +304,8 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   }
 
   const warnings = await applyApprovalSideEffects(interaction, settings.registeredRoleId, player);
+  const idCardWarning = await upsertIdCard(interaction.guild, ctx, settings, player);
+  if (idCardWarning) warnings.push(idCardWarning);
   const decision: DecisionInfo = { status: "approved", decidedBy: interaction.user.id, warnings };
   await updateStaffMessage(interaction.message, player, decision);
 
@@ -321,14 +320,14 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   });
 }
 
-/** Rol ver, takma ad ayarla, DM gönder. Hiçbiri onayı geri almaz; sorunlar uyarı olarak döner. */
+/** Rol ver, takma adı oyun ismi yap, DM gönder. Hiçbiri onayı geri almaz; sorunlar uyarı olarak döner. */
 async function applyApprovalSideEffects(
   interaction: ButtonInteraction<"cached">,
   registeredRoleId: string,
   player: Player,
 ): Promise<string[]> {
   const warnings: string[] = [];
-  const nickname = `${player.gameName}${player.gameId}`;
+  const nickname = player.gameName;
 
   const member = await interaction.guild.members.fetch(player.discordUserId).catch(() => null);
   if (!member) {

@@ -16,6 +16,8 @@ export interface Player {
   readonly decidedBy: string | null;
   readonly decidedAt: string | null;
   readonly rejectReason: string | null;
+  /** ID kanalındaki kartın mesaj ID'si (onaydan sonra). */
+  readonly idLogMessageId: string | null;
   readonly createdAt: string;
 }
 
@@ -31,11 +33,12 @@ interface Row {
   decided_by: string | null;
   decided_at: string | null;
   reject_reason: string | null;
+  id_log_message_id: string | null;
   created_at: string;
 }
 
 const COLUMNS =
-  "id, guild_id, discord_user_id, game_name, game_id, avatar_path, status, staff_message_id, decided_by, decided_at, reject_reason, created_at";
+  "id, guild_id, discord_user_id, game_name, game_id, avatar_path, status, staff_message_id, decided_by, decided_at, reject_reason, id_log_message_id, created_at";
 
 function toPlayer(row: Row): Player {
   return {
@@ -50,6 +53,7 @@ function toPlayer(row: Row): Player {
     decidedBy: row.decided_by,
     decidedAt: row.decided_at,
     rejectReason: row.reject_reason,
+    idLogMessageId: row.id_log_message_id,
     createdAt: row.created_at,
   };
 }
@@ -136,6 +140,12 @@ export function setStaffMessageId(db: Database, id: number, staffMessageId: stri
   db.prepare(
     `UPDATE players SET staff_message_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
   ).run(staffMessageId, id);
+}
+
+export function setIdLogMessageId(db: Database, id: number, messageId: string): void {
+  db.prepare(
+    `UPDATE players SET id_log_message_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+  ).run(messageId, id);
 }
 
 /** Yalnızca 'pending' durumundaki kaydı onaylar. İki yetkili aynı anda basarsa yalnızca biri true alır. */

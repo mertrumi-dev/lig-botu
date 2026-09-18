@@ -8,7 +8,7 @@ import {
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from "discord.js";
-import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, updateIdentity } from "../../db/players.ts";
+import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, findById, updateIdentity } from "../../db/players.ts";
 import { getCurrentSeason } from "../../db/seasons.ts";
 import { getGuildSettings } from "../../db/settings.ts";
 import { hasGrant, listGrants, setGrants } from "../../db/staff.ts";
@@ -20,7 +20,8 @@ import {
   replaceRoster,
   type TeamApplication,
 } from "../../db/teams.ts";
-import { buildNickname, validateGameId, validateGameName } from "../../kayit/validation.ts";
+import { upsertIdCard } from "../../kayit/idCard.ts";
+import { validateGameId, validateGameName } from "../../kayit/validation.ts";
 import { log } from "../../logger.ts";
 import { applyRoleChanges, roleChangesForDiff } from "../../takim/roles.ts";
 import { resolveRoster, rosterDiff } from "../../takim/roster.ts";
@@ -209,9 +210,6 @@ async function handlePlayerForm(interaction: ModalSubmitInteraction<"cached">, c
     await interaction.editReply(msg.info("Değişiklik yok", `Kayıtlı bilgi zaten **${player.gameName}${player.gameId}**.`));
     return;
   }
-  const nickname = buildNickname(newName, newId);
-  if (!nickname.ok) return void (await fail(nickname.error));
-
   // Ön kontrol: anlaşılır mesaj için. Asıl kilit veritabanı indeksinde.
   if (newId !== player.gameId) {
     const other = findActiveByGameId(ctx.db, guildId, newId);
@@ -230,27 +228,37 @@ async function handlePlayerForm(interaction: ModalSubmitInteraction<"cached">, c
   }
 
   const before = `${player.gameName}${player.gameId}`;
+  const after = `${newName}${newId}`;
   const warnings: string[] = [];
-  const member = await interaction.guild.members.fetch(target.id).catch(() => null);
-  if (!member) warnings.push("Oyuncu sunucuda bulunamadı; takma ad güncellenemedi.");
-  else {
-    const w = await setMemberNickname(member, nickname.value, `İsim/ID güncelleme (yetkili: ${interaction.user.tag})`);
-    if (w) warnings.push(w);
+
+  // Takma ad oyun ismidir; yalnızca isim değiştiyse dokunulur.
+  if (newName !== player.gameName) {
+    const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+    if (!member) warnings.push("Oyuncu sunucuda bulunamadı; takma ad güncellenemedi.");
+    else {
+      const w = await setMemberNickname(member, newName, `İsim güncelleme (yetkili: ${interaction.user.tag})`);
+      if (w) warnings.push(w);
+    }
   }
 
-  log.info("Oyuncu isim/ID güncellendi", { playerId: player.id, before, after: nickname.value, by: interaction.user.id, warnings });
+  // ID kanalındaki kart güncel kalsın.
+  const updated = findById(ctx.db, player.id) ?? player;
+  const idCardWarning = await upsertIdCard(interaction.guild, ctx, getGuildSettings(ctx.db, guildId), updated);
+  if (idCardWarning) warnings.push(idCardWarning);
+
+  log.info("Oyuncu isim/ID güncellendi", { playerId: player.id, before, after, by: interaction.user.id, warnings });
   const done = ui
     .success("Oyuncu güncellendi", `${userMention(target.id)}`)
     .addFields(
       { name: "Önce", value: before, inline: true },
-      { name: "Sonra", value: nickname.value, inline: true },
+      { name: "Sonra", value: after, inline: true },
     );
   await interaction.editReply({ embeds: [withWarnings(done, warnings)] });
   await audit(ctx, interaction.guild, {
     action: "Oyuncu isim/ID güncellendi",
     actorId: interaction.user.id,
     kind: "success",
-    lines: [`**Oyuncu:** ${userMention(target.id)}`, `**Önce:** ${before}`, `**Sonra:** ${nickname.value}`, ...warnings.map((w) => `⚠️ ${w}`)],
+    lines: [`**Oyuncu:** ${userMention(target.id)}`, `**Önce:** ${before}`, `**Sonra:** ${after}`, ...warnings.map((w) => `⚠️ ${w}`)],
   });
 }
 

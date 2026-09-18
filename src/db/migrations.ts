@@ -134,4 +134,14 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE guild_settings ADD COLUMN captain_role_id TEXT;
     `,
   },
+  {
+    id: 7,
+    name: "id_channel",
+    sql: `
+      -- ID kanalı: onaylanan oyuncunun profil resmi + isim + ID kartı buraya düşer (/ayar id-kanal).
+      ALTER TABLE guild_settings ADD COLUMN id_channel_id TEXT;
+      -- Kartın mesaj ID'si: yetkili isim/ID güncellediğinde aynı kart düzenlenir.
+      ALTER TABLE players ADD COLUMN id_log_message_id TEXT;
+    `,
+  },
 ];

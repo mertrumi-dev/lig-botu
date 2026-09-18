@@ -4,6 +4,7 @@
 //   /ayar kayitli-rol rol:@...        onaylanan oyuncuya verilecek rol
 //   /ayar kaptan-rol rol:@...         takım onayında C1/C2 kaptanlara verilecek rol
 //   /ayar log-kanal kanal:#...        yetkili işlemlerinin (denetim kaydı) düşeceği kanal
+//   /ayar id-kanal kanal:#...         onaylanan oyuncuların profil resmi + isim + ID kartlarının düşeceği kanal
 //   /ayar ana-yonetici ekle|cikar kullanici:@...   bot yetkisi dağıtabilen kişiler (yalnızca sunucu sahibi kullanır)
 //   /ayar goster                      mevcut ayarlar
 // Her ayar değişikliği log kanalına da düşer.
@@ -54,6 +55,7 @@ function settingsFields(s: GuildSettings, ownerId: string, mainAdminIds: readonl
     { name: "Kayıtlı oyuncu rolü", value: s.registeredRoleId ? roleMention(s.registeredRoleId) : "— ayarlanmadı", inline: true },
     { name: "Log kanalı", value: s.logChannelId ? channelMention(s.logChannelId) : "— ayarlanmadı", inline: true },
     { name: "Kaptan rolü", value: s.captainRoleId ? roleMention(s.captainRoleId) : "— ayarlanmadı", inline: true },
+    { name: "ID kanalı", value: s.idChannelId ? channelMention(s.idChannelId) : "— ayarlanmadı", inline: true },
     {
       name: "Ana yöneticiler",
       value: [`${userMention(ownerId)} (sunucu sahibi)`, ...mainAdminIds.map(userMention)].join("\n").slice(0, 1024),
@@ -111,6 +113,14 @@ export const ayar: SlashCommand = {
         .setDescription("Yetkili işlemlerinin kaydının düşeceği log kanalını ayarlar")
         .addChannelOption((opt) =>
           opt.setName("kanal").setDescription("Log kanalı").addChannelTypes(ChannelType.GuildText).setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("id-kanal")
+        .setDescription("Onaylanan oyuncuların profil resmi + isim + ID kartlarının düşeceği kanalı ayarlar")
+        .addChannelOption((opt) =>
+          opt.setName("kanal").setDescription("ID kanalı").addChannelTypes(ChannelType.GuildText).setRequired(true),
         ),
     )
     .addSubcommandGroup((group) =>
@@ -185,34 +195,44 @@ export const ayar: SlashCommand = {
       return;
     }
 
-    if (sub === "yetkili-kanal" || sub === "log-kanal") {
+    if (sub === "yetkili-kanal" || sub === "log-kanal" || sub === "id-kanal") {
       const channel = interaction.options.getChannel("kanal", true, [ChannelType.GuildText]);
+      const CHANNEL_SETTINGS = {
+        "yetkili-kanal": {
+          key: "staffChannelId",
+          label: "Yetkili kanalı",
+          text: `Kayıt ve takım başvuruları ${channelMention(channel.id)} kanalına düşecek.`,
+          needs: STAFF_CHANNEL_NEEDS,
+          missingText: "Botun bu kanalda görme/yazma/dosya ekleme izni eksik görünüyor. Kanal izinlerini kontrol edin; yoksa başvurular buraya düşmez.",
+        },
+        "log-kanal": {
+          key: "logChannelId",
+          label: "Log kanalı",
+          text: `Yetkili işlemlerinin kaydı ${channelMention(channel.id)} kanalına düşecek.`,
+          needs: LOG_CHANNEL_NEEDS,
+          missingText: "Botun bu kanalda görme/yazma izni eksik görünüyor. Kanal izinlerini kontrol edin; yoksa kayıtlar buraya düşmez.",
+        },
+        "id-kanal": {
+          key: "idChannelId",
+          label: "ID kanalı",
+          text: `Onaylanan oyuncuların profil resmi, ismi ve ID'si ${channelMention(channel.id)} kanalına düşecek.`,
+          needs: STAFF_CHANNEL_NEEDS,
+          missingText: "Botun bu kanalda görme/yazma/dosya ekleme izni eksik görünüyor. Kanal izinlerini kontrol edin; yoksa kartlar buraya düşmez.",
+        },
+      } as const;
+      const { key, label, text, needs, missingText } = CHANNEL_SETTINGS[sub];
       const me = interaction.guild.members.me;
-      const needs = sub === "yetkili-kanal" ? STAFF_CHANNEL_NEEDS : LOG_CHANNEL_NEEDS;
       const missing = me ? needs.filter((p) => !channel.permissionsFor(me).has(p)) : [];
-      const key = sub === "yetkili-kanal" ? "staffChannelId" : "logChannelId";
       setGuildSetting(ctx.db, guildId, key, channel.id);
       log.info("Ayar güncellendi", { guildId, key, by: interaction.user.id });
 
-      const embed =
-        sub === "yetkili-kanal"
-          ? ui.success("Yetkili kanalı ayarlandı", `Kayıt ve takım başvuruları ${channelMention(channel.id)} kanalına düşecek.`)
-          : ui.success("Log kanalı ayarlandı", `Yetkili işlemlerinin kaydı ${channelMention(channel.id)} kanalına düşecek.`);
-      withWarnings(
-        embed,
-        missing.length > 0
-          ? [
-              sub === "yetkili-kanal"
-                ? "Botun bu kanalda görme/yazma/dosya ekleme izni eksik görünüyor. Kanal izinlerini kontrol edin; yoksa başvurular buraya düşmez."
-                : "Botun bu kanalda görme/yazma izni eksik görünüyor. Kanal izinlerini kontrol edin; yoksa kayıtlar buraya düşmez.",
-            ]
-          : [],
-      );
+      const embed = ui.success(`${label} ayarlandı`, text);
+      withWarnings(embed, missing.length > 0 ? [missingText] : []);
       await interaction.reply({ embeds: [embed] });
       await audit(ctx, interaction.guild, {
         action: "Ayar değiştirildi",
         actorId: interaction.user.id,
-        lines: [`**${sub === "yetkili-kanal" ? "Yetkili kanalı" : "Log kanalı"}:** ${channelMention(channel.id)}`],
+        lines: [`**${label}:** ${channelMention(channel.id)}`],
       });
       return;
     }
