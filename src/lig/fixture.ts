@@ -41,7 +41,12 @@ export function generateDoubleRoundRobin(teamIds: readonly number[]): FixtureMat
     // Sabit takım (n) ile k. takım; yön hafta paritesine göre değişir.
     if (k % 2 === 1) push(k, k, n);
     else push(k, n, k);
-    for (let i = 1; i <= n / 2 - 1; i++) push(k, norm(k + i), norm(k - i));
+    // Dönen çiftlerde taraf, i paritesine göre değişir (standart Berger). Aksi halde bir takım devre boyunca
+    // hep aynı tarafta kalabiliyordu (16 takımda 15 maç üst üste); şimdi en fazla 3 (devre geçişinde).
+    for (let i = 1; i <= n / 2 - 1; i++) {
+      if (i % 2 === 1) push(k, norm(k + i), norm(k - i));
+      else push(k, norm(k - i), norm(k + i));
+    }
   }
 
   const secondHalf: FixtureMatch[] = firstHalf.map((f) => ({ round: f.round + m, half: 2, home: f.away, away: f.home }));

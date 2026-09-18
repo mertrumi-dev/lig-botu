@@ -25,6 +25,22 @@ function check(n: number) {
   }
   // Ev sahibi sayısı herkes için n-1.
   for (const id of ids) assert.equal(fx.filter((m) => m.home === id).length, n - 1);
+
+  // Profesyonel dengeleme: aynı tarafta (ev/deplasman) üst üste en fazla 3 maç, o da yalnızca devre geçişinde.
+  const perHalf = roundsPerHalf(n);
+  for (const id of ids) {
+    let streak = 0;
+    let last = "";
+    for (let r = 1; r <= rounds; r++) {
+      const m = fx.find((x) => x.round === r && (x.home === id || x.away === id));
+      if (!m) continue;
+      const side = m.home === id ? "H" : "A";
+      streak = side === last ? streak + 1 : 1;
+      const atBoundary = r >= perHalf && r <= perHalf + 2;
+      assert.ok(streak <= (atBoundary ? 3 : 2), `${n} takım: takım ${id} ${r}. haftada üst üste ${streak}. kez ${side}`);
+      last = side;
+    }
+  }
 }
 
 describe("fikstür üretimi (çift devre)", () => {
