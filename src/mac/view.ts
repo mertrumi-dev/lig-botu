@@ -1,7 +1,7 @@
 // Maç sonucu görünümleri: panel, formlar, kaptanın istatistik mesajı, onay kanalı kartı, sonuç kartı. Tek yerde üretilir.
 // customId'ler: mac:bildir | mac:skorform:<maç> | mac:istatistik:<bildirim> | mac:oyuncu:<bildirim>:<takım>
 //               mac:oyuncuform:<bildirim>:<takım> | mac:tamam:<bildirim>:<takım> | mac:onay:<bildirim>
-//               mac:duzelt:<bildirim> | mac:duzeltform:<bildirim>
+//               mac:duzelt:<bildirim> | mac:duzeltform:<bildirim> | mac:video:<bildirim>:<takım> | mac:videoform:<bildirim>:<takım>
 
 import {
   ActionRowBuilder,
@@ -29,6 +29,8 @@ export const MAC_IDS = {
   addPlayer: (reportId: number, teamId: number) => `mac:oyuncu:${reportId}:${teamId}`,
   addPlayerForm: (reportId: number, teamId: number) => `mac:oyuncuform:${reportId}:${teamId}`,
   done: (reportId: number, teamId: number) => `mac:tamam:${reportId}:${teamId}`,
+  addVideo: (reportId: number, teamId: number) => `mac:video:${reportId}:${teamId}`,
+  addVideoForm: (reportId: number, teamId: number) => `mac:videoform:${reportId}:${teamId}`,
   approve: (reportId: number) => `mac:onay:${reportId}`,
   fix: (reportId: number) => `mac:duzelt:${reportId}`,
   fixForm: (reportId: number) => `mac:duzeltform:${reportId}`,
@@ -57,8 +59,8 @@ export function buildMatchPanel(): { embeds: EmbedBuilder[]; components: ActionR
       [
         "Maç bitince **kaptanlardan biri** butona basar; bot o haftaki maçını bulur.",
         "",
-        "1️⃣ Skor + iki yarının ekran görüntüsü (+ varsa KK gol videoları) — tek form",
-        "2️⃣ Takımının oyuncu istatistikleri (gol / asist / CS) — istediğin kadar oyuncu, isteğe bağlı",
+        "1️⃣ Skor + iki yarının ekran görüntüsü — tek form",
+        "2️⃣ Takımının oyuncu istatistikleri (gol / asist / CS) — istediğin kadar oyuncu, isteğe bağlı; KK videosu isteğe bağlı",
         "3️⃣ Rakip kaptan onay kanalından kendi istatistiklerini girer; yetkili onaylar",
         "",
         DEADLINE_TEXT,
@@ -89,14 +91,23 @@ export function buildScoreModal(matchId: number, home: TeamRef, away: TeamRef): 
         ),
       new LabelBuilder()
         .setLabel("İlk yarı ve ikinci yarı ekran görüntüleri")
-        .setDescription("İki yarının da görüntüsü zorunlu. Elinde yoksa oyundaki maç geçmişinden al.")
+        .setDescription("İki yarının da görüntüsü zorunlu (2 dosya). Elinde yoksa oyundaki maç geçmişinden al.")
         .setFileUploadComponent(
           new FileUploadBuilder().setCustomId(MAC_FIELDS.screenshots).setMinValues(SCREENSHOTS_REQUIRED).setMaxValues(SCREENSHOTS_REQUIRED).setRequired(true),
         ),
+    );
+}
+
+/** KK videoları ayrı ve isteğe bağlı bir adım: yalnızca isteyen kaptan açar. */
+export function buildVideoModal(reportId: number, team: TeamRef): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId(MAC_IDS.addVideoForm(reportId, team.id))
+    .setTitle(`KK Videosu — ${team.name}`.slice(0, 45))
+    .addLabelComponents(
       new LabelBuilder()
         .setLabel("KK sayılan gol videoları")
-        .setDescription("Kendi kalesine sayılan goller için video (isteğe bağlı, en fazla 10).")
-        .setFileUploadComponent(new FileUploadBuilder().setCustomId(MAC_FIELDS.videos).setMinValues(0).setMaxValues(VIDEOS_MAX).setRequired(false)),
+        .setDescription(`Kendi kalesine sayılan goller için video (en fazla ${VIDEOS_MAX}; MP4/MOV/WEBM).`)
+        .setFileUploadComponent(new FileUploadBuilder().setCustomId(MAC_FIELDS.videos).setMinValues(1).setMaxValues(VIDEOS_MAX).setRequired(true)),
     );
 }
 
@@ -176,6 +187,7 @@ export function buildCaptainStatsMessage(report: MatchReport, team: TeamRef, opp
   const done = Boolean(state?.submittedAt);
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(MAC_IDS.addPlayer(report.id, team.id)).setLabel("Oyuncu Ekle").setEmoji("➕").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(MAC_IDS.addVideo(report.id, team.id)).setLabel("KK Videosu Ekle").setEmoji("🎥").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(MAC_IDS.done(report.id, team.id)).setLabel(done ? "Tamam (gönderildi)" : "İstatistiklerim Tamam").setEmoji("✅").setStyle(ButtonStyle.Success).setDisabled(done),
   );
   return { embeds: [embed], components: [row] };

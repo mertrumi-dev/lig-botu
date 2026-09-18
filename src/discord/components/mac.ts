@@ -20,6 +20,7 @@ import { listMatches, type Match } from "../../db/matches.ts";
 import { findActiveByUser } from "../../db/players.ts";
 import {
   ReportExistsError,
+  addMedia,
   approveReport,
   createReport,
   findReportById,
@@ -49,6 +50,7 @@ import {
   buildReviewEmbed,
   buildScoreModal,
   buildStatModal,
+  buildVideoModal,
   reviewContent,
   type ReviewView,
   type TeamRef,
@@ -89,6 +91,8 @@ export const macHandler: ComponentHandler = {
     if (action === "oyuncu" && interaction.isButton() && Number.isInteger(n1) && Number.isInteger(n2)) return handleAddPlayer(interaction, ctx, n1, n2);
     if (action === "oyuncuform" && interaction.isModalSubmit() && Number.isInteger(n1) && Number.isInteger(n2)) return handleAddPlayerForm(interaction, ctx, n1, n2);
     if (action === "tamam" && interaction.isButton() && Number.isInteger(n1) && Number.isInteger(n2)) return handleDone(interaction, ctx, n1, n2);
+    if (action === "video" && interaction.isButton() && Number.isInteger(n1) && Number.isInteger(n2)) return handleAddVideo(interaction, ctx, n1, n2);
+    if (action === "videoform" && interaction.isModalSubmit() && Number.isInteger(n1) && Number.isInteger(n2)) return handleAddVideoForm(interaction, ctx, n1, n2);
     if (action === "onay" && interaction.isButton() && Number.isInteger(n1)) return handleApprove(interaction, ctx, n1);
     if (action === "duzelt" && interaction.isButton() && Number.isInteger(n1)) return handleFixButton(interaction, ctx, n1);
     if (action === "duzeltform" && interaction.isModalSubmit() && Number.isInteger(n1)) return handleFixForm(interaction, ctx, n1);
@@ -212,7 +216,7 @@ interface SavedMedia {
   readonly path: string;
 }
 
-async function downloadMedia(ctx: AppContext, matchId: number, screenshots: readonly Attachment[], videos: readonly Attachment[]): Promise<SavedMedia[]> {
+async function downloadScreenshots(ctx: AppContext, matchId: number, screenshots: readonly Attachment[]): Promise<SavedMedia[]> {
   const saved: SavedMedia[] = [];
   const stamp = Date.now();
   for (const [i, a] of screenshots.entries()) {
@@ -220,6 +224,12 @@ async function downloadMedia(ctx: AppContext, matchId: number, screenshots: read
     const s = await saveUploadFromUrl(ctx.config.dataDir, `results/${matchId}`, `${kind}-${stamp}.${mediaExtension(a.contentType, a.name)}`, a.url, MEDIA_MAX_BYTES);
     saved.push({ kind, path: s.relativePath });
   }
+  return saved;
+}
+
+async function downloadVideos(ctx: AppContext, matchId: number, videos: readonly Attachment[]): Promise<SavedMedia[]> {
+  const saved: SavedMedia[] = [];
+  const stamp = Date.now();
   for (const [i, a] of videos.entries()) {
     const s = await saveUploadFromUrl(ctx.config.dataDir, `results/${matchId}`, `video-${i + 1}-${stamp}.${mediaExtension(a.contentType, a.name)}`, a.url, MEDIA_MAX_BYTES);
     saved.push({ kind: "video", path: s.relativePath });
@@ -250,12 +260,10 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
   const screenshots = [...(interaction.fields.getUploadedFiles(MAC_FIELDS.screenshots)?.values() ?? [])];
   if (screenshots.length !== 2) return void (await fail("İlk yarı ve ikinci yarı için iki ekran görüntüsü gerekli."));
   if (!screenshots.every((a) => isImageType(a.contentType))) return void (await fail("Ekran görüntüleri resim olmalı (PNG/JPG)."));
-  const videos = [...(interaction.fields.getUploadedFiles(MAC_FIELDS.videos)?.values() ?? [])];
-  if (!videos.every((a) => isVideoType(a.contentType))) return void (await fail("KK gol videoları video dosyası olmalı (MP4/MOV/WEBM)."));
 
   let media: SavedMedia[];
   try {
-    media = await downloadMedia(ctx, match.id, screenshots, videos);
+    media = await downloadScreenshots(ctx, match.id, screenshots);
   } catch (err) {
     if (err instanceof UploadError) return void (await fail(err.message));
     throw err;
@@ -386,6 +394,59 @@ async function handleDone(interaction: ButtonInteraction<"cached">, ctx: AppCont
   log.info("Takım istatistikleri tamamlandı", { reportId, teamId, by: interaction.user.id });
   await interaction.update(captainStatsPayload(ctx, report, teamId));
   await refreshReview(ctx, interaction.guild, report.id);
+}
+
+// ---------------------------------------------------------------- KK videoları (isteğe bağlı, sonradan)
+
+async function handleAddVideo(interaction: ButtonInteraction<"cached">, ctx: AppContext, reportId: number, teamId: number): Promise<void> {
+  const report = findReportById(ctx.db, reportId);
+  if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
+  if (captainTeamForReport(ctx, interaction.guildId, interaction.user.id, report) !== teamId) return void (await respond(interaction, NOT_CAPTAIN));
+  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış; video eklenemez.")));
+  if (!reportOpen(ctx, report)) return void (await respond(interaction, DEADLINE_PASSED));
+  await interaction.showModal(buildVideoModal(report.id, teamRef(ctx, teamId)));
+}
+
+async function handleAddVideoForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, reportId: number, teamId: number): Promise<void> {
+  await interaction.deferReply(EPHEMERAL);
+  const report = findReportById(ctx.db, reportId);
+  if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
+  if (captainTeamForReport(ctx, interaction.guildId, interaction.user.id, report) !== teamId) return void (await respond(interaction, NOT_CAPTAIN));
+  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış; video eklenemez.")));
+  if (!reportOpen(ctx, report)) return void (await respond(interaction, DEADLINE_PASSED));
+
+  const fail = (text: string) => respond(interaction, msg.error(text, "Video eklenemedi"));
+  const videos = [...(interaction.fields.getUploadedFiles(MAC_FIELDS.videos)?.values() ?? [])];
+  if (videos.length === 0) return void (await fail("Video seçilmedi."));
+  if (!videos.every((a) => isVideoType(a.contentType))) return void (await fail("Dosyalar video olmalı (MP4/MOV/WEBM)."));
+
+  let media: SavedMedia[];
+  try {
+    media = await downloadVideos(ctx, report.matchId, videos);
+  } catch (err) {
+    if (err instanceof UploadError) return void (await fail(err.message));
+    throw err;
+  }
+  addMedia(ctx.db, report.id, interaction.user.id, media);
+  log.info("KK videosu eklendi", { reportId, teamId, count: media.length, by: interaction.user.id });
+
+  // Onay kanalına videoları ayrı mesajla ekle, kartı güncelle.
+  const settings = getGuildSettings(ctx.db, interaction.guildId);
+  let posted = false;
+  try {
+    const channel = settings.resultReviewChannelId ? await interaction.guild.channels.fetch(settings.resultReviewChannelId) : null;
+    if (channel && channel.isTextBased() && channel.isSendable()) {
+      const files = media.map((m) => new AttachmentBuilder(uploadAbsolutePath(ctx.config.dataDir, m.path)));
+      for (let i = 0; i < files.length; i += FILES_PER_MESSAGE) {
+        await channel.send({ content: `🎥 **${teamRef(ctx, teamId).name}** KK videoları — bildirim #${report.id}`, files: files.slice(i, i + FILES_PER_MESSAGE) });
+      }
+      posted = true;
+    }
+  } catch (err) {
+    log.error("KK videoları onay kanalına gönderilemedi", { err, reportId });
+  }
+  await refreshReview(ctx, interaction.guild, report.id);
+  await respond(interaction, posted ? msg.success("Video eklendi", `${media.length} video onay kanalına eklendi.`) : msg.warning("Video kaydedildi", "Onay kanalına gönderilemedi; yetkililere haber ver."));
 }
 
 // ---------------------------------------------------------------- Yetkili: onay / düzelt

@@ -253,3 +253,11 @@ export function applyResultDeadline(db: Database, leagueId: number, round: numbe
     .run(leagueId, round, leagueId);
   return Number(r.changes);
 }
+
+/** Sonradan eklenen kanıt (KK videoları). Eklenen satır sayısını döner. */
+export function addMedia(db: Database, reportId: number, uploadedBy: string, items: ReadonlyArray<{ kind: MediaKind; path: string }>): number {
+  const insert = db.prepare("INSERT INTO match_media (report_id, kind, path, uploaded_by) VALUES (?, ?, ?, ?)");
+  let n = 0;
+  for (const m of items) n += Number(insert.run(reportId, m.kind, m.path, uploadedBy).changes);
+  return n;
+}
