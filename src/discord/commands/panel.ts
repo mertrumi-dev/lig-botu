@@ -20,6 +20,7 @@ import { log } from "../../logger.ts";
 import { TAKIM_IDS } from "../../takim/staffMessage.ts";
 import { TEAM_SIZE_MAX, TEAM_SIZE_MIN } from "../../takim/validation.ts";
 import { buildYetkiliPanel } from "../../yetkili/panel.ts";
+import { buildMatchPanel } from "../../mac/view.ts";
 import { audit } from "../audit.ts";
 import type { SlashCommand } from "../types.ts";
 import { EPHEMERAL, UI_COLORS, msg, ui, withWarnings } from "../ui.ts";
@@ -33,6 +34,7 @@ export const panel: SlashCommand = {
     .addSubcommand((sub) => sub.setName("kayit").setDescription("Bu kanala 'Lige Kayıt Ol' panelini atar"))
     .addSubcommand((sub) => sub.setName("takim").setDescription("Bu kanala 'Takım Başvurusu Yap' panelini atar"))
     .addSubcommand((sub) => sub.setName("yetkili").setDescription("Bu kanala yetkili panelini atar"))
+    .addSubcommand((sub) => sub.setName("mac").setDescription("Bu kanala 'Maç Sonucu Bildir' panelini atar"))
     .toJSON(),
 
   async execute(interaction, ctx) {
@@ -41,6 +43,25 @@ export const panel: SlashCommand = {
     const channel = interaction.channel;
     if (!channel || !channel.isSendable()) {
       await interaction.reply({ ...msg.error("Bu kanala mesaj gönderemiyorum."), ...EPHEMERAL });
+      return;
+    }
+
+    if (sub === "mac") {
+      await channel.send(buildMatchPanel());
+      log.info("Maç sonucu paneli gönderildi", { channelId: channel.id, by: interaction.user.id });
+
+      const settings = getGuildSettings(ctx.db, interaction.guildId);
+      const confirm = ui.success("Maç sonucu paneli gönderildi");
+      withWarnings(confirm, [
+        ...(settings.resultReviewChannelId ? [] : ["Maç sonuç onay kanalı ayarlı değil; Kanal Ayarla ile seçilene kadar buton çalışmaz."]),
+        ...(settings.resultsChannelId ? [] : ["Maç sonuçları kanalı ayarlı değil; onaylanan sonuçlar yayınlanamaz."]),
+      ]);
+      await interaction.reply({ embeds: [confirm], ...EPHEMERAL });
+      await audit(ctx, interaction.guild, {
+        action: "Panel gönderildi",
+        actorId: interaction.user.id,
+        lines: [`**Maç sonucu paneli** → ${channelMention(channel.id)}`],
+      });
       return;
     }
 

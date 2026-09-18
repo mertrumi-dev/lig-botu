@@ -53,6 +53,13 @@ bot aynı anda yalnızca bir makinede çalışır.
   olmayan) takım kapalı slota geçer; kalan maçları, puanı ve geçmiş hükmenleri **devralır** (tabloda tek satır). Kapalı/devredilmiş
   takım başka lige alınamaz. Fikstür görselinde skor yok; metinde hükmen maç "⚖️ hükmen", kapalı takım "(kapandı)".
 - Fikstür/puan tablosu görselleri kullanıcının el şablonları (assets/brand) üzerine çizilir; fikstür yalnızca hafta hafta atılır.
+- **Maç sonucu:** yalnızca kaptan (C1/C2) bildirir — panel/fikstür mesajındaki buton, o haftaki kendi maçı otomatik. Tek form: skor +
+  iki yarının ekran görüntüsü (zorunlu) + KK videoları (0-10). Bildirim hemen **maç sonuç onay kanalına** düşer (kaptanlar + yetkililer);
+  rakip kaptanlar etiketlenir. Her kaptan kendi kadrosundan oyuncu başına gol/asist/CS girer (sınırsız satır, isteğe bağlı), **Tamam** der;
+  girilen gol skoru aşamaz; KK = skor − girilen gol. Yetkili (yetkili rolü / Sunucuyu Yönet) **Onayla** (veya **Skoru Düzelt**) →
+  maç puan tablosuna işlenir ve **maç sonuçları kanalına** skor + KK + istatistikler + görüntüler düşer. Süre: 01:59 — 02:00'de
+  sıradaki hafta atılırken bildirilmemiş maç 0-0 biter, o haftanın girişleri kapanır; bekleyen bildirim onayı bekler. Kanallar
+  sunucu geneli (Kanal Ayarla). Test: `seed:test -- --kaptan <DiscordID>` gerçek kullanıcıyı ilk test takımının C1'i yapar.
 
 ## Sunucu (2026-09-18'den itibaren bot burada çalışır)
 

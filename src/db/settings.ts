@@ -10,6 +10,10 @@ export interface GuildSettings {
   readonly logChannelId: string | null;
   readonly captainRoleId: string | null;
   readonly idChannelId: string | null;
+  /** Maç sonuçlarının onay için düştüğü kanal (kaptanlar + yetkililer) */
+  readonly resultReviewChannelId: string | null;
+  /** Onaylanan maç sonuçlarının yayınlandığı kanal */
+  readonly resultsChannelId: string | null;
 }
 
 interface Row {
@@ -20,12 +24,15 @@ interface Row {
   log_channel_id: string | null;
   captain_role_id: string | null;
   id_channel_id: string | null;
+  result_review_channel_id: string | null;
+  results_channel_id: string | null;
 }
 
 export function getGuildSettings(db: Database, guildId: string): GuildSettings {
   const row = db
     .prepare(
-      `SELECT guild_id, staff_channel_id, staff_role_id, registered_role_id, log_channel_id, captain_role_id, id_channel_id
+      `SELECT guild_id, staff_channel_id, staff_role_id, registered_role_id, log_channel_id, captain_role_id, id_channel_id,
+              result_review_channel_id, results_channel_id
        FROM guild_settings WHERE guild_id = ?`,
     )
     .get(guildId) as Row | undefined;
@@ -37,10 +44,14 @@ export function getGuildSettings(db: Database, guildId: string): GuildSettings {
     logChannelId: row?.log_channel_id ?? null,
     captainRoleId: row?.captain_role_id ?? null,
     idChannelId: row?.id_channel_id ?? null,
+    resultReviewChannelId: row?.result_review_channel_id ?? null,
+    resultsChannelId: row?.results_channel_id ?? null,
   };
 }
 
-export type SettingKey = "staffChannelId" | "staffRoleId" | "registeredRoleId" | "logChannelId" | "captainRoleId" | "idChannelId";
+export type SettingKey =
+  | "staffChannelId" | "staffRoleId" | "registeredRoleId" | "logChannelId" | "captainRoleId" | "idChannelId"
+  | "resultReviewChannelId" | "resultsChannelId";
 
 const COLUMN: Record<SettingKey, string> = {
   staffChannelId: "staff_channel_id",
@@ -49,6 +60,8 @@ const COLUMN: Record<SettingKey, string> = {
   logChannelId: "log_channel_id",
   captainRoleId: "captain_role_id",
   idChannelId: "id_channel_id",
+  resultReviewChannelId: "result_review_channel_id",
+  resultsChannelId: "results_channel_id",
 };
 
 export function setGuildSetting(db: Database, guildId: string, key: SettingKey, value: string): void {

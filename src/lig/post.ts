@@ -2,7 +2,7 @@
 // Başlatmada (boş tablo) ve günlük paylaşımda (haftanın fikstürü + tablo) kullanılır; tüm haftalar toplu atılmaz.
 // Gönderim başarısızlığı işlemi durdurmaz; uyarı metni döner, dosya loguna yazılır.
 
-import { AttachmentBuilder, type Guild } from "discord.js";
+import { AttachmentBuilder, type ActionRowBuilder, type ButtonBuilder, type Guild } from "discord.js";
 import { closedTeamIds, getLeagueTeamIds, slotAliases, type League } from "../db/leagues.ts";
 import { listMatches, type Match } from "../db/matches.ts";
 import { getSeasonById } from "../db/seasons.ts";
@@ -14,6 +14,7 @@ import { byeTeams, totalRounds } from "./fixture.ts";
 import { renderStandingsImage, renderWeekImage, type ImageTeamMap } from "./image.ts";
 import { standingsText, weekText, type TeamMap } from "./render.ts";
 import { computeStandings } from "./standings.ts";
+import { reportButtonRow } from "../mac/view.ts";
 
 export function leagueTeamMap(ctx: AppContext, leagueId: number, teamIds: readonly number[]): TeamMap {
   const closed = new Set(closedTeamIds(ctx.db, leagueId));
@@ -37,14 +38,14 @@ function seasonNumber(ctx: AppContext, league: League): number {
   return getSeasonById(ctx.db, league.seasonId)?.number ?? 0;
 }
 
-async function send(guild: Guild, channelId: string, content: string, files: readonly AttachmentBuilder[], what: string): Promise<string | null> {
+async function send(guild: Guild, channelId: string, content: string, files: readonly AttachmentBuilder[], what: string, components: ActionRowBuilder<ButtonBuilder>[] = []): Promise<string | null> {
   try {
     const channel = await guild.channels.fetch(channelId);
     if (!channel || !channel.isTextBased() || !channel.isSendable()) {
       log.error("Lig kanalı bulunamadı veya yazılabilir değil", { channelId, what });
       return `${what} gönderilemedi: kanal bulunamadı ya da bot yazamıyor (<#${channelId}>).`;
     }
-    await channel.send({ content, files: [...files] });
+    await channel.send({ content, files: [...files], components });
     return null;
   } catch (err) {
     log.error("Lig kanalına gönderim başarısız", { err, channelId, what });
@@ -73,7 +74,8 @@ export async function postWeek(guild: Guild, ctx: AppContext, league: League, ro
   const matches = listMatches(ctx.db, league.id, round);
   const file = await weekAttachment(ctx, league, round, teamIds, matches, teams);
   const text = weekText(league, round, totalRounds(teamIds.length), day, teamIds, matches, teams);
-  return send(guild, league.fixtureChannelId, text, [file], `${round}. hafta fikstürü`);
+  // Haftanın maçları bitince kaptanlar buradan sonuç bildirir.
+  return send(guild, league.fixtureChannelId, text, [file], `${round}. hafta fikstürü`, [reportButtonRow()]);
 }
 
 export async function postStandings(guild: Guild, ctx: AppContext, league: League, playedRounds: number): Promise<string | null> {

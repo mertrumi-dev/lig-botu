@@ -6,6 +6,7 @@
 import type { Guild } from "discord.js";
 import { forfeitDueMatches, listLeaguesDueForPost, markPosted, type League } from "../db/leagues.ts";
 import { maxRound } from "../db/matches.ts";
+import { applyResultDeadline } from "../db/reports.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { postStandings, postWeek } from "./post.ts";
@@ -69,6 +70,12 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
 
   const plan = planWeeklyPost(league.lastPostedRound, maxRound(ctx.db, league.id));
   const scheduled = league.nextPostAt ? new Date(league.nextPostAt) : now;
+
+  // Süre sonu (01:59): son paylaşılan haftanın sonucu bildirilmemiş maçları 0-0 biter; bekleyen bildirimler onayı bekler.
+  if (league.lastPostedRound > 0) {
+    const drawn = applyResultDeadline(ctx.db, league.id, league.lastPostedRound);
+    if (drawn > 0) log.info("Sonucu bildirilmeyen maçlar 0-0 yazıldı", { leagueId: league.id, round: league.lastPostedRound, drawn });
+  }
 
   if (plan.round === null) {
     const w = await postStandings(guild, ctx, league, plan.playedRounds);

@@ -396,3 +396,15 @@ export function markPosted(db: Database, id: number, lastPostedRound: number, ne
     `UPDATE leagues SET last_posted_round = ?, next_post_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
   ).run(lastPostedRound, nextPostAt ? nextPostAt.toISOString() : null, id);
 }
+
+/** Takımın bu sezon aktif slot sahibi olduğu, devam eden lig (yoksa null). */
+export function findActiveLeagueForTeam(db: Database, seasonId: number, teamId: number): League | null {
+  const row = db
+    .prepare(
+      `SELECT ${COLUMNS.split(", ").map((c) => `l.${c}`).join(", ")}
+       FROM leagues l JOIN league_teams t ON t.league_id = l.id
+       WHERE t.season_id = ? AND t.team_application_id = ? AND t.status = 'active' AND l.status = 'active'`,
+    )
+    .get(seasonId, teamId) as Row | undefined;
+  return row ? toLeague(row) : null;
+}

@@ -1,15 +1,16 @@
 // Test verisi: sahte kayıtlı oyuncular ve onaylı takımlar (lig akışını gerçek hesap toplamadan denemek için).
 //   npm run seed:test                         → 5 takım × 4 oyuncu ekler (mevcut sezona)
 //   npm run seed:test -- --takim 3 --oyuncu 5 → 3 takım × 5 oyuncu (takım 1-10, oyuncu 4-7)
+//   npm run seed:test -- --kaptan <DiscordID>  → ilk test takımının C1 kaptanı bu (kayıtlı) kullanıcı olur (canlı test için)
 //   npm run seed:test -- --temizle            → test verisini ve ona bağlı ligleri/fikstürü siler
 // Sahte oyuncuların Discord hesabı yoktur: rol/takma ad/DM işlemleri onlara uygulanamaz, kartlarda etiketleri boş görünür.
 // Bot çalışırken de çalıştırılabilir (SQLite aynı dosya, kısa işlem).
 
 import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/db/index.ts";
-import { approve, insertPending } from "../src/db/players.ts";
+import { approve, findActiveByUser, insertPending } from "../src/db/players.ts";
 import { getCurrentSeason } from "../src/db/seasons.ts";
-import { approveApplication, createApplication } from "../src/db/teams.ts";
+import { approveApplication, createApplication, findActiveByPlayer } from "../src/db/teams.ts";
 import { log, setLevel } from "../src/logger.ts";
 import { teamNameKey } from "../src/takim/validation.ts";
 
@@ -71,11 +72,24 @@ function main(): void {
     if (existing.n > 0) throw new Error("Test verisi zaten var. Önce: npm run seed:test -- --temizle");
     const TEAMS = TEAM_NAMES.slice(0, readOption("takim", 5, 1, TEAM_NAMES.length));
     const PLAYERS_PER_TEAM = readOption("oyuncu", 4, 4, 7); // C1 + C2 + 2..5 oyuncu
+    const captainArg = process.argv.indexOf("--kaptan");
+    const captainUserId = captainArg === -1 ? null : (process.argv[captainArg + 1] ?? "");
+    let captainPlayerId: number | null = null;
+    if (captainUserId !== null) {
+      const me = findActiveByUser(db, guildId, captainUserId);
+      if (!me || me.status !== "approved") throw new Error("--kaptan: bu Discord ID'nin onaylı kaydı yok.");
+      if (findActiveByPlayer(db, season.id, me.id)) throw new Error("--kaptan: bu oyuncu bu sezon zaten bir takımda.");
+      captainPlayerId = me.id;
+    }
 
     let n = 0;
     for (const name of TEAMS) {
       const roster: Array<{ playerId: number; role: "c1" | "c2" | "player" }> = [];
       for (let i = 0; i < PLAYERS_PER_TEAM; i++) {
+        if (i === 0 && captainPlayerId !== null && name === TEAMS[0]) {
+          roster.push({ playerId: captainPlayerId, role: "c1" }); // gerçek kullanıcı C1 kaptan
+          continue;
+        }
         n += 1;
         const nn = String(n).padStart(2, "0");
         const p = insertPending(db, {

@@ -97,6 +97,8 @@ describe("kanal ayarları formu", () => {
       logChannelId: null,
       captainRoleId: null,
       idChannelId: "c3",
+      resultReviewChannelId: null,
+      resultsChannelId: "c5",
     }).toJSON().components as unknown as Array<{ component: { type: number; custom_id: string; default_values?: Array<{ id: string }> } }>;
     assert.deepEqual(
       comps.map((c) => [c.component.type, c.component.custom_id, (c.component.default_values ?? []).map((d) => d.id)]),
@@ -104,6 +106,8 @@ describe("kanal ayarları formu", () => {
         [ComponentType.ChannelSelect, "staffChannelId", ["c1"]],
         [ComponentType.ChannelSelect, "logChannelId", []],
         [ComponentType.ChannelSelect, "idChannelId", ["c3"]],
+        [ComponentType.ChannelSelect, "resultReviewChannelId", []],
+        [ComponentType.ChannelSelect, "resultsChannelId", ["c5"]],
       ],
     );
   });

@@ -216,4 +216,64 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE league_teams ADD COLUMN joined_round INTEGER;
     `,
   },
+  {
+    id: 11,
+    name: "match_reports",
+    sql: `
+      ALTER TABLE guild_settings ADD COLUMN result_review_channel_id TEXT;
+      ALTER TABLE guild_settings ADD COLUMN results_channel_id TEXT;
+
+      -- Maç sonucu bildirimi: kaptan skor + ekran görüntüleri (+ KK videoları) gönderir → 'pending' (onay kanalı).
+      -- Yetkili onaylayınca 'approved' ve matches satırına skor yazılır. Maç başına en fazla bir bildirim.
+      CREATE TABLE match_reports (
+        id                INTEGER PRIMARY KEY,
+        match_id          INTEGER NOT NULL UNIQUE REFERENCES matches (id) ON DELETE CASCADE,
+        league_id         INTEGER NOT NULL REFERENCES leagues (id) ON DELETE CASCADE,
+        round             INTEGER NOT NULL,
+        home_team_id      INTEGER NOT NULL REFERENCES team_applications (id),
+        away_team_id      INTEGER NOT NULL REFERENCES team_applications (id),
+        home_score        INTEGER NOT NULL,
+        away_score        INTEGER NOT NULL,
+        reported_by       TEXT NOT NULL,     -- Discord kullanıcı ID (kaptan)
+        reporter_team_id  INTEGER NOT NULL,
+        status            TEXT NOT NULL CHECK (status IN ('pending', 'approved')),
+        review_message_id TEXT,
+        decided_by        TEXT,
+        decided_at        TEXT,
+        created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+
+      -- Takım başına istatistik durumu: submitted_at dolunca kaptan "tamam" demiştir.
+      CREATE TABLE match_report_teams (
+        report_id    INTEGER NOT NULL REFERENCES match_reports (id) ON DELETE CASCADE,
+        team_id      INTEGER NOT NULL REFERENCES team_applications (id),
+        submitted_by TEXT,
+        submitted_at TEXT,
+        PRIMARY KEY (report_id, team_id)
+      );
+
+      -- Oyuncu istatistikleri (gol / asist / CS). Oyuncu başına tek satır; tekrar girilirse üzerine yazılır.
+      CREATE TABLE match_stats (
+        report_id    INTEGER NOT NULL REFERENCES match_reports (id) ON DELETE CASCADE,
+        team_id      INTEGER NOT NULL,
+        player_id    INTEGER NOT NULL REFERENCES players (id),
+        goals        INTEGER NOT NULL DEFAULT 0 CHECK (goals >= 0),
+        assists      INTEGER NOT NULL DEFAULT 0 CHECK (assists >= 0),
+        clean_sheets INTEGER NOT NULL DEFAULT 0 CHECK (clean_sheets >= 0),
+        PRIMARY KEY (report_id, player_id)
+      );
+
+      -- Kanıt dosyaları: iki yarının ekran görüntüsü ve KK videoları (DATA_DIR'e göre yol).
+      CREATE TABLE match_media (
+        id          INTEGER PRIMARY KEY,
+        report_id   INTEGER NOT NULL REFERENCES match_reports (id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL CHECK (kind IN ('half1', 'half2', 'video')),
+        path        TEXT NOT NULL,
+        uploaded_by TEXT NOT NULL,
+        created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX match_reports_league_round ON match_reports (league_id, round);
+    `,
+  },
 ];
