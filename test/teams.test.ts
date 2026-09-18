@@ -16,6 +16,7 @@ import {
   getRoster,
   listApplications,
   rejectApplication,
+  replaceRoster,
   updateApplication,
 } from "../src/db/teams.ts";
 import { setLevel } from "../src/logger.ts";
@@ -162,7 +163,8 @@ describe("takım başvuruları", () => {
             { playerId: playerIds.u8!, role: "player" },
           ],
         }),
-      PlayerAlreadyInTeamError,
+      (err: unknown) => err instanceof PlayerAlreadyInTeamError && err.playerId === playerIds.u8,
+      "çakışan oyuncu doğru bildirilir (kendi kadrosu çakışma sayılmaz)",
     );
     assert.equal(getRoster(db, a.id).length, 4, "rollback: eski kadro yerinde");
     assert.equal(findActiveByPlayer(db, seasonId, playerIds.u4!)?.application.id, a.id);
@@ -176,6 +178,40 @@ describe("takım başvuruları", () => {
     assert.equal(updateApplication(db, a.id, { name: "A", nameKey: "a", roster: [] }), false);
     assert.equal(findApplicationById(db, a.id)?.decidedBy, "s1");
     assert.equal(getRoster(db, a.id).length, 4, "onaylı kadro kalır");
+  });
+
+  it("replaceRoster: bekleyen ve onaylı takımda kadroyu değiştirir, durumu korur, reddedilende çalışmaz", () => {
+    const a = app("A", [playerIds.u1!, playerIds.u2!, playerIds.u3!, playerIds.u4!]);
+    const newRoster = [
+      { playerId: playerIds.u2!, role: "c1" as const },
+      { playerId: playerIds.u1!, role: "c2" as const },
+      { playerId: playerIds.u3!, role: "player" as const },
+      { playerId: playerIds.u5!, role: "player" as const },
+    ];
+    assert.equal(replaceRoster(db, a.id, newRoster), true);
+    assert.deepEqual(
+      getRoster(db, a.id).map((m) => [m.role, m.discordUserId]),
+      [["c1", "u2"], ["c2", "u1"], ["player", "u3"], ["player", "u5"]],
+    );
+    assert.equal(findActiveByPlayer(db, seasonId, playerIds.u4!), null, "çıkarılan oyuncu serbest");
+
+    approveApplication(db, a.id, "s1");
+    assert.equal(replaceRoster(db, a.id, [...newRoster.slice(0, 3), { playerId: playerIds.u6!, role: "player" }]), true);
+    assert.equal(findApplicationById(db, a.id)?.status, "approved", "durum değişmez");
+    assert.equal(findActiveByPlayer(db, seasonId, playerIds.u6!)?.application.id, a.id);
+
+    app("B", [playerIds.u7!, playerIds.u8!, playerIds.u4!, playerIds.u5!]);
+    assert.throws(
+      () => replaceRoster(db, a.id, [...newRoster.slice(0, 3), { playerId: playerIds.u7!, role: "player" }]),
+      (err: unknown) => err instanceof PlayerAlreadyInTeamError && err.playerId === playerIds.u7,
+    );
+    assert.equal(getRoster(db, a.id).length, 4, "rollback: kadro yerinde");
+    assert.equal(findActiveByPlayer(db, seasonId, playerIds.u6!)?.application.id, a.id);
+
+    const b = listApplications(db, seasonId).find((x) => x.name === "B")!;
+    rejectApplication(db, b.id, "s1", "x");
+    assert.equal(replaceRoster(db, b.id, [{ playerId: playerIds.u7!, role: "c1" }]), false, "reddedilen takım düzenlenmez");
+    assert.equal(getRoster(db, b.id).length, 0);
   });
 
   it("red: oyuncular serbest kalır, kadro snapshot'ta saklanır, ad tekrar kullanılabilir", () => {

@@ -152,15 +152,21 @@ export interface NewApplication {
   readonly roster: readonly RosterInput[];
 }
 
-function mapConstraintError(err: unknown, roster: readonly RosterInput[], db: Database, seasonId: number): Error {
+function mapConstraintError(
+  err: unknown,
+  roster: readonly RosterInput[],
+  db: Database,
+  seasonId: number,
+  ownAppId: number | null,
+): Error {
   const message = (err as Error).message;
   if (message.includes("UNIQUE constraint failed")) {
     if (message.includes("team_applications.name_key")) return new TeamNameTakenError("Takım adı bu sezonda kullanılıyor.");
     if (message.includes("team_members.season_id") || message.includes("team_members.player_id")) {
-      // Hangi oyuncu çakıştı? Kadrodaki oyunculardan başka takımda olanı bul.
+      // Hangi oyuncu çakıştı? Kadrodaki oyunculardan BAŞKA takımda olanı bul (rollback sonrası kendi kadrosu geri gelir; o sayılmaz).
       for (const m of roster) {
         const found = findActiveByPlayer(db, seasonId, m.playerId);
-        if (found) return new PlayerAlreadyInTeamError(m.playerId);
+        if (found && found.application.id !== ownAppId) return new PlayerAlreadyInTeamError(m.playerId);
       }
       return new PlayerAlreadyInTeamError(-1);
     }
@@ -186,7 +192,7 @@ export function createApplication(db: Database, input: NewApplication): TeamAppl
     return findApplicationById(db, id)!;
   } catch (err) {
     db.exec("ROLLBACK");
-    throw mapConstraintError(err, input.roster, db, input.seasonId);
+    throw mapConstraintError(err, input.roster, db, input.seasonId, null);
   }
 }
 
@@ -217,7 +223,26 @@ export function updateApplication(db: Database, id: number, update: ApplicationU
     return true;
   } catch (err) {
     db.exec("ROLLBACK");
-    throw mapConstraintError(err, update.roster, db, app.seasonId);
+    throw mapConstraintError(err, update.roster, db, app.seasonId, id);
+  }
+}
+
+/** Kadroyu tamamen değiştirir (yetkili işlemi). Bekleyen veya onaylı başvuru; durum, ad ve logo değişmez. */
+export function replaceRoster(db: Database, id: number, roster: readonly RosterInput[]): boolean {
+  const app = findApplicationById(db, id);
+  if (!app || app.status === "rejected") return false;
+
+  db.exec("BEGIN");
+  try {
+    db.prepare("DELETE FROM team_members WHERE team_application_id = ?").run(id);
+    const insertMember = db.prepare(INSERT_MEMBER);
+    for (const m of roster) insertMember.run(id, app.seasonId, m.playerId, m.role);
+    db.prepare("UPDATE team_applications SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").run(id);
+    db.exec("COMMIT");
+    return true;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw mapConstraintError(err, roster, db, app.seasonId, id);
   }
 }
 

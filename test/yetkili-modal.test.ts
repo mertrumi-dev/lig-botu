@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ComponentType } from "discord.js";
-import { YETKILI_FIELDS, YETKILI_IDS, buildPermissionModal, buildPlayerModal, buildYetkiliPanel } from "../src/yetkili/panel.ts";
+import {
+  TEAM_PICKER_MAX,
+  YETKILI_FIELDS,
+  YETKILI_IDS,
+  buildPermissionModal,
+  buildPlayerModal,
+  buildRosterModal,
+  buildTeamPicker,
+  buildYetkiliPanel,
+} from "../src/yetkili/panel.ts";
 import { PERMISSION_KEYS } from "../src/yetkili/permissions.ts";
 
 interface LabelJson {
@@ -13,8 +22,39 @@ describe("yetkili paneli", () => {
   it("panel butonları doğru customId ile üretilir", () => {
     const panel = buildYetkiliPanel();
     const ids = panel.components.flatMap((row) => row.toJSON().components.map((c) => (c as { custom_id: string }).custom_id));
-    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.manage, YETKILI_IDS.list]);
+    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.team, YETKILI_IDS.manage, YETKILI_IDS.list]);
     assert.equal(panel.embeds.length, 1);
+  });
+
+  it("takım seçici en fazla 25 seçenek gösterir ve fazlasında uyarır", () => {
+    const teams = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: `Takım ${i + 1}`, status: "pending" as const, size: 4 }));
+    const picker = buildTeamPicker(15, teams);
+    const select = picker.components[0]!.toJSON().components[0] as { custom_id: string; options: Array<{ value: string }> };
+    assert.equal(select.custom_id, YETKILI_IDS.teamSelect);
+    assert.equal(select.options.length, TEAM_PICKER_MAX);
+    assert.equal(select.options[0]!.value, "1");
+    assert.match(picker.embeds[0]!.toJSON().description ?? "", /30 takım/);
+    assert.doesNotMatch(buildTeamPicker(15, teams.slice(0, 3)).embeds[0]!.toJSON().description ?? "", /⚠️/);
+  });
+
+  it("kadro formu: C1, C2, oyuncular mevcut kadroyla dolu gelir", () => {
+    const roster = [
+      { playerId: 1, role: "c1" as const, discordUserId: "u1", gameName: "A", gameId: "#a" },
+      { playerId: 2, role: "c2" as const, discordUserId: "u2", gameName: "B", gameId: "#b" },
+      { playerId: 3, role: "player" as const, discordUserId: "u3", gameName: "C", gameId: "#c" },
+      { playerId: 4, role: "player" as const, discordUserId: "u4", gameName: "D", gameId: "#d" },
+    ];
+    const modal = buildRosterModal(7, "Kartal FC", roster).toJSON();
+    assert.equal(modal.custom_id, YETKILI_IDS.teamForm(7));
+    const comps = modal.components as unknown as Array<{ component: { type: number; custom_id: string; default_values?: Array<{ id: string }> } }>;
+    assert.deepEqual(
+      comps.map((c) => [c.component.type, c.component.custom_id, (c.component.default_values ?? []).map((d) => d.id)]),
+      [
+        [ComponentType.UserSelect, YETKILI_FIELDS.c1, ["u1"]],
+        [ComponentType.UserSelect, YETKILI_FIELDS.c2, ["u2"]],
+        [ComponentType.UserSelect, YETKILI_FIELDS.players, ["u3", "u4"]],
+      ],
+    );
   });
 
   it("oyuncu formu: oyuncu zorunlu, isim ve ID isteğe bağlı", () => {

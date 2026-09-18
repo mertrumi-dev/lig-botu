@@ -24,7 +24,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - `/ayar yetkili-kanal | yetkili-rol | kayitli-rol | log-kanal | goster` — yetkili kanalı, yetkili rolü, kayıtlı oyuncu rolü, log kanalı.
 - `/panel kayit` — bulunulan kanala "Lige Kayıt Ol" butonu.
 - `/panel takim` — bulunulan kanala "Takım Başvurusu Yap" / "Başvurumu Düzenle" butonları.
-- `/panel yetkili` — bulunulan kanala yetkili paneli (Oyuncu İsim/ID Güncelle, Yetki Yönet, Yetkili Listesi).
+- `/panel yetkili` — bulunulan kanala yetkili paneli (Oyuncu İsim/ID Güncelle, Takım Kadrosu Düzenle, Yetki Yönet, Yetkili Listesi).
 - `/ayar ana-yonetici ekle|cikar kullanici:@...` — bot yetkisi dağıtabilen kişiler; yalnızca sunucu sahibi kullanır.
 - `/basvuru ac sezon:<n>` — sezonu (yoksa) oluşturur ve takım başvurularını açar.
 - `/basvuru kapat` — başvuruları kapatır; bekleyenlerin tümü yetkili kanalına Onayla/Reddet ile düşer.
@@ -42,6 +42,9 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   kullanabilir. Kayıt/takım onay-red yetkisi eskisi gibi yetkili rolü ("Sunucuyu Yönet" dahil) ile çalışır.
 - **Oyuncu isim/ID güncelleme (yetkili):** panelden oyuncu seçilir, yeni isim ve/veya ID girilir (boş bırakılan değişmez).
   Kayıt kuralları ve ID tekilliği aynen geçerli; takma ad `İsim#id` güncellenir. Yalnızca onaylı oyuncular.
+- **Takım kadrosu düzenleme (yetkili):** panelden mevcut sezonun takımı seçilir (bekleyen veya onaylı), C1/C2/oyuncular
+  mevcut kadroyla dolu gelen formda değiştirilir. Kadro kuralları aynen ("gönderen kaptan olmalı" hariç). Onaylı takımda
+  takım rolü çıkanlardan alınır, girenlere verilir. Ad ve logo buradan değişmez. Seçim listesi en fazla 25 takım gösterir.
 
 ## Dosyalar
 

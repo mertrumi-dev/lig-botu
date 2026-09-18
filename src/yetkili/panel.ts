@@ -1,5 +1,6 @@
 // Yetkili panelinin görünümü (embed + butonlar) ve formları. Tek yerde üretilir.
 // customId'ler: yetkili:yetki | yetkili:yetkiform | yetkili:liste | yetkili:oyuncu | yetkili:oyuncuform
+//               yetkili:takim | yetkili:takimsec | yetkili:takimform:<id>
 
 import {
   ActionRowBuilder,
@@ -14,7 +15,9 @@ import {
   TextInputStyle,
   UserSelectMenuBuilder,
 } from "discord.js";
+import type { RosterEntry, TeamStatus } from "../db/teams.ts";
 import { GAME_NAME_MAX } from "../kayit/validation.ts";
+import { PLAYERS_MAX, PLAYERS_MIN } from "../takim/validation.ts";
 import { PERMISSIONS, PERMISSION_KEYS } from "./permissions.ts";
 
 export const YETKILI_IDS = {
@@ -23,9 +26,24 @@ export const YETKILI_IDS = {
   list: "yetkili:liste",
   player: "yetkili:oyuncu",
   playerForm: "yetkili:oyuncuform",
+  team: "yetkili:takim",
+  teamSelect: "yetkili:takimsec",
+  teamForm: (appId: number) => `yetkili:takimform:${appId}`,
 } as const;
 
-export const YETKILI_FIELDS = { user: "kisi", permissions: "yetkiler", player: "oyuncu", name: "isim", id: "id" } as const;
+export const YETKILI_FIELDS = {
+  user: "kisi",
+  permissions: "yetkiler",
+  player: "oyuncu",
+  name: "isim",
+  id: "id",
+  c1: "c1",
+  c2: "c2",
+  players: "oyuncular",
+} as const;
+
+/** Discord'un bir seçim listesinde gösterebildiği en fazla seçenek. */
+export const TEAM_PICKER_MAX = 25;
 
 const PANEL_COLOR = 0x5865f2;
 
@@ -38,6 +56,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         "Bot üzerindeki yetkili işlemleri buradan yapılır. Her işlem log kanalına kaydedilir.",
         "",
         `🪪 **Oyuncu İsim/ID Güncelle** — onaylı oyuncunun oyun içi ismini/ID'sini ve takma adını değiştirir *(yetki: ${PERMISSIONS["oyuncu-duzenle"].label})*`,
+        `👥 **Takım Kadrosu Düzenle** — mevcut sezondaki bir takımın C1/C2/oyuncularını değiştirir *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         "🔑 **Yetki Yönet** — bir kişiye bot yetkilerini verir/alır *(yalnızca ana yönetici)*",
         "📋 **Yetkili Listesi** — kimde hangi yetki var *(yalnızca ana yönetici)*",
         "",
@@ -48,6 +67,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
 
   const actions = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(YETKILI_IDS.player).setLabel("Oyuncu İsim/ID Güncelle").setEmoji("🪪").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(YETKILI_IDS.team).setLabel("Takım Kadrosu Düzenle").setEmoji("👥").setStyle(ButtonStyle.Primary),
   );
   const admin = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(YETKILI_IDS.manage).setLabel("Yetki Yönet").setEmoji("🔑").setStyle(ButtonStyle.Secondary),
@@ -116,5 +136,67 @@ export function buildPermissionModal(): ModalBuilder {
         .setLabel("Yetkiler")
         .setDescription("Kişide olacak yetkilerin tamamını işaretle.")
         .setStringSelectMenuComponent(select),
+    );
+}
+
+export interface TeamChoice {
+  readonly id: number;
+  readonly name: string;
+  readonly status: TeamStatus;
+  readonly size: number;
+}
+
+const STATUS_LABEL: Record<TeamStatus, string> = { pending: "Bekliyor", approved: "Onaylı", rejected: "Reddedildi" };
+
+/** Takım seçici (kişiye özel mesaj): mevcut sezonun aktif takımları. 25'ten fazlası listeye sığmaz; uyarı gösterilir. */
+export function buildTeamPicker(
+  seasonNumber: number,
+  teams: readonly TeamChoice[],
+): { embeds: EmbedBuilder[]; components: ActionRowBuilder<StringSelectMenuBuilder>[] } {
+  const shown = teams.slice(0, TEAM_PICKER_MAX);
+  const select = new StringSelectMenuBuilder()
+    .setCustomId(YETKILI_IDS.teamSelect)
+    .setPlaceholder("Düzenlenecek takımı seç")
+    .setMinValues(1)
+    .setMaxValues(1)
+    .addOptions(
+      shown.map((t) =>
+        new StringSelectMenuOptionBuilder()
+          .setValue(String(t.id))
+          .setLabel(t.name.slice(0, 100))
+          .setDescription(`${STATUS_LABEL[t.status]} · ${t.size} kişi`),
+      ),
+    );
+  const embed = new EmbedBuilder()
+    .setColor(PANEL_COLOR)
+    .setTitle(`👥 Sezon ${seasonNumber} — Kadro Düzenle`)
+    .setDescription(
+      teams.length > TEAM_PICKER_MAX
+        ? `Takımı seç. ⚠️ ${teams.length} takım var; liste yalnızca ilk ${TEAM_PICKER_MAX} takımı gösterebiliyor.`
+        : "Takımı seç; mevcut kadro formda dolu gelir.",
+    );
+  return { embeds: [embed], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)] };
+}
+
+/** Kadro formu: C1, C2 ve oyuncular mevcut kadroyla dolu gelir. Ad/logo burada değişmez. */
+export function buildRosterModal(appId: number, teamName: string, roster: readonly RosterEntry[]): ModalBuilder {
+  const ids = (role: RosterEntry["role"]) => roster.filter((m) => m.role === role).map((m) => m.discordUserId);
+  const c1 = new UserSelectMenuBuilder().setCustomId(YETKILI_FIELDS.c1).setMinValues(1).setMaxValues(1);
+  if (ids("c1").length) c1.setDefaultUsers(...ids("c1"));
+  const c2 = new UserSelectMenuBuilder().setCustomId(YETKILI_FIELDS.c2).setMinValues(1).setMaxValues(1);
+  if (ids("c2").length) c2.setDefaultUsers(...ids("c2"));
+  const players = new UserSelectMenuBuilder().setCustomId(YETKILI_FIELDS.players).setMinValues(PLAYERS_MIN).setMaxValues(PLAYERS_MAX);
+  if (ids("player").length) players.setDefaultUsers(...ids("player"));
+
+  return new ModalBuilder()
+    .setCustomId(YETKILI_IDS.teamForm(appId))
+    .setTitle(`Kadro — ${teamName}`.slice(0, 45))
+    .addLabelComponents(
+      new LabelBuilder().setLabel("C1 Kaptan").setUserSelectMenuComponent(c1),
+      new LabelBuilder().setLabel("C2 Kaptan").setUserSelectMenuComponent(c2),
+      new LabelBuilder()
+        .setLabel("Oyuncular")
+        .setDescription(`Kaptanlar hariç ${PLAYERS_MIN}-${PLAYERS_MAX} oyuncu. Herkes lige kayıtlı olmalı; bir oyuncu tek takımda.`)
+        .setUserSelectMenuComponent(players),
     );
 }

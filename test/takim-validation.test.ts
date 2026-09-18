@@ -50,6 +50,11 @@ describe("validateRosterSelection", () => {
     assert.equal(validateRosterSelection({ ...base, submitterId: "p1" }).ok, false);
     assert.equal(validateRosterSelection({ ...base, submitterId: "c2" }).ok, true);
   });
+  it("gönderen verilmezse (yetkili düzenlemesi) kaptan kuralı atlanır", () => {
+    const { submitterId: _ignored, ...withoutSubmitter } = base;
+    assert.equal(validateRosterSelection(withoutSubmitter).ok, true);
+    assert.equal(validateRosterSelection({ ...withoutSubmitter, c1: "c2" }).ok, false, "diğer kurallar yine geçerli");
+  });
   it("eksik kaptanı bildirir", () => {
     const r = validateRosterSelection({ ...base, c2: undefined });
     assert.equal(r.ok, false);

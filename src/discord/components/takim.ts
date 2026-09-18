@@ -17,7 +17,7 @@ import {
   type ModalSubmitInteraction,
 } from "discord.js";
 import { unlink } from "node:fs/promises";
-import { findActiveByUser, findApprovedByUsers, type Player } from "../../db/players.ts";
+import { findActiveByUser, type Player } from "../../db/players.ts";
 import { getCurrentSeason, type Season } from "../../db/seasons.ts";
 import { getGuildSettings, type GuildSettings } from "../../db/settings.ts";
 import {
@@ -32,12 +32,12 @@ import {
   setTeamRoleId,
   updateApplication,
   type RosterEntry,
-  type RosterInput,
   type TeamApplication,
 } from "../../db/teams.ts";
 import { IMAGE_MAX_BYTES, imageExtension, validateImage } from "../../kayit/validation.ts";
 import { log } from "../../logger.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
+import { resolveRoster } from "../../takim/roster.ts";
 import {
   TAKIM_FIELDS,
   TAKIM_IDS,
@@ -53,7 +53,6 @@ import {
   teamNameKey,
   validateRosterSelection,
   validateTeamName,
-  type RosterShape,
 } from "../../takim/validation.ts";
 import { audit } from "../audit.ts";
 import { isStaff } from "../permissions.ts";
@@ -265,7 +264,7 @@ async function handleForm(
     if (!image.ok) return void (await fail(image.error));
   }
 
-  const resolved = resolveRoster(ctx, guildId, season, roster.value, editing?.id ?? null);
+  const resolved = resolveRoster(ctx.db, guildId, season.id, roster.value, editing?.id ?? null);
   if (!resolved.ok) return void (await fail(resolved.errors.map((e) => `• ${e}`).join("\n")));
 
   let newLogo: { relativePath: string; absolutePath: string } | null = null;
@@ -337,36 +336,6 @@ async function handleForm(
     }
     throw err;
   }
-}
-
-/** Discord kullanıcılarını kayıtlı oyunculara çevirir; kayıtsız ve başka takımdakileri listeler. */
-function resolveRoster(
-  ctx: AppContext,
-  guildId: string,
-  season: Season,
-  shape: RosterShape,
-  ownAppId: number | null,
-): { ok: true; value: Array<RosterInput & { discordUserId: string }> } | { ok: false; errors: string[] } {
-  const players = findApprovedByUsers(ctx.db, guildId, shape.all);
-  const errors: string[] = [];
-
-  const unregistered = shape.all.filter((id) => !players.has(id));
-  if (unregistered.length > 0) errors.push(`Lige kayıtlı değil: ${unregistered.map(userMention).join(", ")}`);
-
-  const value: Array<RosterInput & { discordUserId: string }> = [];
-  for (const discordUserId of shape.all) {
-    const player = players.get(discordUserId);
-    if (!player) continue;
-    const found = findActiveByPlayer(ctx.db, season.id, player.id);
-    if (found && found.application.id !== ownAppId) {
-      errors.push(`${userMention(discordUserId)} zaten **${found.application.name}** takımında.`);
-      continue;
-    }
-    const role = discordUserId === shape.c1 ? "c1" : discordUserId === shape.c2 ? "c2" : "player";
-    value.push({ playerId: player.id, role, discordUserId });
-  }
-
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, value };
 }
 
 async function removeFile(path: string): Promise<void> {
