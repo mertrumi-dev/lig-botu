@@ -3,6 +3,7 @@
 //   /ayar yetkili-rol rol:@...        onay/red yapabilecek rol (yöneticiler her zaman yapabilir)
 //   /ayar kayitli-rol rol:@...        onaylanan oyuncuya verilecek rol
 //   /ayar log-kanal kanal:#...        yetkili işlemlerinin (denetim kaydı) düşeceği kanal
+//   /ayar ana-yonetici ekle|cikar kullanici:@...   bot yetkisi dağıtabilen kişiler (yalnızca sunucu sahibi kullanır)
 //   /ayar goster                      mevcut ayarlar
 // Her ayar değişikliği log kanalına da düşer.
 
@@ -13,13 +14,17 @@ import {
   SlashCommandBuilder,
   channelMention,
   roleMention,
+  userMention,
   type Role,
 } from "discord.js";
+import type { Database } from "../../db/index.ts";
 import { getGuildSettings, setGuildSetting, type GuildSettings } from "../../db/settings.ts";
+import { grant, listGrants, revoke } from "../../db/staff.ts";
 import { log } from "../../logger.ts";
+import { MAIN_ADMIN } from "../../yetkili/permissions.ts";
 import { audit } from "../audit.ts";
 import type { SlashCommand } from "../types.ts";
-import { ui, withWarnings } from "../ui.ts";
+import { msg, ui, withWarnings } from "../ui.ts";
 
 const STAFF_CHANNEL_NEEDS = [
   PermissionFlagsBits.ViewChannel,
@@ -41,13 +46,25 @@ function roleWarnings(role: Role): string[] {
   return warnings;
 }
 
-function settingsFields(s: GuildSettings) {
+function settingsFields(s: GuildSettings, ownerId: string, mainAdminIds: readonly string[]) {
   return [
     { name: "Yetkili kanalı", value: s.staffChannelId ? channelMention(s.staffChannelId) : "— ayarlanmadı", inline: true },
     { name: "Yetkili rolü", value: s.staffRoleId ? roleMention(s.staffRoleId) : "— yalnızca yöneticiler", inline: true },
     { name: "Kayıtlı oyuncu rolü", value: s.registeredRoleId ? roleMention(s.registeredRoleId) : "— ayarlanmadı", inline: true },
     { name: "Log kanalı", value: s.logChannelId ? channelMention(s.logChannelId) : "— ayarlanmadı", inline: true },
+    {
+      name: "Ana yöneticiler",
+      value: [`${userMention(ownerId)} (sunucu sahibi)`, ...mainAdminIds.map(userMention)].join("\n").slice(0, 1024),
+      inline: false,
+    },
   ];
+}
+
+/** Sunucu sahibi dışındaki ana yöneticiler. */
+function mainAdminIds(db: Database, guildId: string): string[] {
+  return listGrants(db, guildId)
+    .filter((g) => g.permission === MAIN_ADMIN)
+    .map((g) => g.discordUserId);
 }
 
 export const ayar: SlashCommand = {
@@ -88,6 +105,23 @@ export const ayar: SlashCommand = {
           opt.setName("kanal").setDescription("Log kanalı").addChannelTypes(ChannelType.GuildText).setRequired(true),
         ),
     )
+    .addSubcommandGroup((group) =>
+      group
+        .setName("ana-yonetici")
+        .setDescription("Bot yetkisi dağıtabilen ana yöneticiler (yalnızca sunucu sahibi)")
+        .addSubcommand((sub) =>
+          sub
+            .setName("ekle")
+            .setDescription("Kişiyi ana yönetici yapar")
+            .addUserOption((opt) => opt.setName("kullanici").setDescription("Ana yönetici olacak kişi").setRequired(true)),
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName("cikar")
+            .setDescription("Kişinin ana yöneticiliğini kaldırır")
+            .addUserOption((opt) => opt.setName("kullanici").setDescription("Ana yöneticilikten çıkarılacak kişi").setRequired(true)),
+        ),
+    )
     .addSubcommand((sub) => sub.setName("goster").setDescription("Mevcut ayarları gösterir"))
     .toJSON(),
 
@@ -95,8 +129,50 @@ export const ayar: SlashCommand = {
     const guildId = interaction.guildId;
     const sub = interaction.options.getSubcommand(true);
 
+    if (interaction.options.getSubcommandGroup() === "ana-yonetici") {
+      const ownerId = interaction.guild.ownerId;
+      if (interaction.user.id !== ownerId) {
+        await interaction.reply(msg.error("Ana yöneticileri yalnızca sunucu sahibi ekleyip çıkarabilir.", "Yetki yok"));
+        return;
+      }
+      const target = interaction.options.getUser("kullanici", true);
+      if (target.bot) return void (await interaction.reply(msg.error("Botlara yetki verilmez.")));
+      if (target.id === ownerId) {
+        await interaction.reply(msg.info("Sunucu sahibi zaten ana yönetici", "Sahip her zaman ana yöneticidir; eklenip çıkarılamaz."));
+        return;
+      }
+
+      if (sub === "ekle") {
+        if (!grant(ctx.db, guildId, target.id, MAIN_ADMIN, interaction.user.id)) {
+          await interaction.reply(msg.info("Zaten ana yönetici", `${userMention(target.id)} zaten ana yönetici.`));
+          return;
+        }
+        log.info("Ana yönetici eklendi", { guildId, userId: target.id, by: interaction.user.id });
+        await interaction.reply(
+          msg.success("Ana yönetici eklendi", `${userMention(target.id)} artık bot yetkisi dağıtabilir ve tüm yetkilere sahip.`),
+        );
+      } else {
+        if (!revoke(ctx.db, guildId, target.id, MAIN_ADMIN)) {
+          await interaction.reply(msg.info("Ana yönetici değil", `${userMention(target.id)} zaten ana yönetici değil.`));
+          return;
+        }
+        log.info("Ana yönetici çıkarıldı", { guildId, userId: target.id, by: interaction.user.id });
+        await interaction.reply(
+          msg.success("Ana yönetici çıkarıldı", `${userMention(target.id)} artık ana yönetici değil. Kişiye ayrıca verilmiş yetkiler varsa duruyor.`),
+        );
+      }
+      await audit(ctx, interaction.guild, {
+        action: sub === "ekle" ? "Ana yönetici eklendi" : "Ana yönetici çıkarıldı",
+        actorId: interaction.user.id,
+        lines: [`**Kişi:** ${userMention(target.id)}`],
+      });
+      return;
+    }
+
     if (sub === "goster") {
-      const embed = ui.info("⚙️ Bot Ayarları").addFields(settingsFields(getGuildSettings(ctx.db, guildId)));
+      const embed = ui
+        .info("⚙️ Bot Ayarları")
+        .addFields(settingsFields(getGuildSettings(ctx.db, guildId), interaction.guild.ownerId, mainAdminIds(ctx.db, guildId)));
       await interaction.reply({ embeds: [embed] });
       return;
     }

@@ -110,4 +110,20 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE guild_settings ADD COLUMN log_channel_id TEXT;
     `,
   },
+  {
+    id: 5,
+    name: "staff_permissions",
+    sql: `
+      -- Bot yetkileri kişiye verilir (role değil). Bir kişiye aynı yetki bir kez.
+      -- 'ana-yonetici' satırını yalnızca sunucu sahibi ekler/çıkarır; sahibin kendisi burada tutulmaz (her zaman ana yöneticidir).
+      CREATE TABLE staff_permissions (
+        guild_id        TEXT NOT NULL,
+        discord_user_id TEXT NOT NULL,
+        permission      TEXT NOT NULL,
+        granted_by      TEXT NOT NULL,
+        granted_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        PRIMARY KEY (guild_id, discord_user_id, permission)
+      );
+    `,
+  },
 ];

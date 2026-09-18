@@ -1,6 +1,7 @@
 // /panel — butonlu panel mesajlarını kanala atar. Yalnızca "Sunucuyu Yönet" izni olanlar görür.
 //   /panel kayit   bulunulan kanala "Lige Kayıt Ol" butonu
 //   /panel takim   bulunulan kanala "Takım Başvurusu Yap" / "Başvurumu Düzenle" butonları
+//   /panel yetkili bulunulan kanala (yetkili kanalı önerilir) yetkili paneli
 // Onay cevabı yalnızca komutu yazana görünür: panel oyuncu kanalına gidiyor, oraya ikinci bir mesaj düşmesin.
 
 import {
@@ -18,6 +19,7 @@ import { KAYIT_IDS } from "../../kayit/staffMessage.ts";
 import { log } from "../../logger.ts";
 import { TAKIM_IDS } from "../../takim/staffMessage.ts";
 import { TEAM_SIZE_MAX, TEAM_SIZE_MIN } from "../../takim/validation.ts";
+import { buildYetkiliPanel } from "../../yetkili/panel.ts";
 import { audit } from "../audit.ts";
 import type { SlashCommand } from "../types.ts";
 import { EPHEMERAL, UI_COLORS, msg, ui, withWarnings } from "../ui.ts";
@@ -30,6 +32,7 @@ export const panel: SlashCommand = {
     .setContexts(InteractionContextType.Guild)
     .addSubcommand((sub) => sub.setName("kayit").setDescription("Bu kanala 'Lige Kayıt Ol' panelini atar"))
     .addSubcommand((sub) => sub.setName("takim").setDescription("Bu kanala 'Takım Başvurusu Yap' panelini atar"))
+    .addSubcommand((sub) => sub.setName("yetkili").setDescription("Bu kanala yetkili panelini atar"))
     .toJSON(),
 
   async execute(interaction, ctx) {
@@ -38,6 +41,22 @@ export const panel: SlashCommand = {
     const channel = interaction.channel;
     if (!channel || !channel.isSendable()) {
       await interaction.reply({ ...msg.error("Bu kanala mesaj gönderemiyorum."), ...EPHEMERAL });
+      return;
+    }
+
+    if (sub === "yetkili") {
+      await channel.send(buildYetkiliPanel());
+      log.info("Yetkili paneli gönderildi", { channelId: channel.id, by: interaction.user.id });
+
+      const settings = getGuildSettings(ctx.db, interaction.guildId);
+      const confirm = ui.success("Yetkili paneli gönderildi");
+      withWarnings(confirm, settings.logChannelId ? [] : ["Log kanalı ayarlı değil; yetkili işlemleri yalnızca dosya loguna yazılır. `/ayar log-kanal` ile ayarlayın."]);
+      await interaction.reply({ embeds: [confirm], ...EPHEMERAL });
+      await audit(ctx, interaction.guild, {
+        action: "Panel gönderildi",
+        actorId: interaction.user.id,
+        lines: [`**Yetkili paneli** → ${channelMention(channel.id)}`],
+      });
       return;
     }
 
