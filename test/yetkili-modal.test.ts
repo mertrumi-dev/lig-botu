@@ -7,6 +7,7 @@ import {
   YETKILI_IDS,
   buildPermissionModal,
   buildPlayerModal,
+  buildChannelsModal,
   buildRosterModal,
   buildTeamPicker,
   buildYetkiliPanel,
@@ -22,7 +23,7 @@ describe("yetkili paneli", () => {
   it("panel butonları doğru customId ile üretilir", () => {
     const panel = buildYetkiliPanel();
     const ids = panel.components.flatMap((row) => row.toJSON().components.map((c) => (c as { custom_id: string }).custom_id));
-    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.team, YETKILI_IDS.manage, YETKILI_IDS.list]);
+    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.team, YETKILI_IDS.manage, YETKILI_IDS.list, YETKILI_IDS.channels]);
     assert.equal(panel.embeds.length, 1);
   });
 
@@ -83,5 +84,27 @@ describe("yetkili paneli", () => {
     assert.equal(select.required, false);
     assert.equal(select.max_values, PERMISSION_KEYS.length);
     assert.equal(select.options?.length, PERMISSION_KEYS.length);
+  });
+});
+
+describe("kanal ayarları formu", () => {
+  it("her kanal ayarı için bir kanal seçici üretir, mevcut kanal seçili gelir", () => {
+    const comps = buildChannelsModal({
+      guildId: "g",
+      staffChannelId: "c1",
+      staffRoleId: null,
+      registeredRoleId: null,
+      logChannelId: null,
+      captainRoleId: null,
+      idChannelId: "c3",
+    }).toJSON().components as unknown as Array<{ component: { type: number; custom_id: string; default_values?: Array<{ id: string }> } }>;
+    assert.deepEqual(
+      comps.map((c) => [c.component.type, c.component.custom_id, (c.component.default_values ?? []).map((d) => d.id)]),
+      [
+        [ComponentType.ChannelSelect, "staffChannelId", ["c1"]],
+        [ComponentType.ChannelSelect, "logChannelId", []],
+        [ComponentType.ChannelSelect, "idChannelId", ["c3"]],
+      ],
+    );
   });
 });

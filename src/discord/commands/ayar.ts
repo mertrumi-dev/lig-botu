@@ -1,16 +1,12 @@
-// /ayar — botun sunucu ayarları. Yalnızca "Sunucuyu Yönet" izni olanlar görür; cevaplar kanalda herkese açıktır.
-//   /ayar yetkili-kanal kanal:#...   kayıt ve takım başvurularının düşeceği kanal
+// /ayar — botun rol ve yönetici ayarları. Yalnızca "Sunucuyu Yönet" izni olanlar görür; cevaplar kanalda herkese açıktır.
 //   /ayar yetkili-rol rol:@...        onay/red yapabilecek rol (yöneticiler her zaman yapabilir)
 //   /ayar kayitli-rol rol:@...        onaylanan oyuncuya verilecek rol
 //   /ayar kaptan-rol rol:@...         takım onayında C1/C2 kaptanlara verilecek rol
-//   /ayar log-kanal kanal:#...        yetkili işlemlerinin (denetim kaydı) düşeceği kanal
-//   /ayar id-kanal kanal:#...         onaylanan oyuncuların profil resmi + isim + ID kartlarının düşeceği kanal
 //   /ayar ana-yonetici ekle|cikar kullanici:@...   bot yetkisi dağıtabilen kişiler (yalnızca sunucu sahibi kullanır)
-//   /ayar goster                      mevcut ayarlar
-// Her ayar değişikliği log kanalına da düşer.
+//   /ayar goster                      mevcut ayarlar (kanallar dahil)
+// Kanallar (yetkili, log, ID) yetkili panelindeki "Kanal Ayarla" formundan seçilir. Her ayar değişikliği log kanalına düşer.
 
 import {
-  ChannelType,
   InteractionContextType,
   PermissionFlagsBits,
   SlashCommandBuilder,
@@ -27,14 +23,6 @@ import { MAIN_ADMIN } from "../../yetkili/permissions.ts";
 import { audit } from "../audit.ts";
 import type { SlashCommand } from "../types.ts";
 import { msg, ui, withWarnings } from "../ui.ts";
-
-const STAFF_CHANNEL_NEEDS = [
-  PermissionFlagsBits.ViewChannel,
-  PermissionFlagsBits.SendMessages,
-  PermissionFlagsBits.EmbedLinks,
-  PermissionFlagsBits.AttachFiles,
-];
-const LOG_CHANNEL_NEEDS = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
 
 function roleWarnings(role: Role): string[] {
   const warnings: string[] = [];
@@ -79,18 +67,6 @@ export const ayar: SlashCommand = {
     .setContexts(InteractionContextType.Guild)
     .addSubcommand((sub) =>
       sub
-        .setName("yetkili-kanal")
-        .setDescription("Kayıt ve takım başvurularının düşeceği yetkili kanalını ayarlar")
-        .addChannelOption((opt) =>
-          opt
-            .setName("kanal")
-            .setDescription("Yetkili kanalı")
-            .addChannelTypes(ChannelType.GuildText)
-            .setRequired(true),
-        ),
-    )
-    .addSubcommand((sub) =>
-      sub
         .setName("yetkili-rol")
         .setDescription("Onay/red yapabilecek yetkili rolünü ayarlar")
         .addRoleOption((opt) => opt.setName("rol").setDescription("Yetkili rolü").setRequired(true)),
@@ -106,22 +82,6 @@ export const ayar: SlashCommand = {
         .setName("kaptan-rol")
         .setDescription("Takım onayında C1/C2 kaptanlara verilecek rolü ayarlar")
         .addRoleOption((opt) => opt.setName("rol").setDescription("Kaptan rolü").setRequired(true)),
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName("log-kanal")
-        .setDescription("Yetkili işlemlerinin kaydının düşeceği log kanalını ayarlar")
-        .addChannelOption((opt) =>
-          opt.setName("kanal").setDescription("Log kanalı").addChannelTypes(ChannelType.GuildText).setRequired(true),
-        ),
-    )
-    .addSubcommand((sub) =>
-      sub
-        .setName("id-kanal")
-        .setDescription("Onaylanan oyuncuların profil resmi + isim + ID kartlarının düşeceği kanalı ayarlar")
-        .addChannelOption((opt) =>
-          opt.setName("kanal").setDescription("ID kanalı").addChannelTypes(ChannelType.GuildText).setRequired(true),
-        ),
     )
     .addSubcommandGroup((group) =>
       group
@@ -192,48 +152,6 @@ export const ayar: SlashCommand = {
         .info("⚙️ Bot Ayarları")
         .addFields(settingsFields(getGuildSettings(ctx.db, guildId), interaction.guild.ownerId, mainAdminIds(ctx.db, guildId)));
       await interaction.reply({ embeds: [embed] });
-      return;
-    }
-
-    if (sub === "yetkili-kanal" || sub === "log-kanal" || sub === "id-kanal") {
-      const channel = interaction.options.getChannel("kanal", true, [ChannelType.GuildText]);
-      const CHANNEL_SETTINGS = {
-        "yetkili-kanal": {
-          key: "staffChannelId",
-          label: "Yetkili kanalı",
-          text: `Kayıt ve takım başvuruları ${channelMention(channel.id)} kanalına düşecek.`,
-          needs: STAFF_CHANNEL_NEEDS,
-          missingText: "Botun bu kanalda görme/yazma/dosya ekleme izni eksik görünüyor. Kanal izinlerini kontrol edin; yoksa başvurular buraya düşmez.",
-        },
-        "log-kanal": {
-          key: "logChannelId",
-          label: "Log kanalı",
-          text: `Yetkili işlemlerinin kaydı ${channelMention(channel.id)} kanalına düşecek.`,
-          needs: LOG_CHANNEL_NEEDS,
-          missingText: "Botun bu kanalda görme/yazma izni eksik görünüyor. Kanal izinlerini kontrol edin; yoksa kayıtlar buraya düşmez.",
-        },
-        "id-kanal": {
-          key: "idChannelId",
-          label: "ID kanalı",
-          text: `Onaylanan oyuncuların profil resmi, ismi ve ID'si ${channelMention(channel.id)} kanalına düşecek.`,
-          needs: STAFF_CHANNEL_NEEDS,
-          missingText: "Botun bu kanalda görme/yazma/dosya ekleme izni eksik görünüyor. Kanal izinlerini kontrol edin; yoksa kartlar buraya düşmez.",
-        },
-      } as const;
-      const { key, label, text, needs, missingText } = CHANNEL_SETTINGS[sub];
-      const me = interaction.guild.members.me;
-      const missing = me ? needs.filter((p) => !channel.permissionsFor(me).has(p)) : [];
-      setGuildSetting(ctx.db, guildId, key, channel.id);
-      log.info("Ayar güncellendi", { guildId, key, by: interaction.user.id });
-
-      const embed = ui.success(`${label} ayarlandı`, text);
-      withWarnings(embed, missing.length > 0 ? [missingText] : []);
-      await interaction.reply({ embeds: [embed] });
-      await audit(ctx, interaction.guild, {
-        action: "Ayar değiştirildi",
-        actorId: interaction.user.id,
-        lines: [`**${label}:** ${channelMention(channel.id)}`],
-      });
       return;
     }
 

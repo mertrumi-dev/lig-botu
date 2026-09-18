@@ -24,7 +24,7 @@ export function buildIdCardEmbed(player: Player): EmbedBuilder {
 
 /** Kartı ID kanalına gönderir; kart zaten varsa günceller. Kanal ayarlı değilse ya da başarısızsa uyarı metni döner. */
 export async function upsertIdCard(guild: Guild, ctx: AppContext, settings: GuildSettings, player: Player): Promise<string | null> {
-  if (!settings.idChannelId) return "ID kanalı ayarlı değil (`/ayar id-kanal`); oyuncu kartı gönderilmedi.";
+  if (!settings.idChannelId) return "ID kanalı ayarlı değil (yetkili paneli → Kanal Ayarla); oyuncu kartı gönderilmedi.";
   try {
     const channel = await guild.channels.fetch(settings.idChannelId);
     if (!channel || !channel.isTextBased() || !channel.isSendable()) {

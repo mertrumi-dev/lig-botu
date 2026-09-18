@@ -50,7 +50,7 @@ export const panel: SlashCommand = {
 
       const settings = getGuildSettings(ctx.db, interaction.guildId);
       const confirm = ui.success("Yetkili paneli gönderildi");
-      withWarnings(confirm, settings.logChannelId ? [] : ["Log kanalı ayarlı değil; yetkili işlemleri yalnızca dosya loguna yazılır. `/ayar log-kanal` ile ayarlayın."]);
+      withWarnings(confirm, settings.logChannelId ? [] : ["Log kanalı ayarlı değil; yetkili işlemleri yalnızca dosya loguna yazılır. Paneldeki **Kanal Ayarla** ile seçin."]);
       await interaction.reply({ embeds: [confirm], ...EPHEMERAL });
       await audit(ctx, interaction.guild, {
         action: "Panel gönderildi",
@@ -113,7 +113,7 @@ export const panel: SlashCommand = {
 
     const settings = getGuildSettings(ctx.db, interaction.guildId);
     const confirm = ui.success("Kayıt paneli gönderildi");
-    withWarnings(confirm, settings.staffChannelId ? [] : ["Yetkili kanalı henüz ayarlanmadı; `/ayar yetkili-kanal` yapılana kadar kayıt butonu çalışmaz."]);
+    withWarnings(confirm, settings.staffChannelId ? [] : ["Yetkili kanalı henüz ayarlanmadı; yetkili panelindeki **Kanal Ayarla** ile seçilene kadar kayıt butonu çalışmaz."]);
     await interaction.reply({ embeds: [confirm], ...EPHEMERAL });
     await audit(ctx, interaction.guild, {
       action: "Panel gönderildi",

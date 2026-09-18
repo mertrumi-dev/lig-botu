@@ -21,11 +21,12 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 ## Komutlar (yalnızca "Sunucuyu Yönet" yetkisi olanlara görünür)
 
 - `/durum` — botun ayakta olduğunu, gecikmeyi ve veritabanı sağlığını gösterir.
-- `/ayar yetkili-kanal | yetkili-rol | kayitli-rol | kaptan-rol | log-kanal | id-kanal | goster` — yetkili kanalı, yetkili rolü,
-  kayıtlı oyuncu rolü, kaptan rolü, log kanalı, ID kanalı.
+- `/ayar yetkili-rol | kayitli-rol | kaptan-rol | goster` — yetkili rolü, kayıtlı oyuncu rolü, kaptan rolü; `goster` kanalları da listeler.
+  Kanallar (yetkili, log, ID) yetkili panelindeki **Kanal Ayarla** formundan seçilir.
 - `/panel kayit` — bulunulan kanala "Lige Kayıt Ol" butonu.
 - `/panel takim` — bulunulan kanala "Takım Başvurusu Yap" / "Başvurumu Düzenle" butonları.
-- `/panel yetkili` — bulunulan kanala yetkili paneli (Oyuncu İsim/ID Güncelle, Takım Kadrosu Düzenle, Yetki Yönet, Yetkili Listesi).
+- `/panel yetkili` — bulunulan kanala yetkili paneli (Oyuncu İsim/ID Güncelle, Takım Kadrosu Düzenle, Yetki Yönet, Yetkili Listesi,
+  Kanal Ayarla).
 - `/ayar ana-yonetici ekle|cikar kullanici:@...` — bot yetkisi dağıtabilen kişiler; yalnızca sunucu sahibi kullanır.
 - `/basvuru ac sezon:<n>` — sezonu (yoksa) oluşturur ve takım başvurularını açar.
 - `/basvuru kapat` — başvuruları kapatır; bekleyenlerin tümü yetkili kanalına Onayla/Reddet ile düşer.
@@ -39,8 +40,8 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   herkes kayıtlı olmalı, bir oyuncu bir takımda. Logo PNG/JPG ve en fazla 256 KB (Discord rol ikonu sınırı).
   Kapanışta yetkili onayı; onayda takım adında rol oluşturulur, logo rol ikonu yapılır (sunucu Boost 2+ ise; değilse rol
   logosuz kalır ve uyarı düşer), rol kadroya verilir, C1/C2'ye `/ayar kaptan-rol` ile ayarlanan kaptan rolü verilir.
-- **Denetim kaydı:** yetkililerin bir şeyi değiştiren her işlemi (onay/red, başvuru aç/kapat, ayar, panel, yetki) `/ayar log-kanal` ile
-  ayarlanan kanala kart olarak düşer. Kanal ayarlı değilse yalnızca `data/logs/bot.log` dosyasına yazılır.
+- **Denetim kaydı:** yetkililerin bir şeyi değiştiren her işlemi (onay/red, başvuru aç/kapat, ayar, panel, yetki) **Kanal Ayarla** ile
+  seçilen log kanalına kart olarak düşer. Kanal ayarlı değilse yalnızca `data/logs/bot.log` dosyasına yazılır.
 - **Bot yetkileri:** kişiye verilir (role değil). Ana yönetici = sunucu sahibi + `/ayar ana-yonetici ekle` ile eklenenler;
   yetki dağıtır ve tüm yetkilere sahiptir. Diğer yetkililer yalnızca yetkili panelindeki **Yetki Yönet** ile verilen yetkileri
   kullanabilir. Kayıt/takım onay-red yetkisi eskisi gibi yetkili rolü ("Sunucuyu Yönet" dahil) ile çalışır.

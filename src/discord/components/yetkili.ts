@@ -1,8 +1,10 @@
 // Yetkili paneli akışları. Bütün cevaplar kişiye özel; asıl kayıt log kanalına düşer (audit).
 // customId'ler: yetkili:yetki | yetkili:yetkiform | yetkili:liste | yetkili:oyuncu | yetkili:oyuncuform
-//               yetkili:takim | yetkili:takimsec | yetkili:takimform:<id>
+//               yetkili:takim | yetkili:takimsec | yetkili:takimform:<id> | yetkili:kanal | yetkili:kanalform
 
 import {
+  ChannelType,
+  channelMention,
   userMention,
   type ButtonInteraction,
   type ModalSubmitInteraction,
@@ -10,7 +12,7 @@ import {
 } from "discord.js";
 import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, findById, updateIdentity } from "../../db/players.ts";
 import { getCurrentSeason } from "../../db/seasons.ts";
-import { getGuildSettings } from "../../db/settings.ts";
+import { getGuildSettings, setGuildSetting } from "../../db/settings.ts";
 import { hasGrant, listGrants, setGrants } from "../../db/staff.ts";
 import {
   PlayerAlreadyInTeamError,
@@ -30,11 +32,13 @@ import { validateRosterSelection } from "../../takim/validation.ts";
 import {
   YETKILI_FIELDS,
   YETKILI_IDS,
+  buildChannelsModal,
   buildPermissionModal,
   buildPlayerModal,
   buildRosterModal,
   buildTeamPicker,
 } from "../../yetkili/panel.ts";
+import { CHANNEL_SETTINGS } from "../../yetkili/channels.ts";
 import { MAIN_ADMIN, PERMISSION_KEYS, isPermission, permissionLabel } from "../../yetkili/permissions.ts";
 import { audit } from "../audit.ts";
 import { setMemberNickname } from "../nickname.ts";
@@ -63,6 +67,8 @@ export const yetkiliHandler: ComponentHandler = {
     if (action === "takimform" && interaction.isModalSubmit() && Number.isInteger(appId)) {
       return handleTeamForm(interaction, ctx, appId);
     }
+    if (action === "kanal" && interaction.isButton()) return handleChannelsButton(interaction, ctx);
+    if (action === "kanalform" && interaction.isModalSubmit()) return handleChannelsForm(interaction, ctx);
 
     log.warn("Geçersiz yetkili customId", { customId: interaction.customId, userId: interaction.user.id });
     await interaction.reply({ ...msg.error("Bu buton geçerli değil."), ...EPHEMERAL });
@@ -394,5 +400,53 @@ async function handleTeamForm(interaction: ModalSubmitInteraction<"cached">, ctx
       `**Sonra:**\n${rosterLines(after)}`,
       ...warnings.map((w) => `⚠️ ${w}`),
     ],
+  });
+}
+
+// ---------------------------------------------------------------- Kanal ayarları (ana yönetici)
+
+async function handleChannelsButton(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
+  if (!isMainAdmin(interaction.member, ctx.db)) {
+    await interaction.reply({ ...MAIN_ADMIN_ONLY, ...EPHEMERAL });
+    return;
+  }
+  await interaction.showModal(buildChannelsModal(getGuildSettings(ctx.db, interaction.guildId)));
+}
+
+async function handleChannelsForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext): Promise<void> {
+  const guildId = interaction.guildId;
+  if (!isMainAdmin(interaction.member, ctx.db)) {
+    await interaction.reply({ ...MAIN_ADMIN_ONLY, ...EPHEMERAL });
+    return;
+  }
+
+  const before = getGuildSettings(ctx.db, guildId);
+  const me = interaction.guild.members.me;
+  const lines: string[] = [];
+  const changed: string[] = [];
+  const warnings: string[] = [];
+  for (const s of CHANNEL_SETTINGS) {
+    const channel = interaction.fields.getSelectedChannels(s.key, false, [ChannelType.GuildText])?.first();
+    if (!channel) continue;
+    if (channel.id !== before[s.key]) {
+      setGuildSetting(ctx.db, guildId, s.key, channel.id);
+      changed.push(`**${s.label}:** ${channelMention(channel.id)}`);
+    }
+    lines.push(`**${s.label}:** ${channelMention(channel.id)}`);
+    const missing = me ? s.needs.filter((p) => !channel.permissionsFor(me).has(p)) : [];
+    if (missing.length > 0) warnings.push(`${s.label} (${channelMention(channel.id)}): botun görme/yazma/dosya izni eksik görünüyor; kanal izinlerini kontrol edin.`);
+  }
+
+  if (changed.length === 0) {
+    await interaction.reply({ ...msg.info("Değişiklik yok", lines.join("\n")), ...EPHEMERAL });
+    return;
+  }
+  log.info("Kanallar ayarlandı", { guildId, changed: changed.length, by: interaction.user.id });
+  const done = ui.success("Kanallar ayarlandı", lines.join("\n"));
+  await interaction.reply({ embeds: [withWarnings(done, warnings)], ...EPHEMERAL });
+  await audit(ctx, interaction.guild, {
+    action: "Kanallar ayarlandı",
+    actorId: interaction.user.id,
+    lines: [...changed, ...warnings.map((w) => `⚠️ ${w}`)],
   });
 }

@@ -43,7 +43,7 @@ export const basvuru: SlashCommand = {
       const number = interaction.options.getInteger("sezon", true);
       const settings = getGuildSettings(ctx.db, guildId);
       if (!settings.staffChannelId) {
-        await interaction.reply(msg.error("Önce `/ayar yetkili-kanal` ile yetkili kanalını ayarlayın.", "Yetkili kanalı yok"));
+        await interaction.reply(msg.error("Önce yetkili panelindeki **Kanal Ayarla** ile yetkili kanalını seçin.", "Yetkili kanalı yok"));
         return;
       }
       let season;
