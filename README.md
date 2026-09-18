@@ -21,7 +21,8 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 ## Komutlar (yalnızca "Sunucuyu Yönet" yetkisi olanlara görünür)
 
 - `/durum` — botun ayakta olduğunu, gecikmeyi ve veritabanı sağlığını gösterir.
-- `/ayar yetkili-kanal | yetkili-rol | kayitli-rol | log-kanal | goster` — yetkili kanalı, yetkili rolü, kayıtlı oyuncu rolü, log kanalı.
+- `/ayar yetkili-kanal | yetkili-rol | kayitli-rol | kaptan-rol | log-kanal | goster` — yetkili kanalı, yetkili rolü, kayıtlı oyuncu rolü,
+  kaptan rolü, log kanalı.
 - `/panel kayit` — bulunulan kanala "Lige Kayıt Ol" butonu.
 - `/panel takim` — bulunulan kanala "Takım Başvurusu Yap" / "Başvurumu Düzenle" butonları.
 - `/panel yetkili` — bulunulan kanala yetkili paneli (Oyuncu İsim/ID Güncelle, Takım Kadrosu Düzenle, Yetki Yönet, Yetkili Listesi).
@@ -34,7 +35,9 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 
 - **Oyuncu kaydı:** buton → form (isim, `#ID`, profil resmi) → yetkili kanalı → Onayla (rol + takma ad `İsim#id`) / Reddet (sebep DM).
 - **Takım başvurusu:** başvurular açıkken C1/C2 kaptan tek formla (ad, logo, C1, C2, 2-5 oyuncu) başvurur ve düzenleyebilir;
-  herkes kayıtlı olmalı, bir oyuncu bir takımda. Kapanışta yetkili onayı; onayda takım adında rol oluşturulup kadroya verilir.
+  herkes kayıtlı olmalı, bir oyuncu bir takımda. Logo PNG/JPG ve en fazla 256 KB (Discord rol ikonu sınırı).
+  Kapanışta yetkili onayı; onayda takım adında rol oluşturulur, logo rol ikonu yapılır (sunucu Boost 2+ ise; değilse rol
+  logosuz kalır ve uyarı düşer), rol kadroya verilir, C1/C2'ye `/ayar kaptan-rol` ile ayarlanan kaptan rolü verilir.
 - **Denetim kaydı:** yetkililerin bir şeyi değiştiren her işlemi (onay/red, başvuru aç/kapat, ayar, panel, yetki) `/ayar log-kanal` ile
   ayarlanan kanala kart olarak düşer. Kanal ayarlı değilse yalnızca `data/logs/bot.log` dosyasına yazılır.
 - **Bot yetkileri:** kişiye verilir (role değil). Ana yönetici = sunucu sahibi + `/ayar ana-yonetici ekle` ile eklenenler;
@@ -44,7 +47,8 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   Kayıt kuralları ve ID tekilliği aynen geçerli; takma ad `İsim#id` güncellenir. Yalnızca onaylı oyuncular.
 - **Takım kadrosu düzenleme (yetkili):** panelden mevcut sezonun takımı seçilir (bekleyen veya onaylı), C1/C2/oyuncular
   mevcut kadroyla dolu gelen formda değiştirilir. Kadro kuralları aynen ("gönderen kaptan olmalı" hariç). Onaylı takımda
-  takım rolü çıkanlardan alınır, girenlere verilir. Ad ve logo buradan değişmez. Seçim listesi en fazla 25 takım gösterir.
+  takım rolü çıkanlardan alınır, girenlere verilir; kaptan rolü kaptanlığa göre eklenir/alınır. Ad ve logo buradan değişmez.
+  Seçim listesi en fazla 25 takım gösterir.
 
 ## Dosyalar
 

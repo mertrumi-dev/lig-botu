@@ -126,4 +126,12 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 6,
+    name: "captain_role",
+    sql: `
+      -- Takım onayında C1 ve C2 kaptanlara verilecek rol (/ayar kaptan-rol).
+      ALTER TABLE guild_settings ADD COLUMN captain_role_id TEXT;
+    `,
+  },
 ];

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { teamNameKey, validateRosterSelection, validateTeamName } from "../src/takim/validation.ts";
+import { LOGO_MAX_BYTES, teamNameKey, validateLogo, validateRosterSelection, validateTeamName } from "../src/takim/validation.ts";
 
 describe("validateTeamName", () => {
   it("boşlukları sadeleştirir", () => {
@@ -10,6 +10,22 @@ describe("validateTeamName", () => {
     assert.equal(validateTeamName("K").ok, false);
     assert.equal(validateTeamName("a".repeat(33)).ok, false);
     assert.equal(validateTeamName("@everyone").ok, false);
+  });
+});
+
+describe("validateLogo (rol ikonu kuralı)", () => {
+  it("PNG/JPG ve 256 KB altını kabul eder", () => {
+    assert.equal(validateLogo("image/png", 1000).ok, true);
+    assert.equal(validateLogo("image/jpeg; charset=binary", LOGO_MAX_BYTES).ok, true);
+  });
+  it("WEBP/GIF, boş ve büyük dosyayı reddeder", () => {
+    assert.equal(validateLogo("image/webp", 1000).ok, false);
+    assert.equal(validateLogo("image/gif", 1000).ok, false);
+    assert.equal(validateLogo(null, 1000).ok, false);
+    assert.equal(validateLogo("image/png", 0).ok, false);
+    const big = validateLogo("image/png", LOGO_MAX_BYTES + 1);
+    assert.equal(big.ok, false);
+    if (!big.ok) assert.match(big.error, /256 KB/);
   });
 });
 

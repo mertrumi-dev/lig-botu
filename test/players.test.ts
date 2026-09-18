@@ -137,17 +137,20 @@ describe("guild ayarları", () => {
         staffRoleId: null,
         registeredRoleId: null,
         logChannelId: null,
+        captainRoleId: null,
       });
       setGuildSetting(db, GUILD, "staffChannelId", "c1");
       setGuildSetting(db, GUILD, "registeredRoleId", "r1");
       setGuildSetting(db, GUILD, "staffChannelId", "c2");
       setGuildSetting(db, GUILD, "logChannelId", "c9");
+      setGuildSetting(db, GUILD, "captainRoleId", "r5");
       assert.deepEqual(getGuildSettings(db, GUILD), {
         guildId: GUILD,
         staffChannelId: "c2",
         staffRoleId: null,
         registeredRoleId: "r1",
         logChannelId: "c9",
+        captainRoleId: "r5",
       });
     } finally {
       db.close();

@@ -4,6 +4,7 @@
 
 import {
   FileUploadBuilder,
+  GuildFeature,
   LabelBuilder,
   ModalBuilder,
   TextInputBuilder,
@@ -34,9 +35,10 @@ import {
   type RosterEntry,
   type TeamApplication,
 } from "../../db/teams.ts";
-import { IMAGE_MAX_BYTES, imageExtension, validateImage } from "../../kayit/validation.ts";
+import { imageExtension } from "../../kayit/validation.ts";
 import { log } from "../../logger.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
+import { applyRoleChanges, roleChangesForApproval } from "../../takim/roles.ts";
 import { resolveRoster } from "../../takim/roster.ts";
 import {
   TAKIM_FIELDS,
@@ -46,11 +48,13 @@ import {
   type TeamDecisionInfo,
 } from "../../takim/staffMessage.ts";
 import {
+  LOGO_MAX_BYTES,
   PLAYERS_MAX,
   PLAYERS_MIN,
   TEAM_NAME_MAX,
   TEAM_NAME_MIN,
   teamNameKey,
+  validateLogo,
   validateRosterSelection,
   validateTeamName,
 } from "../../takim/validation.ts";
@@ -204,7 +208,9 @@ export function buildTeamModal(customId: string, title: string, d: ModalDefaults
       new LabelBuilder().setLabel("Takım adı").setTextInputComponent(nameInput),
       new LabelBuilder()
         .setLabel("Takım logosu")
-        .setDescription(d.logoOptional ? "Boş bırakırsan mevcut logo kalır. PNG/JPG, en fazla 8 MB." : "PNG/JPG, en fazla 8 MB.")
+        .setDescription(
+          (d.logoOptional ? "Boş bırakırsan mevcut logo kalır. " : "") + `PNG/JPG, en fazla ${LOGO_MAX_BYTES / 1024} KB; takım rolünün ikonu olur.`,
+        )
         .setFileUploadComponent(
           new FileUploadBuilder()
             .setCustomId(TAKIM_FIELDS.logo)
@@ -260,7 +266,7 @@ async function handleForm(
   const logoAttachment = interaction.fields.getUploadedFiles(TAKIM_FIELDS.logo)?.first() ?? null;
   if (!logoAttachment && !editing) return void (await fail("Takım logosu yüklenmemiş."));
   if (logoAttachment) {
-    const image = validateImage(logoAttachment.contentType, logoAttachment.size);
+    const image = validateLogo(logoAttachment.contentType, logoAttachment.size);
     if (!image.ok) return void (await fail(image.error));
   }
 
@@ -271,7 +277,7 @@ async function handleForm(
   if (logoAttachment) {
     const fileName = `${season.id}-${userId}-${Date.now()}.${imageExtension(logoAttachment.contentType!)}`;
     try {
-      newLogo = await saveUploadFromUrl(ctx.config.dataDir, "teams", fileName, logoAttachment.url, IMAGE_MAX_BYTES);
+      newLogo = await saveUploadFromUrl(ctx.config.dataDir, "teams", fileName, logoAttachment.url, LOGO_MAX_BYTES);
     } catch (err) {
       if (err instanceof UploadError) return void (await fail(err.message));
       throw err;
@@ -374,7 +380,7 @@ async function loadForDecision(
 async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppContext, appId: number): Promise<void> {
   const loaded = await loadForDecision(interaction, ctx, appId);
   if (!loaded) return;
-  const { app } = loaded;
+  const { app, settings } = loaded;
 
   await interaction.deferUpdate();
   if (!approveApplication(ctx.db, appId, interaction.user.id)) {
@@ -384,7 +390,7 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   }
 
   const roster = getRoster(ctx.db, appId);
-  const { roleId, warnings } = await applyTeamApprovalSideEffects(interaction, ctx, app, roster);
+  const { roleId, warnings } = await applyTeamApprovalSideEffects(interaction, ctx, app, roster, settings.captainRoleId);
   const decision: TeamDecisionInfo = { status: "approved", decidedBy: interaction.user.id, warnings, ...(roleId ? { roleId } : {}) };
   await updateTeamStaffMessage(interaction.message, { ...app, status: "approved" }, roster, decision);
 
@@ -403,50 +409,50 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   });
 }
 
-/** Takım rolünü oluştur, üyelere ver, kaptanlara DM. Sorunlar uyarı olarak döner; onay geri alınmaz. */
+/**
+ * Takım rolünü oluştur (logo ikon olarak), kadroya takım rolü ve kaptanlara kaptan rolü ver, kaptanlara DM.
+ * Sorunlar uyarı olarak döner; onay geri alınmaz.
+ */
 async function applyTeamApprovalSideEffects(
   interaction: ButtonInteraction<"cached">,
   ctx: AppContext,
   app: TeamApplication,
   roster: readonly RosterEntry[],
+  captainRoleId: string | null,
 ): Promise<{ roleId: string | null; warnings: string[] }> {
   const warnings: string[] = [];
+  const reason = `Takım onayı #${app.id}`;
   let roleId: string | null = null;
 
   try {
-    const role = await interaction.guild.roles.create({
-      name: app.name,
-      mentionable: true,
-      reason: `Takım onayı #${app.id}`,
-    });
+    const role = await interaction.guild.roles.create({ name: app.name, mentionable: true, reason });
     roleId = role.id;
     setTeamRoleId(ctx.db, app.id, role.id);
+
+    // Logo → rol ikonu. Discord bunu yalnızca ROLE_ICONS özelliği olan (Boost 2+) sunucularda kabul eder.
+    if (!interaction.guild.features.includes(GuildFeature.RoleIcons)) {
+      warnings.push("Sunucu rol ikonlarını desteklemiyor (Boost seviye 2 gerekir); takım rolü logosuz oluşturuldu.");
+    } else {
+      try {
+        await role.setIcon(uploadAbsolutePath(ctx.config.dataDir, app.logoPath), reason);
+      } catch (err) {
+        log.warn("Takım rolü ikonu ayarlanamadı", { err, appId: app.id });
+        warnings.push("Takım logosu rol ikonu olarak eklenemedi (dosya biçimi/boyutu); rol logosuz kaldı.");
+      }
+    }
   } catch (err) {
     log.warn("Takım rolü oluşturulamadı", { err, appId: app.id });
     warnings.push("Takım rolü oluşturulamadı. Botun 'Rolleri Yönet' izni var mı kontrol edin.");
   }
 
-  if (roleId) {
-    for (const m of roster) {
-      const member = await interaction.guild.members.fetch(m.discordUserId).catch(() => null);
-      if (!member) {
-        warnings.push(`${userMention(m.discordUserId)} sunucuda bulunamadı; rol verilemedi.`);
-        continue;
-      }
-      try {
-        await member.roles.add(roleId, `Takım onayı #${app.id}`);
-      } catch (err) {
-        log.warn("Takım rolü verilemedi", { err, appId: app.id, userId: m.discordUserId });
-        warnings.push(`${userMention(m.discordUserId)} kişisine rol verilemedi (rol sırası/izin).`);
-      }
-    }
-  }
+  if (!captainRoleId) warnings.push("Kaptan rolü ayarlı değil (`/ayar kaptan-rol`); kaptanlara kaptan rolü verilmedi.");
+  warnings.push(...(await applyRoleChanges(interaction.guild, roleChangesForApproval(roster, roleId, captainRoleId), reason)));
 
   const captains = roster.filter((m) => m.role !== "player").map((m) => m.discordUserId);
   await dmUsers(ctx, captains, {
     embeds: [
       ui
-        .success("Takım başvurunuz onaylandı", `**${app.name}** bu sezon ligde! Takım rolü kadroya verildi.`)
+        .success("Takım başvurunuz onaylandı", `**${app.name}** bu sezon ligde! Takım rolü kadroya, kaptan rolü kaptanlara verildi.`)
         .addFields({ name: "Kadro", value: rosterLines(roster) }),
     ],
   });

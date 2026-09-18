@@ -2,6 +2,7 @@
 //   /ayar yetkili-kanal kanal:#...   kayıt ve takım başvurularının düşeceği kanal
 //   /ayar yetkili-rol rol:@...        onay/red yapabilecek rol (yöneticiler her zaman yapabilir)
 //   /ayar kayitli-rol rol:@...        onaylanan oyuncuya verilecek rol
+//   /ayar kaptan-rol rol:@...         takım onayında C1/C2 kaptanlara verilecek rol
 //   /ayar log-kanal kanal:#...        yetkili işlemlerinin (denetim kaydı) düşeceği kanal
 //   /ayar ana-yonetici ekle|cikar kullanici:@...   bot yetkisi dağıtabilen kişiler (yalnızca sunucu sahibi kullanır)
 //   /ayar goster                      mevcut ayarlar
@@ -52,6 +53,7 @@ function settingsFields(s: GuildSettings, ownerId: string, mainAdminIds: readonl
     { name: "Yetkili rolü", value: s.staffRoleId ? roleMention(s.staffRoleId) : "— yalnızca yöneticiler", inline: true },
     { name: "Kayıtlı oyuncu rolü", value: s.registeredRoleId ? roleMention(s.registeredRoleId) : "— ayarlanmadı", inline: true },
     { name: "Log kanalı", value: s.logChannelId ? channelMention(s.logChannelId) : "— ayarlanmadı", inline: true },
+    { name: "Kaptan rolü", value: s.captainRoleId ? roleMention(s.captainRoleId) : "— ayarlanmadı", inline: true },
     {
       name: "Ana yöneticiler",
       value: [`${userMention(ownerId)} (sunucu sahibi)`, ...mainAdminIds.map(userMention)].join("\n").slice(0, 1024),
@@ -96,6 +98,12 @@ export const ayar: SlashCommand = {
         .setName("kayitli-rol")
         .setDescription("Kaydı onaylanan oyuncuya verilecek rolü ayarlar")
         .addRoleOption((opt) => opt.setName("rol").setDescription("Kayıtlı oyuncu rolü").setRequired(true)),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("kaptan-rol")
+        .setDescription("Takım onayında C1/C2 kaptanlara verilecek rolü ayarlar")
+        .addRoleOption((opt) => opt.setName("rol").setDescription("Kaptan rolü").setRequired(true)),
     )
     .addSubcommand((sub) =>
       sub
@@ -209,22 +217,39 @@ export const ayar: SlashCommand = {
       return;
     }
 
-    if (sub === "yetkili-rol" || sub === "kayitli-rol") {
+    if (sub === "yetkili-rol" || sub === "kayitli-rol" || sub === "kaptan-rol") {
       const role = interaction.options.getRole("rol", true);
-      const key = sub === "yetkili-rol" ? "staffRoleId" : "registeredRoleId";
+      const ROLE_SETTINGS = {
+        "yetkili-rol": {
+          key: "staffRoleId",
+          label: "Yetkili rolü",
+          text: `${roleMention(role.id)} rolündekiler kayıt ve takım başvurularını onaylayıp reddedebilir.`,
+          botAssigns: false,
+        },
+        "kayitli-rol": {
+          key: "registeredRoleId",
+          label: "Kayıtlı oyuncu rolü",
+          text: `Kaydı onaylanan oyunculara ${roleMention(role.id)} verilecek.`,
+          botAssigns: true,
+        },
+        "kaptan-rol": {
+          key: "captainRoleId",
+          label: "Kaptan rolü",
+          text: `Takım onaylandığında C1 ve C2 kaptanlara ${roleMention(role.id)} verilecek.`,
+          botAssigns: true,
+        },
+      } as const;
+      const { key, label, text, botAssigns } = ROLE_SETTINGS[sub];
       setGuildSetting(ctx.db, guildId, key, role.id);
       log.info("Ayar güncellendi", { guildId, key, by: interaction.user.id });
 
-      const embed =
-        sub === "yetkili-rol"
-          ? ui.success("Yetkili rolü ayarlandı", `${roleMention(role.id)} rolündekiler kayıt ve takım başvurularını onaylayıp reddedebilir.`)
-          : ui.success("Kayıtlı oyuncu rolü ayarlandı", `Kaydı onaylanan oyunculara ${roleMention(role.id)} verilecek.`);
-      withWarnings(embed, sub === "kayitli-rol" ? roleWarnings(role) : []);
+      const embed = ui.success(`${label} ayarlandı`, text);
+      withWarnings(embed, botAssigns ? roleWarnings(role) : []);
       await interaction.reply({ embeds: [embed] });
       await audit(ctx, interaction.guild, {
         action: "Ayar değiştirildi",
         actorId: interaction.user.id,
-        lines: [`**${sub === "yetkili-rol" ? "Yetkili rolü" : "Kayıtlı oyuncu rolü"}:** ${roleMention(role.id)}`],
+        lines: [`**${label}:** ${roleMention(role.id)}`],
       });
       return;
     }

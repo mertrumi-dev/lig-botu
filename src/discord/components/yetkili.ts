@@ -10,6 +10,7 @@ import {
 } from "discord.js";
 import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, updateIdentity } from "../../db/players.ts";
 import { getCurrentSeason } from "../../db/seasons.ts";
+import { getGuildSettings } from "../../db/settings.ts";
 import { hasGrant, listGrants, setGrants } from "../../db/staff.ts";
 import {
   PlayerAlreadyInTeamError,
@@ -21,6 +22,7 @@ import {
 } from "../../db/teams.ts";
 import { buildNickname, validateGameId, validateGameName } from "../../kayit/validation.ts";
 import { log } from "../../logger.ts";
+import { applyRoleChanges, roleChangesForDiff } from "../../takim/roles.ts";
 import { resolveRoster, rosterDiff } from "../../takim/roster.ts";
 import { rosterLines } from "../../takim/staffMessage.ts";
 import { validateRosterSelection } from "../../takim/validation.ts";
@@ -342,27 +344,17 @@ async function handleTeamForm(interaction: ModalSubmitInteraction<"cached">, ctx
   }
   const after = getRoster(ctx.db, app.id);
 
-  // Onaylı takımda rol: çıkanlardan alınır, girenlere verilir. Sorunlar uyarı; kadro değişikliği geri alınmaz.
+  // Onaylı takımda roller: takım rolü girene verilir/çıkandan alınır; kaptan rolü kaptanlığa göre. Sorunlar uyarı; kadro geri alınmaz.
   const warnings: string[] = [];
-  if (app.status === "approved" && app.roleId) {
-    for (const { list, verb } of [
-      { list: diff.removed, verb: "remove" as const },
-      { list: diff.added, verb: "add" as const },
-    ]) {
-      for (const m of list) {
-        const member = await interaction.guild.members.fetch(m.discordUserId).catch(() => null);
-        if (!member) {
-          warnings.push(`${userMention(m.discordUserId)} sunucuda bulunamadı; takım rolü ${verb === "add" ? "verilemedi" : "alınamadı"}.`);
-          continue;
-        }
-        try {
-          await member.roles[verb](app.roleId, `Kadro düzenleme #${app.id} (yetkili: ${interaction.user.tag})`);
-        } catch (err) {
-          log.warn("Takım rolü güncellenemedi", { err, appId: app.id, userId: m.discordUserId, verb });
-          warnings.push(`${userMention(m.discordUserId)} için takım rolü ${verb === "add" ? "verilemedi" : "alınamadı"} (rol sırası/izin).`);
-        }
-      }
-    }
+  if (app.status === "approved") {
+    const { captainRoleId } = getGuildSettings(ctx.db, guildId);
+    warnings.push(
+      ...(await applyRoleChanges(
+        interaction.guild,
+        roleChangesForDiff(diff, app.roleId, captainRoleId),
+        `Kadro düzenleme #${app.id} (yetkili: ${interaction.user.tag})`,
+      )),
+    );
   }
 
   const changes = [
