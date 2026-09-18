@@ -11,9 +11,14 @@ import {
   findLeagueById,
   getLeagueTeamIds,
   listLeagues,
+  listLeaguesDueForPost,
+  markPosted,
+  startLeague,
   teamsInLeagues,
   updateLeague,
 } from "../src/db/leagues.ts";
+import { listMatches, maxRound } from "../src/db/matches.ts";
+import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
 import { approve, insertPending } from "../src/db/players.ts";
 import { getOrCreateSeason } from "../src/db/seasons.ts";
 import { approveApplication, createApplication } from "../src/db/teams.ts";
@@ -107,5 +112,27 @@ describe("ligler", () => {
 
     db.prepare("UPDATE leagues SET status = 'active' WHERE id = ?").run(l.id);
     assert.equal(updateLeague(db, l.id, input), false);
+  });
+
+  it("başlatma: waiting → active, fikstür yazılır, ikinci tıklama false; haftalık paylaşım takibi", () => {
+    const l = league("Süper Lig", [teamIds[0]!, teamIds[1]!, teamIds[2]!, teamIds[3]!]);
+    const fixture = generateDoubleRoundRobin(getLeagueTeamIds(db, l.id));
+    const at = new Date("2026-09-20T23:00:00Z");
+    assert.equal(startLeague(db, l.id, fixture, at), true);
+    assert.equal(startLeague(db, l.id, fixture, at), false, "çift tıklama");
+    const fresh = findLeagueById(db, l.id)!;
+    assert.equal(fresh.status, "active");
+    assert.equal(fresh.nextPostAt, at.toISOString());
+    assert.equal(listMatches(db, l.id).length, 12);
+    assert.equal(listMatches(db, l.id, 1).length, 2);
+    assert.equal(maxRound(db, l.id), 6);
+
+    assert.deepEqual(listLeaguesDueForPost(db, new Date("2026-09-20T22:59:00Z")).map((x) => x.id), []);
+    assert.deepEqual(listLeaguesDueForPost(db, at).map((x) => x.id), [l.id]);
+    markPosted(db, l.id, 1, new Date("2026-09-27T23:00:00Z"));
+    assert.equal(findLeagueById(db, l.id)?.lastPostedRound, 1);
+    assert.deepEqual(listLeaguesDueForPost(db, at), []);
+    markPosted(db, l.id, 6, null);
+    assert.equal(findLeagueById(db, l.id)?.nextPostAt, null);
   });
 });

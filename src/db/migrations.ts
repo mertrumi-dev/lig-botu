@@ -179,4 +179,25 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 9,
+    name: "matches",
+    sql: `
+      -- Fikstür: lig başlatılınca üretilir. round = hafta; half = devre (1/2). Skorlar sonuç girilince dolar.
+      CREATE TABLE matches (
+        id           INTEGER PRIMARY KEY,
+        league_id    INTEGER NOT NULL REFERENCES leagues (id) ON DELETE CASCADE,
+        round        INTEGER NOT NULL,
+        half         INTEGER NOT NULL CHECK (half IN (1, 2)),
+        home_team_id INTEGER NOT NULL REFERENCES team_applications (id),
+        away_team_id INTEGER NOT NULL REFERENCES team_applications (id),
+        home_score   INTEGER,
+        away_score   INTEGER,
+        status       TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'played', 'postponed', 'forfeit')),
+        UNIQUE (league_id, round, home_team_id),
+        UNIQUE (league_id, round, away_team_id)
+      );
+      CREATE INDEX matches_league_round ON matches (league_id, round);
+    `,
+  },
 ];

@@ -56,6 +56,10 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   boşta takımları; her seçeneğin altında kadrosu), fikstür kanalı, puan durumu kanalı. Lig "bekliyor" olarak kaydolur; listeden seçilip
   kartında takımlar/kadrolar görülür, **Düzenle** ile takımlar ve kanallar değiştirilir (yalnızca bekleyen ligde). Bir takım sezonda tek
   ligde; lig adı sezonda tekil. Her takımın devre başına 3 hükmen, 3 erteleme hakkı vardır (kullanımı sonuç girişiyle gelecek).
+- **Ligi başlat:** lig kartında **Ligi Başlat** → onay sorusu → çift devreli fikstür üretilir (Berger tablosu, ev/deplasman dengeli;
+  tek sayıda takımda haftalık "bay"), tüm program fikstür kanalına, başlangıç puan durumu (0) puan durumu kanalına atılır.
+  1. hafta, başlatmadan sonraki ilk **Pazartesi 02:00 (TR)**; sonra her hafta aynı saatte sıradaki hafta + güncel puan durumu.
+  Puan 3/1/0; sıralama puan → averaj → atılan gol → isim. Başladıktan sonra takımlar değiştirilemez.
 
 ## Dosyalar
 

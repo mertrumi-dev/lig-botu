@@ -1,8 +1,12 @@
 // Lig yönetimi akışları (yalnızca ana yönetici): liste → oluştur / seç → düzenle / başlat.
 // Bütün cevaplar kişiye özel; asıl kayıt log kanalına düşer (audit).
 // customId'ler: lig:panel | lig:olustur | lig:olusturform | lig:sec | lig:duzenle:<id> | lig:duzenleform:<id>
+//               lig:baslat:<id> (onay sorusu) | lig:baslatonay:<id> (fikstür üret, kanallara gönder)
 
 import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   ChannelType,
   channelMention,
   type ButtonInteraction,
@@ -16,6 +20,7 @@ import {
   findLeagueById,
   getLeagueTeamIds,
   listLeagues,
+  startLeague,
   teamsInLeagues,
   updateLeague,
   type League,
@@ -33,13 +38,17 @@ import {
   type LeagueTeamView,
   type TeamOption,
 } from "../../lig/panel.ts";
+import { generateDoubleRoundRobin, totalRounds } from "../../lig/fixture.ts";
+import { postFullFixture, postStandings } from "../../lig/post.ts";
+import { startedLine } from "../../lig/render.ts";
+import { nextWeeklyPostAt } from "../../lig/schedule.ts";
 import { validateLeagueName, validateTeamCount, validateTeamSelection } from "../../lig/validation.ts";
 import { log } from "../../logger.ts";
 import { teamNameKey } from "../../takim/validation.ts";
 import { audit } from "../audit.ts";
 import { isMainAdmin } from "../permissions.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
-import { EPHEMERAL, msg } from "../ui.ts";
+import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
 
 export { LIG_IDS };
 
@@ -70,6 +79,8 @@ export const ligHandler: ComponentHandler = {
     if (action === "duzenleform" && interaction.isModalSubmit() && Number.isInteger(leagueId)) {
       return handleForm(interaction, ctx, leagueId);
     }
+    if (action === "baslat" && interaction.isButton() && Number.isInteger(leagueId)) return handleStartAsk(interaction, ctx, leagueId);
+    if (action === "baslatonay" && interaction.isButton() && Number.isInteger(leagueId)) return handleStart(interaction, ctx, leagueId);
 
     log.warn("Geçersiz lig customId", { customId: interaction.customId, userId: interaction.user.id });
     await interaction.reply({ ...msg.error("Bu buton geçerli değil."), ...EPHEMERAL });
@@ -242,4 +253,76 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
     }
     throw err;
   }
+}
+
+// ---------------------------------------------------------------- Başlat
+
+async function handleStartAsk(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = findLeagueById(ctx.db, leagueId);
+  if (!league || league.guildId !== interaction.guildId) return void (await interaction.reply({ ...NOT_FOUND, ...EPHEMERAL }));
+  if (league.status !== "waiting") return void (await interaction.reply({ ...msg.info("Lig zaten başlamış"), ...EPHEMERAL }));
+  const teamIds = getLeagueTeamIds(ctx.db, league.id);
+  if (teamIds.length < 2) {
+    return void (await interaction.reply({ ...msg.error("Ligde en az 2 takım olmalı.", "Lig başlatılamadı"), ...EPHEMERAL }));
+  }
+  if (teamIds.length !== league.teamCount) {
+    return void (await interaction.reply({
+      ...msg.error(`Takım sayısı ${league.teamCount} ama ligde ${teamIds.length} takım var. Önce **Düzenle** ile eşitle.`, "Lig başlatılamadı"),
+      ...EPHEMERAL,
+    }));
+  }
+  const embed = ui.warning(
+    `${league.name} başlatılsın mı?`,
+    [
+      `**${teamIds.length} takım**, **${totalRounds(teamIds.length)} hafta** (çift devre).`,
+      `Fikstür üretilip ${channelMention(league.fixtureChannelId)} kanalına, puan durumu ${channelMention(league.standingsChannelId)} kanalına atılacak.`,
+      "Başladıktan sonra takımlar **değiştirilemez**.",
+    ].join("\n"),
+  );
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(LIG_IDS.startConfirm(league.id)).setLabel("Evet, ligi başlat").setEmoji("▶️").setStyle(ButtonStyle.Danger),
+  );
+  await interaction.reply({ embeds: [embed], components: [row], ...EPHEMERAL });
+}
+
+async function handleStart(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  // Fikstür gönderimi ağ işlemi; önce "bekle".
+  await interaction.deferReply(EPHEMERAL);
+  const league = findLeagueById(ctx.db, leagueId);
+  if (!league || league.guildId !== interaction.guildId) return void (await interaction.editReply(NOT_FOUND));
+  if (league.status !== "waiting") return void (await interaction.editReply(msg.info("Lig zaten başlamış")));
+
+  const teamIds = getLeagueTeamIds(ctx.db, league.id);
+  if (teamIds.length < 2 || teamIds.length !== league.teamCount) {
+    return void (await interaction.editReply(msg.error("Takım sayısı ile ligdeki takımlar eşleşmiyor; önce **Düzenle**.", "Lig başlatılamadı")));
+  }
+
+  const fixture = generateDoubleRoundRobin(teamIds);
+  const nextPostAt = nextWeeklyPostAt(new Date());
+  if (!startLeague(ctx.db, league.id, fixture, nextPostAt)) {
+    // Aynı anda ikinci tıklama.
+    return void (await interaction.editReply(msg.info("Lig zaten başlamış")));
+  }
+  const started = findLeagueById(ctx.db, league.id)!;
+  log.info("Lig başlatıldı", { leagueId: league.id, by: interaction.user.id, teams: teamIds.length, matches: fixture.length, nextPostAt: nextPostAt.toISOString() });
+
+  const warnings: string[] = [];
+  const w1 = await postFullFixture(interaction.guild, ctx, started);
+  if (w1) warnings.push(w1);
+  const w2 = await postStandings(interaction.guild, ctx, started, 0);
+  if (w2) warnings.push(w2);
+
+  const rounds = totalRounds(teamIds.length);
+  const done = ui.success(`${league.name} başladı`, startedLine(nextPostAt, rounds));
+  await interaction.editReply({ embeds: [withWarnings(done, warnings), buildLeagueCard(started, leagueTeamViews(ctx, started.id))] });
+  await audit(ctx, interaction.guild, {
+    action: "Lig başlatıldı",
+    actorId: interaction.user.id,
+    kind: "success",
+    lines: [
+      `**Lig:** ${league.name} (#${league.id}) — ${teamIds.length} takım, ${rounds} hafta, ${fixture.length} maç`,
+      `**Fikstür:** ${channelMention(league.fixtureChannelId)} · **Puan durumu:** ${channelMention(league.standingsChannelId)}`,
+      ...warnings.map((w) => `⚠️ ${w}`),
+    ],
+  });
 }

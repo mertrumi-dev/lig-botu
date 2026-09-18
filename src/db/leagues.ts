@@ -3,6 +3,7 @@
 //   - takım sezonda tek ligde (league_teams UNIQUE (season_id, team_application_id))
 
 import type { Database } from "./index.ts";
+import { INSERT_MATCH } from "./matches.ts";
 
 export type LeagueStatus = "waiting" | "active" | "finished";
 
@@ -169,4 +170,53 @@ export function updateLeague(db: Database, id: number, input: LeagueInput): bool
     db.exec("ROLLBACK");
     throw mapConstraintError(err, input.teamIds, db, league.seasonId, id);
   }
+}
+
+/**
+ * Ligi başlatır: 'waiting' → 'active', fikstür satırları yazılır, ilk haftalık paylaşım zamanı ayarlanır. Tek işlem.
+ * İki kez tıklanırsa ikincisi false alır (durum artık 'waiting' değil).
+ */
+export function startLeague(
+  db: Database,
+  id: number,
+  fixture: readonly { round: number; half: 1 | 2; home: number; away: number }[],
+  nextPostAt: Date,
+): boolean {
+  db.exec("BEGIN");
+  try {
+    const result = db
+      .prepare(
+        `UPDATE leagues
+         SET status = 'active', started_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), next_post_at = ?, last_posted_round = 0,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ? AND status = 'waiting'`,
+      )
+      .run(nextPostAt.toISOString(), id);
+    if (result.changes !== 1) {
+      db.exec("ROLLBACK");
+      return false;
+    }
+    const insert = db.prepare(INSERT_MATCH);
+    for (const m of fixture) insert.run(id, m.round, m.half, m.home, m.away);
+    db.exec("COMMIT");
+    return true;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/** Haftalık paylaşım sırası gelen aktif ligler. */
+export function listLeaguesDueForPost(db: Database, now: Date): League[] {
+  const rows = db
+    .prepare(`SELECT ${COLUMNS} FROM leagues WHERE status = 'active' AND next_post_at IS NOT NULL AND next_post_at <= ? ORDER BY id`)
+    .all(now.toISOString()) as unknown as Row[];
+  return rows.map(toLeague);
+}
+
+/** Paylaşım sonrası: son paylaşılan hafta ve sıradaki zaman (null → paylaşım bitti). */
+export function markPosted(db: Database, id: number, lastPostedRound: number, nextPostAt: Date | null): void {
+  db.prepare(
+    `UPDATE leagues SET last_posted_round = ?, next_post_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+  ).run(lastPostedRound, nextPostAt ? nextPostAt.toISOString() : null, id);
 }
