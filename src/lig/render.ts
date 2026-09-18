@@ -36,10 +36,6 @@ export function weekText(league: League, round: number, totalRounds: number, day
   return [head, ...roundLines(teamIds, roundMatches, teams)].join("\n").slice(0, CONTENT_MAX);
 }
 
-export function fullFixtureText(league: League, totalRounds: number): string {
-  return `📅 **${league.name} — Fikstür** · ${totalRounds} hafta (1 hafta = 1 gün). Her haftanın fikstürü paylaşım günü ayrıca atılır.`;
-}
-
 export function standingsText(league: League, playedRounds: number, totalRounds: number): string {
   const state = playedRounds > 0 ? `${playedRounds}/${totalRounds} hafta oynandı` : "lig henüz başlamadı";
   return `🏆 **${league.name} — Puan Tablosu** · ${state}`;

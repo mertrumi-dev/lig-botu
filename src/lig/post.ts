@@ -1,5 +1,5 @@
 // Fikstür ve puan tablosunu lig kanallarına gönderir: metin (rol etiketleri) + PNG görsel.
-// Başlatmada (tüm haftalar + boş tablo) ve günlük paylaşımda kullanılır.
+// Başlatmada (boş tablo) ve günlük paylaşımda (haftanın fikstürü + tablo) kullanılır; tüm haftalar toplu atılmaz.
 // Gönderim başarısızlığı işlemi durdurmaz; uyarı metni döner, dosya loguna yazılır.
 
 import { AttachmentBuilder, type Guild } from "discord.js";
@@ -12,10 +12,8 @@ import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { byeTeams, totalRounds } from "./fixture.ts";
 import { renderStandingsImage, renderWeekImage, type ImageTeamMap } from "./image.ts";
-import { fullFixtureText, standingsText, weekText, type TeamMap } from "./render.ts";
+import { standingsText, weekText, type TeamMap } from "./render.ts";
 import { computeStandings } from "./standings.ts";
-
-const FILES_PER_MESSAGE = 10; // Discord sınırı
 
 export function leagueTeamMap(ctx: AppContext, teamIds: readonly number[]): TeamMap {
   const map = new Map<number, { name: string; roleId: string | null; logoPath: string | null }>();
@@ -45,13 +43,7 @@ async function send(guild: Guild, channelId: string, content: string, files: rea
       log.error("Lig kanalı bulunamadı veya yazılabilir değil", { channelId, what });
       return `${what} gönderilemedi: kanal bulunamadı ya da bot yazamıyor (<#${channelId}>).`;
     }
-    if (files.length === 0) {
-      await channel.send({ content });
-      return null;
-    }
-    for (let i = 0; i < files.length; i += FILES_PER_MESSAGE) {
-      await channel.send(i === 0 ? { content, files: files.slice(i, i + FILES_PER_MESSAGE) } : { files: files.slice(i, i + FILES_PER_MESSAGE) });
-    }
+    await channel.send({ content, files: [...files] });
     return null;
   } catch (err) {
     log.error("Lig kanalına gönderim başarısız", { err, channelId, what });
@@ -71,17 +63,6 @@ async function weekAttachment(ctx: AppContext, league: League, round: number, te
     teams: imageTeams(teams),
   });
   return new AttachmentBuilder(png, { name: `fikstur-hafta-${round}.png` });
-}
-
-/** Lig başlatılınca: tüm haftalar, hafta başına bir görsel (10'arlı mesajlar). */
-export async function postFullFixture(guild: Guild, ctx: AppContext, league: League): Promise<string | null> {
-  const teamIds = getLeagueTeamIds(ctx.db, league.id);
-  const teams = leagueTeamMap(ctx, teamIds);
-  const matches = listMatches(ctx.db, league.id);
-  const rounds = totalRounds(teamIds.length);
-  const files: AttachmentBuilder[] = [];
-  for (let r = 1; r <= rounds; r++) files.push(await weekAttachment(ctx, league, r, teamIds, matches, teams));
-  return send(guild, league.fixtureChannelId, fullFixtureText(league, rounds), files, "Fikstür");
 }
 
 /** Günün (haftanın) fikstürü: rol etiketli metin + görsel. */

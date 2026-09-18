@@ -4,7 +4,7 @@ import type { League } from "../src/db/leagues.ts";
 import type { Match } from "../src/db/matches.ts";
 import { generateDoubleRoundRobin, totalRounds } from "../src/lig/fixture.ts";
 import { renderStandingsImage, renderWeekImage, type ImageTeam } from "../src/lig/image.ts";
-import { fullFixtureText, roundLines, standingsText, weekText } from "../src/lig/render.ts";
+import { roundLines, standingsText, weekText } from "../src/lig/render.ts";
 import { computeStandings } from "../src/lig/standings.ts";
 
 const league: League = {
@@ -36,7 +36,6 @@ describe("fikstür / puan tablosu metinleri", () => {
     assert.equal(lines.length, 3, "5 takım: 2 maç + 1 bay");
   });
   it("tam fikstür ve puan tablosu başlık metinleri", () => {
-    assert.match(fullFixtureText(league, 10), /Fikstür.*10 hafta/);
     assert.match(standingsText(league, 0, 10), /henüz başlamadı/);
     assert.match(standingsText(league, 4, 10), /4\/10 hafta/);
   });

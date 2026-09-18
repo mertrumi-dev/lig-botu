@@ -39,7 +39,7 @@ import {
   type TeamOption,
 } from "../../lig/panel.ts";
 import { generateDoubleRoundRobin, totalRounds } from "../../lig/fixture.ts";
-import { postFullFixture, postStandings } from "../../lig/post.ts";
+import { postStandings } from "../../lig/post.ts";
 import { startedLine } from "../../lig/render.ts";
 import { nextPostAt } from "../../lig/schedule.ts";
 import { validateLeagueName, validateTeamCount, validateTeamSelection } from "../../lig/validation.ts";
@@ -306,11 +306,10 @@ async function handleStart(interaction: ButtonInteraction<"cached">, ctx: AppCon
   const started = findLeagueById(ctx.db, league.id)!;
   log.info("Lig başlatıldı", { leagueId: league.id, by: interaction.user.id, teams: teamIds.length, matches: fixture.length, nextPostAt: firstPostAt.toISOString() });
 
+  // Fikstür hafta hafta, kendi gününde atılır (tüm haftalar asla toplu atılmaz). Başlangıçta yalnızca boş puan tablosu.
   const warnings: string[] = [];
-  const w1 = await postFullFixture(interaction.guild, ctx, started);
-  if (w1) warnings.push(w1);
-  const w2 = await postStandings(interaction.guild, ctx, started, 0);
-  if (w2) warnings.push(w2);
+  const w = await postStandings(interaction.guild, ctx, started, 0);
+  if (w) warnings.push(w);
 
   const rounds = totalRounds(teamIds.length);
   const done = ui.success(`${league.name} başladı`, startedLine(firstPostAt, rounds));
