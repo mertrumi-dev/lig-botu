@@ -10,6 +10,8 @@ export const LEAGUE_TEAMS_MAX = 25;
 
 /** Her takımın devre başına hakları (kullanım mekanizması sonuç/erteleme girişiyle gelir). */
 export const FORFEIT_RIGHTS_PER_HALF = 3;
+/** Hükmen maçta galip sayılan tarafın skoru (kaybeden 0). */
+export const FORFEIT_SCORE = 3;
 export const POSTPONE_RIGHTS_PER_HALF = 3;
 
 export function validateLeagueName(raw: string): Validation<string> {

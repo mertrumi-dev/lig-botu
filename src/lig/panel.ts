@@ -18,7 +18,7 @@ import {
   channelMention,
   roleMention,
 } from "discord.js";
-import type { League, LeagueStatus } from "../db/leagues.ts";
+import type { League, LeagueStatus, SlotStatus } from "../db/leagues.ts";
 import type { RosterEntry } from "../db/teams.ts";
 import {
   FORFEIT_RIGHTS_PER_HALF,
@@ -38,9 +38,17 @@ export const LIG_IDS = {
   editForm: (id: number) => `lig:duzenleform:${id}`,
   start: (id: number) => `lig:baslat:${id}`,
   startConfirm: (id: number) => `lig:baslatonay:${id}`,
+  close: (id: number) => `lig:kapat:${id}`,
+  closeSelect: (id: number) => `lig:kapatsec:${id}`,
+  closeConfirm: (id: number, teamId: number) => `lig:kapatonay:${id}:${teamId}`,
+  replace: (id: number) => `lig:gecir:${id}`,
+  replaceForm: (id: number) => `lig:gecirform:${id}`,
 } as const;
 
-export const LIG_FIELDS = { name: "ad", count: "sayi", teams: "takimlar", fixture: "fikstur", standings: "puan" } as const;
+export const LIG_FIELDS = {
+  name: "ad", count: "sayi", teams: "takimlar", fixture: "fikstur", standings: "puan",
+  closedTeam: "kapanan", newTeam: "yeni",
+} as const;
 
 const LEAGUE_COLOR = 0xf1c40f;
 
@@ -185,6 +193,12 @@ export interface LeagueTeamView {
   readonly name: string;
   readonly roleId: string | null;
   readonly roster: readonly RosterEntry[];
+  /** Slot durumu: aktif, kapalı (yerine takım bekliyor) ya da devredilmiş (kart listesinde gösterilmez) */
+  readonly slotStatus: SlotStatus;
+  /** Devralınan takımın adı (yerine geçen takım için) */
+  readonly replacesName: string | null;
+  /** Kapalı takımın yerine geçen takımın adı (devredilmiş satır için) */
+  readonly replacedByName: string | null;
 }
 
 export function teamLabel(team: { readonly name: string; readonly roleId: string | null }): string {
@@ -199,31 +213,115 @@ function rosterCompact(roster: readonly RosterEntry[]): string {
 }
 
 export function buildLeagueCard(league: League, teams: readonly LeagueTeamView[]): EmbedBuilder {
+  const shown = teams.filter((t) => t.slotStatus !== "replaced");
+  const closed = shown.filter((t) => t.slotStatus === "closed").length;
   const embed = new EmbedBuilder()
     .setColor(LEAGUE_COLOR)
     .setTitle(`🏆 ${league.name}`)
     .setDescription(
       [
         `**Durum:** ${STATUS_LABEL[league.status]}`,
-        `**Takım:** ${teams.length}/${league.teamCount}`,
+        `**Takım:** ${shown.length}/${league.teamCount}${closed > 0 ? ` · ⛔ ${closed} kapalı slot (yerine takım bekliyor)` : ""}`,
         `**Fikstür kanalı:** ${channelMention(league.fixtureChannelId)} · **Puan durumu kanalı:** ${channelMention(league.standingsChannelId)}`,
         `**Haklar:** her takım devre başına ${FORFEIT_RIGHTS_PER_HALF} hükmen, ${POSTPONE_RIGHTS_PER_HALF} erteleme`,
       ].join("\n"),
     )
     .setFooter({ text: "TPL Lig Botu" })
     .setTimestamp();
-  for (const t of teams.slice(0, 25)) {
-    embed.addFields({ name: t.name, value: `${t.roleId ? `${roleMention(t.roleId)}\n` : ""}${rosterCompact(t.roster)}` });
+  for (const t of shown.slice(0, 25)) {
+    const name = t.slotStatus === "closed" ? `⛔ ${t.name} (kapandı)` : t.replacesName ? `${t.name} (↔ ${t.replacesName} yerine)` : t.name;
+    const value = t.slotStatus === "closed"
+      ? "Maçları sırası geldikçe hükmen. **Takım Geçir** ile yerine takım alınabilir."
+      : `${t.roleId ? `${roleMention(t.roleId)}\n` : ""}${rosterCompact(t.roster)}`;
+    embed.addFields({ name, value });
   }
   return embed;
 }
 
-export function buildLeagueCardButtons(league: League): ActionRowBuilder<ButtonBuilder>[] {
-  if (league.status !== "waiting") return [];
-  return [
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(LIG_IDS.edit(league.id)).setLabel("Düzenle").setEmoji("✏️").setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(LIG_IDS.start(league.id)).setLabel("Ligi Başlat").setEmoji("▶️").setStyle(ButtonStyle.Success),
-    ),
-  ];
+export function buildLeagueCardButtons(league: League, closedSlots = 0): ActionRowBuilder<ButtonBuilder>[] {
+  if (league.status === "waiting") {
+    return [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(LIG_IDS.edit(league.id)).setLabel("Düzenle").setEmoji("✏️").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(LIG_IDS.start(league.id)).setLabel("Ligi Başlat").setEmoji("▶️").setStyle(ButtonStyle.Success),
+      ),
+    ];
+  }
+  if (league.status === "active") {
+    return [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(LIG_IDS.close(league.id)).setLabel("Takım Kapat").setEmoji("⛔").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder()
+          .setCustomId(LIG_IDS.replace(league.id))
+          .setLabel("Takım Geçir")
+          .setEmoji("🔁")
+          .setStyle(ButtonStyle.Primary)
+          .setDisabled(closedSlots === 0),
+      ),
+    ];
+  }
+  return [];
+}
+
+// ---------------------------------------------------------------- Takım kapat / geçir
+
+/** Kapatılacak takımı seçtiren mesaj (kişiye özel). */
+export function buildCloseTeamSelect(league: League, teams: readonly LeagueTeamView[]) {
+  const active = teams.filter((t) => t.slotStatus === "active").slice(0, 25);
+  const select = new StringSelectMenuBuilder()
+    .setCustomId(LIG_IDS.closeSelect(league.id))
+    .setPlaceholder("Kapatılacak takımı seç")
+    .setMinValues(1)
+    .setMaxValues(1)
+    .addOptions(active.map((t) => new StringSelectMenuOptionBuilder().setValue(String(t.id)).setLabel(t.name.slice(0, 100))));
+  const embed = new EmbedBuilder()
+    .setColor(LEAGUE_COLOR)
+    .setTitle(`⛔ ${league.name} — Takım Kapat`)
+    .setDescription("Kapatılan takımın sırası gelmiş ve oynanmamış maçları hemen, sonraki haftalardaki maçları sırası geldikçe **hükmen** olur (rakip 3-0). Yerine takım geçirilirse o takım kalan maçları ve puanı devralır.")
+    .setFooter({ text: "TPL Lig Botu" });
+  return { embeds: [embed], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)] };
+}
+
+/** Kapatma onayı. */
+export function buildCloseConfirm(league: League, team: { readonly id: number; readonly name: string }, dueForfeits: number) {
+  const embed = new EmbedBuilder()
+    .setColor(0xed4245)
+    .setTitle(`${team.name} kapatılsın mı?`)
+    .setDescription(
+      [
+        `**${league.name}** liginde slot boşalır; yerine takım geçene kadar maçları hükmen olur.`,
+        dueForfeits > 0 ? `Şu an sırası gelmiş **${dueForfeits} maç** hemen hükmen yazılacak.` : "Şu an sırası gelmiş bekleyen maçı yok.",
+        "Bu işlem geri alınamaz.",
+      ].join("\n"),
+    )
+    .setFooter({ text: "TPL Lig Botu" });
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(LIG_IDS.closeConfirm(league.id, team.id)).setLabel("Evet, takımı kapat").setEmoji("⛔").setStyle(ButtonStyle.Danger),
+  );
+  return { embeds: [embed], components: [row] };
+}
+
+/** Takım geçirme formu: kapalı slot + havuzdan yeni takım. */
+export function buildReplaceModal(league: League, closedTeams: readonly LeagueTeamView[], pool: readonly TeamOption[]): ModalBuilder {
+  const closedSelect = new StringSelectMenuBuilder()
+    .setCustomId(LIG_FIELDS.closedTeam)
+    .setMinValues(1)
+    .setMaxValues(1)
+    .addOptions(closedTeams.slice(0, 25).map((t) => new StringSelectMenuOptionBuilder().setValue(String(t.id)).setLabel(t.name.slice(0, 100))));
+  const newSelect = new StringSelectMenuBuilder()
+    .setCustomId(LIG_FIELDS.newTeam)
+    .setMinValues(1)
+    .setMaxValues(1)
+    .addOptions(
+      pool.slice(0, 25).map((t) =>
+        new StringSelectMenuOptionBuilder().setValue(String(t.id)).setLabel(t.name.slice(0, 100)).setDescription(optionDescription(t.rosterNames) || "kadro yok"),
+      ),
+    );
+  return new ModalBuilder()
+    .setCustomId(LIG_IDS.replaceForm(league.id))
+    .setTitle(`Takım Geçir — ${league.name}`.slice(0, 45))
+    .addLabelComponents(
+      new LabelBuilder().setLabel("Kapanan takım").setDescription("Yerine takım geçirilecek slot.").setStringSelectMenuComponent(closedSelect),
+      new LabelBuilder().setLabel("Yeni takım").setDescription("Sezonun onaylı, ligde olmayan takımları. Kalan maçları ve puanı devralır.").setStringSelectMenuComponent(newSelect),
+    );
 }

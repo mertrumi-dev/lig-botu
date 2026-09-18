@@ -47,7 +47,12 @@ bot aynı anda yalnızca bir makinede çalışır.
 - Discord kişi seçici filtrelenemez (kayıtsızlar listede görünür, gönderimde reddedilir) — kullanıcı "olduğu gibi kalsın" dedi.
 - Lig: ana yönetici Lig Ayarla → oluştur (ad, takım sayısı, takımlar + kadro, fikstür/puan kanalları), bekleyen ligde düzenle, başlat →
   çift devreli fikstür. **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta + puan durumu. Her takım devre başına 3 hükmen,
-  3 erteleme hakkı (mekanizması sonuç girişiyle gelecek — henüz yok). Sunucu şimdilik "TPL BOT TEST"; 7/24 hosting kararı yok.
+  3 erteleme hakkı (mekanizması sonuç girişiyle gelecek — henüz yok).
+- Lig devam ederken (ana yönetici, lig kartı): **Takım Kapat** → slot kapalı; sırası gelmiş oynanmamış maçları hemen, sonrakiler
+  her haftanın paylaşımında **hükmen 3-0** (iki taraf da kapalıysa skorsuz, sayılmaz). **Takım Geçir** → havuzdan (onaylı, ligde
+  olmayan) takım kapalı slota geçer; kalan maçları, puanı ve geçmiş hükmenleri **devralır** (tabloda tek satır). Kapalı/devredilmiş
+  takım başka lige alınamaz. Fikstür görselinde skor yok; metinde hükmen maç "⚖️ hükmen", kapalı takım "(kapandı)".
+- Fikstür/puan tablosu görselleri kullanıcının el şablonları (assets/brand) üzerine çizilir; fikstür yalnızca hafta hafta atılır.
 
 ## Sunucu (2026-09-18'den itibaren bot burada çalışır)
 

@@ -2,6 +2,7 @@
 // Bütün cevaplar kişiye özel; asıl kayıt log kanalına düşer (audit).
 // customId'ler: lig:panel | lig:olustur | lig:olusturform | lig:sec | lig:duzenle:<id> | lig:duzenleform:<id>
 //               lig:baslat:<id> (onay sorusu) | lig:baslatonay:<id> (fikstür üret, kanallara gönder)
+//               lig:kapat:<id> | lig:kapatsec:<id> | lig:kapatonay:<id>:<takım> | lig:gecir:<id> | lig:gecirform:<id>
 
 import {
   ActionRowBuilder,
@@ -15,26 +16,34 @@ import {
 } from "discord.js";
 import {
   LeagueNameTakenError,
+  SlotReplaceError,
   TeamAlreadyInLeagueError,
+  closeLeagueTeam,
   createLeague,
   findLeagueById,
   getLeagueTeamIds,
+  listLeagueSlots,
   listLeagues,
+  replaceLeagueTeam,
   startLeague,
   teamsInLeagues,
   updateLeague,
   type League,
   type LeagueInput,
 } from "../../db/leagues.ts";
+import { listMatches } from "../../db/matches.ts";
 import { getCurrentSeason, type Season } from "../../db/seasons.ts";
 import { findApplicationById, getRoster, listApplications } from "../../db/teams.ts";
 import {
   LIG_FIELDS,
   LIG_IDS,
+  buildCloseConfirm,
+  buildCloseTeamSelect,
   buildLeagueCard,
   buildLeagueCardButtons,
   buildLeagueManager,
   buildLeagueModal,
+  buildReplaceModal,
   type LeagueTeamView,
   type TeamOption,
 } from "../../lig/panel.ts";
@@ -42,7 +51,7 @@ import { generateDoubleRoundRobin, totalRounds } from "../../lig/fixture.ts";
 import { postStandings } from "../../lig/post.ts";
 import { startedLine } from "../../lig/render.ts";
 import { nextPostAt } from "../../lig/schedule.ts";
-import { validateLeagueName, validateTeamCount, validateTeamSelection } from "../../lig/validation.ts";
+import { FORFEIT_SCORE, validateLeagueName, validateTeamCount, validateTeamSelection } from "../../lig/validation.ts";
 import { log } from "../../logger.ts";
 import { teamNameKey } from "../../takim/validation.ts";
 import { audit } from "../audit.ts";
@@ -62,8 +71,9 @@ const LEAGUE_FAILED = "Lig kaydedilemedi";
 export const ligHandler: ComponentHandler = {
   prefix: "lig",
   async execute(interaction, ctx) {
-    const [, action, arg] = interaction.customId.split(":");
+    const [, action, arg, arg2] = interaction.customId.split(":");
     const leagueId = arg ? Number.parseInt(arg, 10) : Number.NaN;
+    const teamArg = arg2 ? Number.parseInt(arg2, 10) : Number.NaN;
 
     if (!isMainAdmin(interaction.member, ctx.db)) {
       log.warn("Yetkisiz lig yönetimi denemesi", { customId: interaction.customId, userId: interaction.user.id });
@@ -81,6 +91,13 @@ export const ligHandler: ComponentHandler = {
     }
     if (action === "baslat" && interaction.isButton() && Number.isInteger(leagueId)) return handleStartAsk(interaction, ctx, leagueId);
     if (action === "baslatonay" && interaction.isButton() && Number.isInteger(leagueId)) return handleStart(interaction, ctx, leagueId);
+    if (action === "kapat" && interaction.isButton() && Number.isInteger(leagueId)) return handleCloseButton(interaction, ctx, leagueId);
+    if (action === "kapatsec" && interaction.isStringSelectMenu() && Number.isInteger(leagueId)) return handleCloseSelect(interaction, ctx, leagueId);
+    if (action === "kapatonay" && interaction.isButton() && Number.isInteger(leagueId) && Number.isInteger(teamArg)) {
+      return handleCloseConfirm(interaction, ctx, leagueId, teamArg);
+    }
+    if (action === "gecir" && interaction.isButton() && Number.isInteger(leagueId)) return handleReplaceButton(interaction, ctx, leagueId);
+    if (action === "gecirform" && interaction.isModalSubmit() && Number.isInteger(leagueId)) return handleReplaceForm(interaction, ctx, leagueId);
 
     log.warn("Geçersiz lig customId", { customId: interaction.customId, userId: interaction.user.id });
     await interaction.reply({ ...msg.error("Bu buton geçerli değil."), ...EPHEMERAL });
@@ -108,17 +125,41 @@ function eligibleTeams(ctx: AppContext, seasonId: number, ownLeagueId: number | 
 }
 
 export function leagueTeamViews(ctx: AppContext, leagueId: number): LeagueTeamView[] {
+  const teamName = (id: number | null) => (id === null ? null : (findApplicationById(ctx.db, id)?.name ?? `#${id}`));
   const views: LeagueTeamView[] = [];
-  for (const id of getLeagueTeamIds(ctx.db, leagueId)) {
-    const app = findApplicationById(ctx.db, id);
+  for (const slot of listLeagueSlots(ctx.db, leagueId)) {
+    const app = findApplicationById(ctx.db, slot.teamId);
     if (!app) continue;
-    views.push({ id: app.id, name: app.name, roleId: app.roleId, roster: getRoster(ctx.db, app.id) });
+    views.push({
+      id: app.id,
+      name: app.name,
+      roleId: app.roleId,
+      roster: getRoster(ctx.db, app.id),
+      slotStatus: slot.status,
+      replacesName: teamName(slot.replaces),
+      replacedByName: teamName(slot.replacedBy),
+    });
   }
   return views;
 }
 
 function leagueCardPayload(ctx: AppContext, league: League) {
-  return { embeds: [buildLeagueCard(league, leagueTeamViews(ctx, league.id))], components: buildLeagueCardButtons(league) };
+  const views = leagueTeamViews(ctx, league.id);
+  const closed = views.filter((v) => v.slotStatus === "closed").length;
+  return { embeds: [buildLeagueCard(league, views)], components: buildLeagueCardButtons(league, closed) };
+}
+
+async function requireActiveLeague(interaction: Replyable, ctx: AppContext, leagueId: number): Promise<League | null> {
+  const league = findLeagueById(ctx.db, leagueId);
+  if (!league || league.guildId !== interaction.guildId) {
+    await interaction.reply({ ...NOT_FOUND, ...EPHEMERAL });
+    return null;
+  }
+  if (league.status !== "active") {
+    await interaction.reply({ ...msg.error("Bu işlem yalnızca devam eden ligde yapılır.", "Lig devam etmiyor"), ...EPHEMERAL });
+    return null;
+  }
+  return league;
 }
 
 // ---------------------------------------------------------------- Liste / seçim
@@ -322,6 +363,128 @@ async function handleStart(interaction: ButtonInteraction<"cached">, ctx: AppCon
       `**Lig:** ${league.name} (#${league.id}) — ${teamIds.length} takım, ${rounds} hafta, ${fixture.length} maç`,
       `**Fikstür:** ${channelMention(league.fixtureChannelId)} · **Puan durumu:** ${channelMention(league.standingsChannelId)}`,
       ...warnings.map((w) => `⚠️ ${w}`),
+    ],
+  });
+}
+
+// ---------------------------------------------------------------- Takım kapat
+
+async function handleCloseButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = await requireActiveLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  const views = leagueTeamViews(ctx, league.id);
+  if (views.filter((v) => v.slotStatus === "active").length === 0) {
+    return void (await interaction.reply({ ...msg.error("Kapatılacak aktif takım kalmadı."), ...EPHEMERAL }));
+  }
+  await interaction.reply({ ...buildCloseTeamSelect(league, views), ...EPHEMERAL });
+}
+
+async function handleCloseSelect(interaction: StringSelectMenuInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = await requireActiveLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  const teamId = Number.parseInt(interaction.values[0] ?? "", 10);
+  const slot = listLeagueSlots(ctx.db, league.id).find((s) => s.teamId === teamId);
+  const app = findApplicationById(ctx.db, teamId);
+  if (!slot || !app || slot.status !== "active") {
+    return void (await interaction.reply({ ...msg.error("Bu takım ligde aktif değil."), ...EPHEMERAL }));
+  }
+  const due = listMatches(ctx.db, league.id).filter(
+    (m) => m.status === "scheduled" && m.round <= league.lastPostedRound && (m.homeTeamId === teamId || m.awayTeamId === teamId),
+  ).length;
+  await interaction.reply({ ...buildCloseConfirm(league, { id: app.id, name: app.name }, due), ...EPHEMERAL });
+}
+
+async function handleCloseConfirm(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number, teamId: number): Promise<void> {
+  const league = await requireActiveLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  const app = findApplicationById(ctx.db, teamId);
+  if (!app) return void (await interaction.reply({ ...msg.error("Takım bulunamadı."), ...EPHEMERAL }));
+
+  const result = closeLeagueTeam(ctx.db, league.id, teamId, interaction.user.id, league.lastPostedRound, FORFEIT_SCORE);
+  if (!result.ok) {
+    // Aynı anda ikinci tıklama ya da takım zaten kapalı.
+    return void (await interaction.reply({ ...msg.info("Bu takım zaten kapatılmış."), ...EPHEMERAL }));
+  }
+  log.info("Lig takımı kapatıldı", { leagueId: league.id, teamId, by: interaction.user.id, forfeited: result.forfeited });
+
+  const done = ui.success(
+    `${app.name} kapatıldı`,
+    [
+      `**${league.name}** liginde slot boşaldı; yerine takım geçene kadar maçları sırası geldikçe hükmen (rakip ${FORFEIT_SCORE}-0).`,
+      result.forfeited > 0 ? `Sırası gelmiş **${result.forfeited} maç** hükmen yazıldı.` : "Hemen hükmen yazılan maç olmadı.",
+      "Yerine takım almak için lig kartındaki **Takım Geçir** butonunu kullan.",
+    ].join("\n"),
+  );
+  await interaction.reply({ embeds: [done, buildLeagueCard(league, leagueTeamViews(ctx, league.id))], ...EPHEMERAL });
+  await audit(ctx, interaction.guild, {
+    action: "Lig takımı kapatıldı",
+    actorId: interaction.user.id,
+    kind: "warning",
+    lines: [
+      `**Lig:** ${league.name} (#${league.id}) · **Takım:** ${app.name} (#${app.id})`,
+      `**Hemen hükmen:** ${result.forfeited} maç · sonraki haftalar sırası geldikçe hükmen`,
+    ],
+  });
+}
+
+// ---------------------------------------------------------------- Takım geçir
+
+async function handleReplaceButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = await requireActiveLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  const closed = leagueTeamViews(ctx, league.id).filter((v) => v.slotStatus === "closed");
+  if (closed.length === 0) {
+    return void (await interaction.reply({ ...msg.error("Bu ligde kapalı slot yok; önce **Takım Kapat**.", "Takım geçirilemedi"), ...EPHEMERAL }));
+  }
+  const pool = eligibleTeams(ctx, league.seasonId, null);
+  if (pool.length === 0) {
+    return void (await interaction.reply({
+      ...msg.error("Havuzda takım yok: sezonun onaylı ve ligde olmayan takımı bulunmuyor. Yeni takım için `/basvuru ac` ile başvuruları açıp onaylayın.", "Takım geçirilemedi"),
+      ...EPHEMERAL,
+    }));
+  }
+  await interaction.showModal(buildReplaceModal(league, closed, pool));
+}
+
+async function handleReplaceForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = await requireActiveLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  const fail = (text: string) => interaction.reply({ ...msg.error(text, "Takım geçirilemedi"), ...EPHEMERAL });
+
+  const closedId = Number.parseInt(interaction.fields.getStringSelectValues(LIG_FIELDS.closedTeam)[0] ?? "", 10);
+  const newId = Number.parseInt(interaction.fields.getStringSelectValues(LIG_FIELDS.newTeam)[0] ?? "", 10);
+  const closedApp = findApplicationById(ctx.db, closedId);
+  const newApp = findApplicationById(ctx.db, newId);
+  if (!closedApp || !newApp) return void (await fail("Takım seçimi geçersiz."));
+  if (!eligibleTeams(ctx, league.seasonId, null).some((t) => t.id === newId)) {
+    return void (await fail(`**${newApp.name}** artık havuzda değil (onaylı değil ya da başka ligde).`));
+  }
+
+  let transferred: number;
+  try {
+    ({ transferred } = replaceLeagueTeam(ctx.db, league.id, closedId, newId, interaction.user.id, league.lastPostedRound));
+  } catch (err) {
+    if (err instanceof SlotReplaceError) return void (await fail(err.message));
+    throw err;
+  }
+  log.info("Lig takımı geçirildi", { leagueId: league.id, closedId, newId, by: interaction.user.id, transferred });
+
+  const done = ui.success(
+    `${newApp.name} lige geçti`,
+    [
+      `**${closedApp.name}** yerine **${newApp.name}** — slotu, puanı ve kalan **${transferred} maçı** devraldı.`,
+      "Geçmiş sonuçlar ve hükmenler slota bağlı kalır; bir sonraki paylaşımdan itibaren yeni takım görünür.",
+    ].join("\n"),
+  );
+  await interaction.reply({ embeds: [done, buildLeagueCard(league, leagueTeamViews(ctx, league.id))], ...EPHEMERAL });
+  await audit(ctx, interaction.guild, {
+    action: "Lig takımı geçirildi",
+    actorId: interaction.user.id,
+    kind: "success",
+    lines: [
+      `**Lig:** ${league.name} (#${league.id})`,
+      `**Kapanan:** ${closedApp.name} (#${closedApp.id}) → **Yeni:** ${newApp.name} (#${newApp.id})`,
+      `**Devralınan maç:** ${transferred} (hafta ${league.lastPostedRound + 1}'den itibaren)`,
     ],
   });
 }

@@ -3,7 +3,7 @@
 // Gönderim başarısızlığı işlemi durdurmaz; uyarı metni döner, dosya loguna yazılır.
 
 import { AttachmentBuilder, type Guild } from "discord.js";
-import { getLeagueTeamIds, type League } from "../db/leagues.ts";
+import { closedTeamIds, getLeagueTeamIds, slotAliases, type League } from "../db/leagues.ts";
 import { listMatches, type Match } from "../db/matches.ts";
 import { getSeasonById } from "../db/seasons.ts";
 import { findApplicationById } from "../db/teams.ts";
@@ -15,12 +15,13 @@ import { renderStandingsImage, renderWeekImage, type ImageTeamMap } from "./imag
 import { standingsText, weekText, type TeamMap } from "./render.ts";
 import { computeStandings } from "./standings.ts";
 
-export function leagueTeamMap(ctx: AppContext, teamIds: readonly number[]): TeamMap {
+export function leagueTeamMap(ctx: AppContext, leagueId: number, teamIds: readonly number[]): TeamMap {
+  const closed = new Set(closedTeamIds(ctx.db, leagueId));
   const map = new Map<number, { name: string; roleId: string | null; logoPath: string | null }>();
   for (const id of teamIds) {
     const app = findApplicationById(ctx.db, id);
     map.set(id, {
-      name: app?.name ?? `#${id}`,
+      name: `${app?.name ?? `#${id}`}${closed.has(id) ? " (kapandı)" : ""}`,
       roleId: app?.roleId ?? null,
       logoPath: app ? uploadAbsolutePath(ctx.config.dataDir, app.logoPath) : null,
     });
@@ -68,7 +69,7 @@ async function weekAttachment(ctx: AppContext, league: League, round: number, te
 /** Günün (haftanın) fikstürü: rol etiketli metin + görsel. */
 export async function postWeek(guild: Guild, ctx: AppContext, league: League, round: number, day: Date): Promise<string | null> {
   const teamIds = getLeagueTeamIds(ctx.db, league.id);
-  const teams = leagueTeamMap(ctx, teamIds);
+  const teams = leagueTeamMap(ctx, league.id, teamIds);
   const matches = listMatches(ctx.db, league.id, round);
   const file = await weekAttachment(ctx, league, round, teamIds, matches, teams);
   const text = weekText(league, round, totalRounds(teamIds.length), day, teamIds, matches, teams);
@@ -77,11 +78,14 @@ export async function postWeek(guild: Guild, ctx: AppContext, league: League, ro
 
 export async function postStandings(guild: Guild, ctx: AppContext, league: League, playedRounds: number): Promise<string | null> {
   const teamIds = getLeagueTeamIds(ctx.db, league.id);
-  const teams = leagueTeamMap(ctx, teamIds);
+  const teams = leagueTeamMap(ctx, league.id, teamIds);
   const names = new Map([...teams].map(([id, t]) => [id, t.name]));
+  // Slot devri: devredilen takımın geçmiş maçları slotun güncel sahibine yazılır.
+  const alias = slotAliases(ctx.db, league.id);
+  const owner = (id: number) => alias.get(id) ?? id;
   const rows = computeStandings(
     teamIds,
-    listMatches(ctx.db, league.id).map((m) => ({ home: m.homeTeamId, away: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, status: m.status })),
+    listMatches(ctx.db, league.id).map((m) => ({ home: owner(m.homeTeamId), away: owner(m.awayTeamId), homeScore: m.homeScore, awayScore: m.awayScore, status: m.status })),
     names,
   );
   const rounds = totalRounds(teamIds.length);

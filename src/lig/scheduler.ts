@@ -4,12 +4,13 @@
 // Bu otomatik bir işlemdir; log kanalına düşmez, yalnızca dosya loguna yazılır.
 
 import type { Guild } from "discord.js";
-import { listLeaguesDueForPost, markPosted, type League } from "../db/leagues.ts";
+import { forfeitDueMatches, listLeaguesDueForPost, markPosted, type League } from "../db/leagues.ts";
 import { maxRound } from "../db/matches.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { postStandings, postWeek } from "./post.ts";
 import { nextPeriod } from "./schedule.ts";
+import { FORFEIT_SCORE } from "./validation.ts";
 
 const TICK_MS = 60_000;
 /** Gönderim başarısızsa (kanal silinmiş, izin yok) bu kadar sonra tekrar denenir; hafta atlanmaz. */
@@ -80,6 +81,10 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
     log.info("Lig fikstürü tamamlandı; paylaşım döngüsü bitti", { leagueId: league.id });
     return;
   }
+
+  // Kapalı (yerine takım gelmemiş) takımların bu haftaki maçları hükmen; paylaşımdan önce ki tablo doğru olsun.
+  const forfeited = forfeitDueMatches(ctx.db, league.id, plan.round, FORFEIT_SCORE);
+  if (forfeited > 0) log.info("Kapalı takım maçları hükmen yazıldı", { leagueId: league.id, round: plan.round, forfeited });
 
   const w1 = await postWeek(guild, ctx, league, plan.round, scheduled);
   const w2 = await postStandings(guild, ctx, league, plan.playedRounds);

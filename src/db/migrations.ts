@@ -200,4 +200,20 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX matches_league_round ON matches (league_id, round);
     `,
   },
+  {
+    id: 10,
+    name: "league_team_slots",
+    sql: `
+      -- Lig devam ederken takım kapatma / yerine takım geçirme. Her league_teams satırı bir "slot" sahibidir:
+      --   active   → ligde oynuyor
+      --   closed   → kapatıldı; yerine takım gelene kadar maçları hükmen (sırası geldikçe)
+      --   replaced → yerine başka takım geçti (replaced_by); yeni takım slotu ve puanı devralır
+      ALTER TABLE league_teams ADD COLUMN status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed', 'replaced'));
+      ALTER TABLE league_teams ADD COLUMN closed_at TEXT;
+      ALTER TABLE league_teams ADD COLUMN closed_by TEXT;
+      ALTER TABLE league_teams ADD COLUMN replaced_by INTEGER REFERENCES team_applications (id);
+      ALTER TABLE league_teams ADD COLUMN replaces INTEGER REFERENCES team_applications (id);
+      ALTER TABLE league_teams ADD COLUMN joined_round INTEGER;
+    `,
+  },
 ];

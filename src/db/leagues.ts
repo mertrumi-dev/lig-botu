@@ -83,12 +83,188 @@ export function listLeagues(db: Database, seasonId: number): League[] {
   return rows.map(toLeague);
 }
 
-/** Ligdeki takımların başvuru ID'leri (eklenme sırasıyla). */
+/** Ligde slot sahibi takımların başvuru ID'leri: aktif + kapalı (yerine takım gelmemiş). Devredilenler hariç. */
 export function getLeagueTeamIds(db: Database, leagueId: number): number[] {
   const rows = db
-    .prepare("SELECT team_application_id FROM league_teams WHERE league_id = ? ORDER BY rowid")
+    .prepare("SELECT team_application_id FROM league_teams WHERE league_id = ? AND status IN ('active', 'closed') ORDER BY rowid")
     .all(leagueId) as Array<{ team_application_id: number }>;
   return rows.map((r) => r.team_application_id);
+}
+
+export type SlotStatus = "active" | "closed" | "replaced";
+
+export interface LeagueSlot {
+  readonly teamId: number;
+  readonly status: SlotStatus;
+  readonly closedAt: string | null;
+  readonly closedBy: string | null;
+  readonly replacedBy: number | null;
+  readonly replaces: number | null;
+  readonly joinedRound: number | null;
+}
+
+export function listLeagueSlots(db: Database, leagueId: number): LeagueSlot[] {
+  const rows = db
+    .prepare(
+      `SELECT team_application_id, status, closed_at, closed_by, replaced_by, replaces, joined_round
+       FROM league_teams WHERE league_id = ? ORDER BY rowid`,
+    )
+    .all(leagueId) as Array<{
+    team_application_id: number;
+    status: SlotStatus;
+    closed_at: string | null;
+    closed_by: string | null;
+    replaced_by: number | null;
+    replaces: number | null;
+    joined_round: number | null;
+  }>;
+  return rows.map((r) => ({
+    teamId: r.team_application_id,
+    status: r.status,
+    closedAt: r.closed_at,
+    closedBy: r.closed_by,
+    replacedBy: r.replaced_by,
+    replaces: r.replaces,
+    joinedRound: r.joined_round,
+  }));
+}
+
+/** Kapalı ama yerine takım gelmemiş slotların takım ID'leri. */
+export function closedTeamIds(db: Database, leagueId: number): number[] {
+  return listLeagueSlots(db, leagueId).filter((s) => s.status === "closed").map((s) => s.teamId);
+}
+
+/**
+ * Devredilen takım → slotun güncel sahibi (zincir çözülür: A→B→C ise A→C, B→C).
+ * Puan tablosunda geçmiş maçlar güncel sahibe yazılır (slot devri).
+ */
+export function slotAliases(db: Database, leagueId: number): Map<number, number> {
+  const next = new Map<number, number>();
+  for (const s of listLeagueSlots(db, leagueId)) if (s.status === "replaced" && s.replacedBy !== null) next.set(s.teamId, s.replacedBy);
+  const resolved = new Map<number, number>();
+  for (const from of next.keys()) {
+    let cur = from;
+    const seen = new Set<number>();
+    while (next.has(cur) && !seen.has(cur)) {
+      seen.add(cur);
+      cur = next.get(cur)!;
+    }
+    resolved.set(from, cur);
+  }
+  return resolved;
+}
+
+const FORFEIT_DUE_SQL = `
+  UPDATE matches SET status = 'forfeit',
+    home_score = CASE WHEN home_team_id = ? THEN 0 ELSE ? END,
+    away_score = CASE WHEN away_team_id = ? THEN 0 ELSE ? END
+  WHERE league_id = ? AND status = 'scheduled' AND round <= ? AND (home_team_id = ? OR away_team_id = ?)`;
+
+/**
+ * Takımı kapatır (active → closed). Sırası gelmiş (round ≤ lastPostedRound) ve oynanmamış maçları hemen hükmen olur;
+ * sonraki haftalar paylaşım sırasında (forfeitDueMatches). Kapalı olan ya da ligde olmayan takım için false.
+ */
+export function closeLeagueTeam(
+  db: Database,
+  leagueId: number,
+  teamId: number,
+  closedBy: string,
+  lastPostedRound: number,
+  forfeitScore: number,
+): { ok: boolean; forfeited: number } {
+  db.exec("BEGIN");
+  try {
+    const result = db
+      .prepare(
+        `UPDATE league_teams SET status = 'closed', closed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_by = ?
+         WHERE league_id = ? AND team_application_id = ? AND status = 'active'`,
+      )
+      .run(closedBy, leagueId, teamId);
+    if (result.changes !== 1) {
+      db.exec("ROLLBACK");
+      return { ok: false, forfeited: 0 };
+    }
+    const forfeited = Number(
+      db.prepare(FORFEIT_DUE_SQL).run(teamId, forfeitScore, teamId, forfeitScore, leagueId, lastPostedRound, teamId, teamId).changes,
+    );
+    db.exec("COMMIT");
+    return { ok: true, forfeited };
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/**
+ * Bir haftanın sırası geldiğinde kapalı (yerine takım gelmemiş) takımların o haftadaki maçlarını hükmen yapar.
+ * İki taraf da kapalıysa maç hükmen ama skorsuz kalır (puan tablosunda sayılmaz). Değişen maç sayısını döner.
+ */
+export function forfeitDueMatches(db: Database, leagueId: number, round: number, forfeitScore: number): number {
+  const closed = closedTeamIds(db, leagueId);
+  if (closed.length === 0) return 0;
+  const closedSet = new Set(closed);
+  let changed = 0;
+  const update = db.prepare("UPDATE matches SET status = 'forfeit', home_score = ?, away_score = ? WHERE id = ? AND status = 'scheduled'");
+  const rows = db
+    .prepare("SELECT id, home_team_id, away_team_id FROM matches WHERE league_id = ? AND round = ? AND status = 'scheduled'")
+    .all(leagueId, round) as Array<{ id: number; home_team_id: number; away_team_id: number }>;
+  for (const m of rows) {
+    const homeClosed = closedSet.has(m.home_team_id);
+    const awayClosed = closedSet.has(m.away_team_id);
+    if (!homeClosed && !awayClosed) continue;
+    const home = homeClosed && awayClosed ? null : homeClosed ? 0 : forfeitScore;
+    const away = homeClosed && awayClosed ? null : awayClosed ? 0 : forfeitScore;
+    changed += Number(update.run(home, away, m.id).changes);
+  }
+  return changed;
+}
+
+export class SlotReplaceError extends Error {
+  override readonly name = "SlotReplaceError";
+}
+
+/**
+ * Kapalı slota yeni takım geçirir: kapalı satır 'replaced', yeni satır 'active' (replaces = eski takım),
+ * sırası gelmemiş (round > lastPostedRound) ve oynanmamış maçlarda eski takımın yerini yeni takım alır.
+ * Geçmiş sonuçlar ve hükmenler slota bağlı kalır (puan tablosu slotAliases ile birleştirir).
+ */
+export function replaceLeagueTeam(
+  db: Database,
+  leagueId: number,
+  closedTeamId: number,
+  newTeamId: number,
+  by: string,
+  lastPostedRound: number,
+): { transferred: number } {
+  const league = findLeagueById(db, leagueId);
+  if (!league) throw new SlotReplaceError("Lig bulunamadı.");
+  db.exec("BEGIN");
+  try {
+    const closed = db
+      .prepare("UPDATE league_teams SET status = 'replaced', replaced_by = ? WHERE league_id = ? AND team_application_id = ? AND status = 'closed'")
+      .run(newTeamId, leagueId, closedTeamId);
+    if (closed.changes !== 1) throw new SlotReplaceError("Bu takım kapalı değil ya da yerine zaten takım geçmiş.");
+    db.prepare(
+      `INSERT INTO league_teams (league_id, season_id, team_application_id, status, replaces, joined_round)
+       VALUES (?, ?, ?, 'active', ?, ?)`,
+    ).run(leagueId, league.seasonId, newTeamId, closedTeamId, lastPostedRound + 1);
+    const home = db
+      .prepare("UPDATE matches SET home_team_id = ? WHERE league_id = ? AND home_team_id = ? AND status = 'scheduled' AND round > ?")
+      .run(newTeamId, leagueId, closedTeamId, lastPostedRound).changes;
+    const away = db
+      .prepare("UPDATE matches SET away_team_id = ? WHERE league_id = ? AND away_team_id = ? AND status = 'scheduled' AND round > ?")
+      .run(newTeamId, leagueId, closedTeamId, lastPostedRound).changes;
+    db.exec("COMMIT");
+    return { transferred: Number(home) + Number(away) };
+  } catch (err) {
+    db.exec("ROLLBACK");
+    if (err instanceof SlotReplaceError) throw err;
+    const message = (err as Error).message;
+    if (message.includes("UNIQUE constraint failed") && message.includes("league_teams")) {
+      throw new SlotReplaceError("Yeni takım bu sezon zaten bir ligde.");
+    }
+    throw err;
+  }
 }
 
 /** Sezonda herhangi bir ligde olan takımlar → lig ID'si. */

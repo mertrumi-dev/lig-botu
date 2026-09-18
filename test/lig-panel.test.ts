@@ -66,16 +66,37 @@ describe("lig yönetimi mesajı ve kartı", () => {
     assert.match(some.embeds[0]!.toJSON().description ?? "", /Süper Lig/);
   });
 
+  const kartal = {
+    id: 1, name: "Kartal", roleId: "r1",
+    roster: [{ playerId: 1, role: "c1" as const, discordUserId: "u1", gameName: "Ali", gameId: "#a1" }],
+    slotStatus: "active" as const, replacesName: null, replacedByName: null,
+  };
+
   it("kart takımları ve kadroları listeler; bekleyen ligde Düzenle + Başlat butonu", () => {
-    const embed = buildLeagueCard(league, [
-      { id: 1, name: "Kartal", roleId: "r1", roster: [{ playerId: 1, role: "c1", discordUserId: "u1", gameName: "Ali", gameId: "#a1" }] },
-    ]).toJSON();
+    const embed = buildLeagueCard(league, [kartal]).toJSON();
     assert.equal(embed.title, "🏆 Süper Lig");
     assert.equal(embed.fields?.[0]?.name, "Kartal");
     assert.match(embed.fields?.[0]?.value ?? "", /<@&r1>[\s\S]*C1 Ali#a1/);
     assert.match(embed.description ?? "", /3 hükmen, 3 erteleme/);
     const buttons = buildLeagueCardButtons(league)[0]!.toJSON().components.map((c) => (c as { custom_id: string }).custom_id);
     assert.deepEqual(buttons, [LIG_IDS.edit(4), LIG_IDS.start(4)]);
-    assert.deepEqual(buildLeagueCardButtons({ ...league, status: "active" }), []);
+  });
+
+  it("devam eden ligde Takım Kapat + Takım Geçir; kapalı slot yoksa Geçir pasif; kapalı/devredilmiş slotlar kartta", () => {
+    const active = { ...league, status: "active" as const };
+    const rows = buildLeagueCardButtons(active, 0)[0]!.toJSON().components as Array<{ custom_id: string; disabled?: boolean }>;
+    assert.deepEqual(rows.map((c) => c.custom_id), [LIG_IDS.close(4), LIG_IDS.replace(4)]);
+    assert.equal(rows[1]!.disabled, true);
+    assert.equal((buildLeagueCardButtons(active, 1)[0]!.toJSON().components[1] as { disabled?: boolean }).disabled, false);
+    assert.deepEqual(buildLeagueCardButtons({ ...league, status: "finished" }), []);
+
+    const embed = buildLeagueCard(active, [
+      { ...kartal, id: 2, name: "Eski", slotStatus: "replaced", replacedByName: "Yeni" },
+      { ...kartal, id: 3, name: "Yeni", replacesName: "Eski" },
+      { ...kartal, id: 4, name: "Kapanan", slotStatus: "closed" },
+    ]).toJSON();
+    const names = embed.fields?.map((f) => f.name) ?? [];
+    assert.deepEqual(names, ["Yeni (↔ Eski yerine)", "⛔ Kapanan (kapandı)"], "devredilmiş satır gizli; yeni ve kapalı işaretli");
+    assert.match(embed.description ?? "", /1 kapalı slot/);
   });
 });

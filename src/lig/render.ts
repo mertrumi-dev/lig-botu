@@ -24,7 +24,7 @@ export function teamLabel(teams: TeamMap, id: number): string {
 
 /** Haftanın maçları: "A 🆚 B" satırları + bay. */
 export function roundLines(teamIds: readonly number[], roundMatches: readonly Match[], teams: TeamMap): string[] {
-  const lines = roundMatches.map((m) => `${teamLabel(teams, m.homeTeamId)} 🆚 ${teamLabel(teams, m.awayTeamId)}`);
+  const lines = roundMatches.map((m) => `${teamLabel(teams, m.homeTeamId)} 🆚 ${teamLabel(teams, m.awayTeamId)}${m.status === "forfeit" ? " ⚖️ *hükmen*" : ""}`);
   for (const id of byeTeams(teamIds, roundMatches.map((m) => ({ home: m.homeTeamId, away: m.awayTeamId })))) {
     lines.push(`⏸️ ${teamLabel(teams, id)} — *bay*`);
   }
