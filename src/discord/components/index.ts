@@ -3,8 +3,9 @@
 
 import type { ComponentHandler } from "../types.ts";
 import { kayitHandler } from "./kayit.ts";
+import { takimHandler } from "./takim.ts";
 
-export const componentHandlers: readonly ComponentHandler[] = [kayitHandler];
+export const componentHandlers: readonly ComponentHandler[] = [kayitHandler, takimHandler];
 
 export function buildComponentMap(): ReadonlyMap<string, ComponentHandler> {
   const map = new Map<string, ComponentHandler>();

@@ -54,4 +54,52 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX players_status ON players (guild_id, status);
     `,
   },
+  {
+    id: 3,
+    name: "seasons_and_team_applications",
+    sql: `
+      -- Sezon: takım başvuruları, ileride fikstür ve puan tablosu buna bağlanır.
+      CREATE TABLE seasons (
+        id                INTEGER PRIMARY KEY,
+        guild_id          TEXT NOT NULL,
+        number            INTEGER NOT NULL,
+        applications_open INTEGER NOT NULL DEFAULT 0 CHECK (applications_open IN (0, 1)),
+        created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        UNIQUE (guild_id, number)
+      );
+
+      CREATE TABLE team_applications (
+        id               INTEGER PRIMARY KEY,
+        season_id        INTEGER NOT NULL REFERENCES seasons (id),
+        guild_id         TEXT NOT NULL,
+        name             TEXT NOT NULL,
+        name_key         TEXT NOT NULL,   -- küçük harf, boşluklar sadeleştirilmiş: tekillik için
+        logo_path        TEXT NOT NULL,
+        submitted_by     TEXT NOT NULL,   -- Discord kullanıcı ID
+        status           TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')),
+        role_id          TEXT,
+        staff_message_id TEXT,
+        decided_by       TEXT,
+        decided_at       TEXT,
+        reject_reason    TEXT,
+        roster_snapshot  TEXT,            -- red anındaki kadro (JSON), geçmiş için
+        created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE UNIQUE INDEX team_applications_active_name
+        ON team_applications (season_id, name_key) WHERE status IN ('pending', 'approved');
+      CREATE INDEX team_applications_season_status ON team_applications (season_id, status);
+
+      -- Kadro. Bir oyuncu bir sezonda yalnızca bir takımda olabilir: UNIQUE (season_id, player_id).
+      -- Başvuru reddedilince satırları silinir (oyuncular serbest kalır), kadro roster_snapshot'ta saklanır.
+      CREATE TABLE team_members (
+        team_application_id INTEGER NOT NULL REFERENCES team_applications (id) ON DELETE CASCADE,
+        season_id           INTEGER NOT NULL REFERENCES seasons (id),
+        player_id           INTEGER NOT NULL REFERENCES players (id),
+        role                TEXT NOT NULL CHECK (role IN ('c1', 'c2', 'player')),
+        PRIMARY KEY (team_application_id, player_id),
+        UNIQUE (season_id, player_id)
+      );
+    `,
+  },
 ];

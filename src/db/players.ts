@@ -84,6 +84,21 @@ export function findActiveByGameId(db: Database, guildId: string, gameId: string
   return row ? toPlayer(row) : null;
 }
 
+/** Verilen Discord hesaplarından onaylı kaydı olanları döner (Discord ID → Player). */
+export function findApprovedByUsers(db: Database, guildId: string, discordUserIds: readonly string[]): Map<string, Player> {
+  const result = new Map<string, Player>();
+  if (discordUserIds.length === 0) return result;
+  const placeholders = discordUserIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT ${COLUMNS} FROM players
+       WHERE guild_id = ? AND status = 'approved' AND discord_user_id IN (${placeholders})`,
+    )
+    .all(guildId, ...discordUserIds) as unknown as Row[];
+  for (const row of rows) result.set(row.discord_user_id, toPlayer(row));
+  return result;
+}
+
 export function findById(db: Database, id: number): Player | null {
   const row = db.prepare(`SELECT ${COLUMNS} FROM players WHERE id = ?`).get(id) as Row | undefined;
   return row ? toPlayer(row) : null;
