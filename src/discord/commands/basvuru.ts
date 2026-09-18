@@ -9,6 +9,7 @@ import { getGuildSettings } from "../../db/settings.ts";
 import { listApplications } from "../../db/teams.ts";
 import { log } from "../../logger.ts";
 import { postTeamApplicationToStaff } from "../../takim/staffPost.ts";
+import { audit } from "../audit.ts";
 import type { SlashCommand } from "../types.ts";
 import { UI_COLORS, msg, ui, withWarnings } from "../ui.ts";
 
@@ -64,6 +65,12 @@ export const basvuru: SlashCommand = {
           "Kaptanlar artık başvuru yapabilir ve kapanışa kadar düzenleyebilir.\nKanala buton eklemek için: `/panel takim`",
         ),
       );
+      await audit(ctx, interaction.guild, {
+        action: "Takım başvuruları açıldı",
+        actorId: interaction.user.id,
+        kind: "success",
+        lines: [`**Sezon:** ${season.number}`],
+      });
       return;
     }
 
@@ -74,7 +81,8 @@ export const basvuru: SlashCommand = {
       // Gönderim ağ işlemi; yanıtı ertele (herkese açık).
       await interaction.deferReply();
 
-      if (season.applicationsOpen) {
+      const wasOpen = season.applicationsOpen;
+      if (wasOpen) {
         setApplicationsOpen(ctx.db, season.id, false);
         log.info("Takım başvuruları kapatıldı", { guildId, season: season.number, by: interaction.user.id });
       }
@@ -98,6 +106,15 @@ export const basvuru: SlashCommand = {
         });
       withWarnings(embed, failed.length > 0 ? [`Gönderilemeyen: ${failed.join(", ")} — tekrar denemek için \`/basvuru kapat\``] : []);
       await interaction.editReply({ embeds: [embed] });
+      await audit(ctx, interaction.guild, {
+        action: wasOpen ? "Takım başvuruları kapatıldı" : "Bekleyen takım başvuruları yeniden gönderildi",
+        actorId: interaction.user.id,
+        lines: [
+          `**Sezon:** ${season.number}`,
+          `**Yetkili kanalına gönderilen:** ${sent} başvuru`,
+          ...(failed.length > 0 ? [`⚠️ Gönderilemeyen: ${failed.join(", ")}`] : []),
+        ],
+      });
       return;
     }
 

@@ -21,7 +21,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 ## Komutlar (yalnızca "Sunucuyu Yönet" yetkisi olanlara görünür)
 
 - `/durum` — botun ayakta olduğunu, gecikmeyi ve veritabanı sağlığını gösterir.
-- `/ayar yetkili-kanal | yetkili-rol | kayitli-rol | goster` — yetkili kanalı, yetkili rolü, kayıtlı oyuncu rolü.
+- `/ayar yetkili-kanal | yetkili-rol | kayitli-rol | log-kanal | goster` — yetkili kanalı, yetkili rolü, kayıtlı oyuncu rolü, log kanalı.
 - `/panel kayit` — bulunulan kanala "Lige Kayıt Ol" butonu.
 - `/panel takim` — bulunulan kanala "Takım Başvurusu Yap" / "Başvurumu Düzenle" butonları.
 - `/basvuru ac sezon:<n>` — sezonu (yoksa) oluşturur ve takım başvurularını açar.
@@ -33,6 +33,8 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - **Oyuncu kaydı:** buton → form (isim, `#ID`, profil resmi) → yetkili kanalı → Onayla (rol + takma ad `İsim#id`) / Reddet (sebep DM).
 - **Takım başvurusu:** başvurular açıkken C1/C2 kaptan tek formla (ad, logo, C1, C2, 2-5 oyuncu) başvurur ve düzenleyebilir;
   herkes kayıtlı olmalı, bir oyuncu bir takımda. Kapanışta yetkili onayı; onayda takım adında rol oluşturulup kadroya verilir.
+- **Denetim kaydı:** yetkililerin bir şeyi değiştiren her işlemi (onay/red, başvuru aç/kapat, ayar, panel) `/ayar log-kanal` ile
+  ayarlanan kanala kart olarak düşer. Kanal ayarlı değilse yalnızca `data/logs/bot.log` dosyasına yazılır.
 
 ## Dosyalar
 

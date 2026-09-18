@@ -102,4 +102,12 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 4,
+    name: "log_channel",
+    sql: `
+      -- Denetim kaydı: yetkililerin bot üzerindeki her işlemi bu kanala kart olarak düşer.
+      ALTER TABLE guild_settings ADD COLUMN log_channel_id TEXT;
+    `,
+  },
 ];

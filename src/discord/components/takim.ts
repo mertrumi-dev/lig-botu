@@ -55,6 +55,7 @@ import {
   validateTeamName,
   type RosterShape,
 } from "../../takim/validation.ts";
+import { audit } from "../audit.ts";
 import { isStaff } from "../permissions.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
 import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
@@ -421,6 +422,16 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   log.info("Takım başvurusu onaylandı", { appId, by: interaction.user.id, roleId, warnings });
   const done = ui.success("Takım onaylandı", `**${app.name}** ligde. ${roleId ? `Takım rolü <@&${roleId}> kadroya verildi.` : ""}`);
   await interaction.followUp({ embeds: [withWarnings(done, warnings)], ...EPHEMERAL });
+  await audit(ctx, interaction.guild, {
+    action: "Takım başvurusu onaylandı",
+    actorId: interaction.user.id,
+    kind: "success",
+    lines: [
+      `**Takım:** ${app.name} (#${app.id})${roleId ? ` — rol <@&${roleId}>` : ""}`,
+      `**Kadro:**\n${rosterLines(roster)}`,
+      ...warnings.map((w) => `⚠️ ${w}`),
+    ],
+  });
 }
 
 /** Takım rolünü oluştur, üyelere ver, kaptanlara DM. Sorunlar uyarı olarak döner; onay geri alınmaz. */
@@ -528,6 +539,12 @@ async function handleRejectForm(interaction: ModalSubmitInteraction<"cached">, c
 
   log.info("Takım başvurusu reddedildi", { appId, by: interaction.user.id });
   await interaction.editReply(msg.success("Takım reddedildi", `**${app.name}** — kaptanlara sebep iletildi (DM'leri açıksa). Oyuncular serbest kaldı.`));
+  await audit(ctx, interaction.guild, {
+    action: "Takım başvurusu reddedildi",
+    actorId: interaction.user.id,
+    kind: "error",
+    lines: [`**Takım:** ${app.name} (#${app.id})`, `**Sebep:** ${reason}`, `**Kadro (serbest kaldı):**\n${rosterLines(roster)}`],
+  });
 }
 
 // ---------------------------------------------------------------- Yardımcılar

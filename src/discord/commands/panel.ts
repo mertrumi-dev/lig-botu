@@ -10,6 +10,7 @@ import {
   InteractionContextType,
   PermissionFlagsBits,
   SlashCommandBuilder,
+  channelMention,
 } from "discord.js";
 import { getCurrentSeason } from "../../db/seasons.ts";
 import { getGuildSettings } from "../../db/settings.ts";
@@ -17,6 +18,7 @@ import { KAYIT_IDS } from "../../kayit/staffMessage.ts";
 import { log } from "../../logger.ts";
 import { TAKIM_IDS } from "../../takim/staffMessage.ts";
 import { TEAM_SIZE_MAX, TEAM_SIZE_MIN } from "../../takim/validation.ts";
+import { audit } from "../audit.ts";
 import type { SlashCommand } from "../types.ts";
 import { EPHEMERAL, UI_COLORS, msg, ui, withWarnings } from "../ui.ts";
 
@@ -63,6 +65,11 @@ export const panel: SlashCommand = {
       const confirm = ui.success("Takım paneli gönderildi");
       withWarnings(confirm, season?.applicationsOpen ? [] : ["Başvurular şu an kapalı; `/basvuru ac sezon:<numara>` yapılana kadar buton çalışmaz."]);
       await interaction.reply({ embeds: [confirm], ...EPHEMERAL });
+      await audit(ctx, interaction.guild, {
+        action: "Panel gönderildi",
+        actorId: interaction.user.id,
+        lines: [`**Takım paneli** → ${channelMention(channel.id)}`],
+      });
       return;
     }
 
@@ -89,5 +96,10 @@ export const panel: SlashCommand = {
     const confirm = ui.success("Kayıt paneli gönderildi");
     withWarnings(confirm, settings.staffChannelId ? [] : ["Yetkili kanalı henüz ayarlanmadı; `/ayar yetkili-kanal` yapılana kadar kayıt butonu çalışmaz."]);
     await interaction.reply({ embeds: [confirm], ...EPHEMERAL });
+    await audit(ctx, interaction.guild, {
+      action: "Panel gönderildi",
+      actorId: interaction.user.id,
+      lines: [`**Kayıt paneli** → ${channelMention(channel.id)}`],
+    });
   },
 };

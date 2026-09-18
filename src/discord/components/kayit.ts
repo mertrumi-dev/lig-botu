@@ -8,6 +8,7 @@ import {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
+  userMention,
   type ButtonInteraction,
   type Message,
   type ModalSubmitInteraction,
@@ -46,6 +47,7 @@ import {
 } from "../../kayit/validation.ts";
 import { log } from "../../logger.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
+import { audit } from "../audit.ts";
 import { isStaff } from "../permissions.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
 import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
@@ -310,6 +312,12 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   log.info("Kayıt onaylandı", { playerId, by: interaction.user.id, warnings });
   const done = ui.success("Kayıt onaylandı", `**${player.gameName}${player.gameId}** artık kayıtlı.`);
   await interaction.followUp({ embeds: [withWarnings(done, warnings)], ...EPHEMERAL });
+  await audit(ctx, interaction.guild, {
+    action: "Kayıt onaylandı",
+    actorId: interaction.user.id,
+    kind: "success",
+    lines: [`**Oyuncu:** ${userMention(player.discordUserId)} — ${player.gameName}${player.gameId}`, ...warnings.map((w) => `⚠️ ${w}`)],
+  });
 }
 
 /** Rol ver, takma ad ayarla, DM gönder. Hiçbiri onayı geri almaz; sorunlar uyarı olarak döner. */
@@ -444,6 +452,12 @@ async function handleRejectForm(
 
   log.info("Kayıt reddedildi", { playerId, by: interaction.user.id });
   await interaction.editReply(msg.success("Kayıt reddedildi", "Oyuncuya sebep iletildi (DM'i açıksa)."));
+  await audit(ctx, interaction.guild, {
+    action: "Kayıt reddedildi",
+    actorId: interaction.user.id,
+    kind: "error",
+    lines: [`**Oyuncu:** ${userMention(player.discordUserId)} — ${player.gameName}${player.gameId}`, `**Sebep:** ${reason}`],
+  });
 }
 
 // ---------------------------------------------------------------- Yardımcılar
