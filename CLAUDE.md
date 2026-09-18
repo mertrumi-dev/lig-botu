@@ -1,0 +1,56 @@
+# LİG BOTU — Claude Code çalışma notu
+
+Mamoball oyununun Discord üzerinden yürütülen TPL ligi (15. sezon) için Discord botu. Kullanıcı (Mert) ile sistemler tek tek
+kurulur; bir sistem Discord'da canlı doğrulanmadan sonrakine geçilmez. İki bilgisayar (Mac / Windows) aynı GitHub deposunu kullanır;
+bot aynı anda yalnızca bir makinede çalışır.
+
+## Çalışma kuralları (aynen uygula)
+
+- Günlük, sade Türkçe; kullanıcı kod bilmiyor. Her anlamlı değişiklikte: önce ne oluyordu, neden, ne değişti, artık ne olacak,
+  nasıl doğrulandı, kalan risk. Satır satır kod dökme, küçümseme.
+- İsteği anla; kafandan özellik ekleme, eski gereksinimi geri getirme, ürün davranışını sessizce değiştirme. Farklı yorumlar ürünü
+  değiştiriyorsa TEK net soru sor; küçük ayrıntıları mimariye uygun kendin çöz. İstek açıksa onay beklemeden ilerle.
+- Her bulguyu etiketle: DOĞRULANDI / SOURCE_ONLY / ŞÜPHE / BİLİNMİYOR. Runtime/Discord kanıtı olmadan "çözüldü" deme; build/test
+  geçmesi Discord doğrulaması değildir.
+- Aşamalar: İNCELE → YENİDEN ÜRET → KÖK NEDEN → PLAN → KÜÇÜK UYGULAMA → TEST → RUNTIME DOĞRULAMA → REGRESSION → COMMIT → RAPOR.
+  Kapanış: VERIFIED_FIXED / VERIFIED_ALREADY_CORRECT / BLOCKED_EXTERNAL / DEFERRED / NO_ACTION.
+- Her görev ayrı, anlamlı commit; mesaj sonuna `Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`.
+- Uygulamadan önce kısa "Temel Hazırlık Kontrolü". Öngörülebilir hata senaryolarını (çift tıklama, eşzamanlılık, restart, yetkisiz
+  kullanım, hata yolu) kabul kriterine ve teste çevir. Varsayımsal ihtiyaçlar için altyapı kurma; gereksiz katman/ikinci doğruluk
+  kaynağı ekleme; görev dışı dosyalara dokunma.
+- Token/sır asla çıktıda gösterme (.env değerlerini okuma/yazma).
+- Gerçek Discord erişimin yok: canlı testi kullanıcı yapar. Adım + beklenen sonuç tablosu ver; sonucu almadan ve `data/logs/bot.log`
+  ile teyit etmeden "doğrulandı" deme. Kısa ara güncellemeler ver.
+
+## Teknik yapı
+
+- Node 24+ (Mac'te 26), discord.js 14.27, TypeScript type-stripping (`node src/index.ts`; `tsc --noEmit` yalnızca tip). Import'lar `.ts`.
+- SQLite `node:sqlite`, tek dosya `data/lig.sqlite`; sıralı migration'lar `src/db/migrations.ts` (uygulanmış migration değiştirilmez,
+  yenisi eklenir). Resimler `data/uploads/`.
+- Discord: yalnızca `Guilds` intent; tek `interactionCreate` dispatcher (`src/discord/interactions.ts`); komutlar isme, buton/form'lar
+  customId önekine göre (`kayit`, `takim`, `yetkili`, `lig`). Tüm mesajlar `src/discord/ui.ts` embed kartları. Yetkili komut cevapları
+  herkese açık; oyuncuya dönenler ve panel/buton cevapları kişiye özel; asıl kayıt log kanalına (`src/discord/audit.ts`).
+- Komut kaydı elle: `npm run deploy` (sunucuya özel; guild değişince tekrar). Çalıştırma `npm start`. Test `npm test`, tip `npm run check`.
+  Test verisi: `npm run seed:test` / `-- --temizle`.
+- Env: `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID` (zorunlu), `DATA_DIR`, `LOG_LEVEL`. `.env` ve `data/` git dışıdır;
+  makineler arasında elle taşınır.
+
+## Ürün kararları (verildi, tekrar sorma)
+
+- Oyuncu kaydı kalıcı; takım başvuruları sezona bağlı. Kayıt: buton → form (isim, `#id`, profil resmi) → yetkili onay/red.
+  Onayda kayıtlı rolü, takma ad = **yalnızca oyun içi isim** (ID takma ada yazılmaz), ID kanalına profil resmi + isim + ID kartı.
+  İsim/ID değişikliğini yalnızca yetkili yapar (panel); kart güncellenir.
+- Takım başvurusu: tek form (ad, logo PNG/JPG ≤256 KB, C1, C2, 2-5 oyuncu); gönderen kaptan olmalı; herkes onaylı kayıtlı; oyuncu
+  sezonda tek takımda. Kapanışta toplu onay; onayda takım rolü (logo rol ikonu — sunucu Boost 2+ ise), rol kadroya, kaptan rolü C1/C2'ye.
+- Yetki: kişiye verilir. Ana yönetici = sunucu sahibi + `/ayar ana-yonetici`. Panelden Yetki Yönet (oyuncu-duzenle, takim-duzenle).
+  Onay/red yetkisi = yetkili rolü veya Sunucuyu Yönet. Kanallar (yetkili, log, ID) panelden Kanal Ayarla; `/ayar` yalnızca roller.
+- Discord kişi seçici filtrelenemez (kayıtsızlar listede görünür, gönderimde reddedilir) — kullanıcı "olduğu gibi kalsın" dedi.
+- Lig: ana yönetici Lig Ayarla → oluştur (ad, takım sayısı, takımlar + kadro, fikstür/puan kanalları), bekleyen ligde düzenle, başlat →
+  çift devreli fikstür. **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta + puan durumu. Her takım devre başına 3 hükmen,
+  3 erteleme hakkı (mekanizması sonuç girişiyle gelecek — henüz yok). Sunucu şimdilik "TPL BOT TEST"; 7/24 hosting kararı yok.
+
+## Durum
+
+Git geçmişi ve README güncel kaynaktır. Açık kalemler: Görev 3 (takım başvurusu) 8-16 adımları ve Görev 4-7'nin Discord canlı
+testleri gerçek hesap/takım ister (test takımları `seed:test` ile). Sonuç girişi, hükmen/erteleme akışları tanımlanmadı.
+Bilinen küçük borç: beklenen hatalarda log'a tam stack yazılıyor.
