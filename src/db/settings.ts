@@ -14,6 +14,10 @@ export interface GuildSettings {
   readonly resultReviewChannelId: string | null;
   /** Onaylanan maç sonuçlarının yayınlandığı kanal */
   readonly resultsChannelId: string | null;
+  /** Sonuç mesajlarındaki gol / asist / CS emojileri (<:ad:id> ya da unicode); yoksa varsayılan */
+  readonly goalEmoji: string | null;
+  readonly assistEmoji: string | null;
+  readonly csEmoji: string | null;
 }
 
 interface Row {
@@ -26,13 +30,16 @@ interface Row {
   id_channel_id: string | null;
   result_review_channel_id: string | null;
   results_channel_id: string | null;
+  goal_emoji: string | null;
+  assist_emoji: string | null;
+  cs_emoji: string | null;
 }
 
 export function getGuildSettings(db: Database, guildId: string): GuildSettings {
   const row = db
     .prepare(
       `SELECT guild_id, staff_channel_id, staff_role_id, registered_role_id, log_channel_id, captain_role_id, id_channel_id,
-              result_review_channel_id, results_channel_id
+              result_review_channel_id, results_channel_id, goal_emoji, assist_emoji, cs_emoji
        FROM guild_settings WHERE guild_id = ?`,
     )
     .get(guildId) as Row | undefined;
@@ -46,12 +53,15 @@ export function getGuildSettings(db: Database, guildId: string): GuildSettings {
     idChannelId: row?.id_channel_id ?? null,
     resultReviewChannelId: row?.result_review_channel_id ?? null,
     resultsChannelId: row?.results_channel_id ?? null,
+    goalEmoji: row?.goal_emoji ?? null,
+    assistEmoji: row?.assist_emoji ?? null,
+    csEmoji: row?.cs_emoji ?? null,
   };
 }
 
 export type SettingKey =
   | "staffChannelId" | "staffRoleId" | "registeredRoleId" | "logChannelId" | "captainRoleId" | "idChannelId"
-  | "resultReviewChannelId" | "resultsChannelId";
+  | "resultReviewChannelId" | "resultsChannelId" | "goalEmoji" | "assistEmoji" | "csEmoji";
 
 const COLUMN: Record<SettingKey, string> = {
   staffChannelId: "staff_channel_id",
@@ -62,6 +72,9 @@ const COLUMN: Record<SettingKey, string> = {
   idChannelId: "id_channel_id",
   resultReviewChannelId: "result_review_channel_id",
   resultsChannelId: "results_channel_id",
+  goalEmoji: "goal_emoji",
+  assistEmoji: "assist_emoji",
+  csEmoji: "cs_emoji",
 };
 
 export function setGuildSetting(db: Database, guildId: string, key: SettingKey, value: string): void {

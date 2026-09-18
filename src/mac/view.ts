@@ -250,27 +250,3 @@ export function reviewContent(v: ReviewView): string {
   const mentions = opponent.captainIds.map(userMention).join(" ");
   return `${mentions ? `${mentions} ` : ""}**${opponent.name}** kaptanları: **İstatistik Gir** ile takımınızın istatistiklerini girin. ${DEADLINE_TEXT}`.slice(0, 1900);
 }
-
-// ---------------------------------------------------------------- Sonuç kanalı kartı
-
-export function buildResultEmbed(v: ReviewView, seasonNumber: number): EmbedBuilder {
-  const { report } = v;
-  const homeStats = v.stats.filter((s) => s.teamId === v.home.id);
-  const awayStats = v.stats.filter((s) => s.teamId === v.away.id);
-  const block = (score: number, stats: readonly StatRow[]) => {
-    const lines = stats.map(statLine);
-    const kk = ownGoals(score, stats.reduce((a, s) => a + s.goals, 0));
-    if (kk > 0) lines.push(`• **KK** — ${kk} gol`);
-    return (lines.join("\n") || "— istatistik girilmedi").slice(0, 1024);
-  };
-  return new EmbedBuilder()
-    .setColor(UI_COLORS.success)
-    .setTitle(`⚽ ${v.home.name} ${report.homeScore} - ${report.awayScore} ${v.away.name}`)
-    .setDescription(`**${v.leagueName}** · Sezon ${seasonNumber} · ${report.round}. Hafta`)
-    .addFields(
-      { name: v.home.name, value: block(report.homeScore, homeStats) },
-      { name: v.away.name, value: block(report.awayScore, awayStats) },
-    )
-    .setFooter({ text: FOOTER })
-    .setTimestamp();
-}

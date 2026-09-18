@@ -59,7 +59,12 @@ bot aynı anda yalnızca bir makinede çalışır.
   girilen gol skoru aşamaz; KK = skor − girilen gol. Yetkili (yetkili rolü / Sunucuyu Yönet) **Onayla** (veya **Skoru Düzelt**) →
   maç puan tablosuna işlenir ve **maç sonuçları kanalına** skor + KK + istatistikler + görüntüler düşer. Süre: 01:59 — 02:00'de
   sıradaki hafta atılırken bildirilmemiş maç 0-0 biter, o haftanın girişleri kapanır; bekleyen bildirim onayı bekler. Kanallar
-  sunucu geneli (Kanal Ayarla). Test: `seed:test -- --kaptan <DiscordID>` gerçek kullanıcıyı ilk test takımının C1'i yapar.
+  sunucu geneli (Kanal Ayarla). Test: `seed:test -- --kaptan ID1,ID2` gerçek kullanıcıları sırayla test takımlarının C1'i yapar.
+- **Sonuç kanalı formatı** (kullanıcının elle yazdığı format, embed değil): `Ev <emoji> 3 – 1 <emoji> Dep`, boş satır, takım başına
+  `<emoji> | Oyuncu ⚽⚽🅰️` satırları (KK satırı dahil), takımlar arası `– – – – – –`, altında `assets/brand/sonuc-cizgi.png`.
+  Ekran görüntüsü sonuç kanalına GİTMEZ. Hükmen ve süre sonu 0-0 maçlar da aynı formatta `( Hükmen )` / `( Sonuç bildirilmedi )`.
+  Takım emojisi: bot logodan sunucu emojisi oluşturur (İfadeleri Yönet izni gerekir; yoksa ad yalnız). Gol/asist/CS emojileri
+  `/ayar emoji` ile (varsayılan ⚽ 🅰️ 🧤). KK videoları skor formunda değil, ayrı isteğe bağlı buton.
 
 ## Sunucu (2026-09-18'den itibaren bot burada çalışır)
 

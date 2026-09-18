@@ -276,4 +276,15 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX match_reports_league_round ON match_reports (league_id, round);
     `,
   },
+  {
+    id: 12,
+    name: "result_emojis",
+    sql: `
+      -- Sonuç mesajı formatı: takım logosu emojisi (bot logodan oluşturur) ve gol/asist/CS emojileri (sunucunun özel emojileri).
+      ALTER TABLE team_applications ADD COLUMN emoji_id TEXT;
+      ALTER TABLE guild_settings ADD COLUMN goal_emoji TEXT;
+      ALTER TABLE guild_settings ADD COLUMN assist_emoji TEXT;
+      ALTER TABLE guild_settings ADD COLUMN cs_emoji TEXT;
+    `,
+  },
 ];

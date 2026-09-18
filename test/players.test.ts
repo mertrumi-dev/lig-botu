@@ -141,6 +141,9 @@ describe("guild ayarları", () => {
         idChannelId: null,
         resultReviewChannelId: null,
         resultsChannelId: null,
+        goalEmoji: null,
+        assistEmoji: null,
+        csEmoji: null,
       });
       setGuildSetting(db, GUILD, "staffChannelId", "c1");
       setGuildSetting(db, GUILD, "registeredRoleId", "r1");
@@ -159,6 +162,9 @@ describe("guild ayarları", () => {
         idChannelId: "c7",
         resultReviewChannelId: "c8",
         resultsChannelId: null,
+        goalEmoji: null,
+        assistEmoji: null,
+        csEmoji: null,
       });
     } finally {
       db.close();

@@ -99,6 +99,9 @@ describe("kanal ayarları formu", () => {
       idChannelId: "c3",
       resultReviewChannelId: null,
       resultsChannelId: "c5",
+      goalEmoji: null,
+      assistEmoji: null,
+      csEmoji: null,
     }).toJSON().components as unknown as Array<{ component: { type: number; custom_id: string; default_values?: Array<{ id: string }> } }>;
     assert.deepEqual(
       comps.map((c) => [c.component.type, c.component.custom_id, (c.component.default_values ?? []).map((d) => d.id)]),

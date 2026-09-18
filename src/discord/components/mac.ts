@@ -36,7 +36,7 @@ import {
   type MatchReport,
   type MediaKind,
 } from "../../db/reports.ts";
-import { getCurrentSeason, getSeasonById } from "../../db/seasons.ts";
+import { getCurrentSeason } from "../../db/seasons.ts";
 import { getGuildSettings, type GuildSettings } from "../../db/settings.ts";
 import { findActiveByPlayer, findApplicationById, getRoster } from "../../db/teams.ts";
 import { log } from "../../logger.ts";
@@ -45,7 +45,6 @@ import {
   MAC_IDS,
   buildCaptainStatsMessage,
   buildFixScoreModal,
-  buildResultEmbed,
   buildReviewButtons,
   buildReviewEmbed,
   buildScoreModal,
@@ -56,6 +55,7 @@ import {
   type TeamRef,
 } from "../../mac/view.ts";
 import { MEDIA_MAX_BYTES, isImageType, isVideoType, mediaExtension, parseScore, parseStat } from "../../mac/validation.ts";
+import { postResultMessage } from "../../mac/post.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { audit } from "../audit.ts";
 import { isStaff } from "../permissions.ts";
@@ -468,7 +468,13 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   log.info("Maç sonucu onaylandı", { reportId, matchId: report.matchId, by: interaction.user.id });
 
   await refreshReview(ctx, interaction.guild, reportId);
-  const warning = await postResult(ctx, interaction.guild, settings, fresh, league);
+  const warning = await postResultMessage(ctx, interaction.guild, settings, {
+    homeTeamId: fresh.homeTeamId,
+    awayTeamId: fresh.awayTeamId,
+    homeScore: fresh.homeScore,
+    awayScore: fresh.awayScore,
+    stats: listStats(ctx.db, fresh.id),
+  });
   const states = listReportTeams(ctx.db, reportId);
   const missing = states.filter((t) => !t.submittedAt).map((t) => teamRef(ctx, t.teamId).name);
 
@@ -490,24 +496,6 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
       ...(warning ? [`⚠️ ${warning}`] : []),
     ],
   });
-}
-
-async function postResult(ctx: AppContext, guild: Guild, settings: GuildSettings, report: MatchReport, league: League): Promise<string | null> {
-  if (!settings.resultsChannelId) return "Maç sonuçları kanalı ayarlı değil; sonuç kanala yayınlanmadı.";
-  try {
-    const channel = await guild.channels.fetch(settings.resultsChannelId);
-    if (!channel || !channel.isTextBased() || !channel.isSendable()) return "Maç sonuçları kanalı bulunamadı ya da bot yazamıyor.";
-    const view = reviewView(ctx, report, league);
-    const seasonNumber = getSeasonById(ctx.db, league.seasonId)?.number ?? 0;
-    const screenshots = listMedia(ctx.db, report.id)
-      .filter((m) => m.kind !== "video")
-      .map((m) => new AttachmentBuilder(uploadAbsolutePath(ctx.config.dataDir, m.path)));
-    await channel.send({ embeds: [buildResultEmbed(view, seasonNumber)], files: screenshots });
-    return null;
-  } catch (err) {
-    log.error("Maç sonucu kanala yayınlanamadı", { err, reportId: report.id });
-    return "Sonuç, maç sonuçları kanalına yayınlanamadı (izinleri kontrol edin).";
-  }
 }
 
 async function handleFixButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, reportId: number): Promise<void> {

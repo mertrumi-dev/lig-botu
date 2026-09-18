@@ -45,11 +45,25 @@ function settingsFields(s: GuildSettings, ownerId: string, mainAdminIds: readonl
     { name: "Kaptan rolü", value: s.captainRoleId ? roleMention(s.captainRoleId) : "— ayarlanmadı", inline: true },
     { name: "ID kanalı", value: s.idChannelId ? channelMention(s.idChannelId) : "— ayarlanmadı", inline: true },
     {
+      name: "Sonuç emojileri",
+      value: `gol ${s.goalEmoji ?? "⚽ (varsayılan)"} · asist ${s.assistEmoji ?? "🅰️ (varsayılan)"} · CS ${s.csEmoji ?? "🧤 (varsayılan)"}`,
+      inline: false,
+    },
+    {
       name: "Ana yöneticiler",
       value: [`${userMention(ownerId)} (sunucu sahibi)`, ...mainAdminIds.map(userMention)].join("\n").slice(0, 1024),
       inline: false,
     },
   ];
+}
+
+/** Sunucu emojisi "<:ad:id>" / "<a:ad:id>" ya da kısa bir unicode emoji; aksi halde null. */
+export function parseEmoji(raw: string): string | null {
+  const t = raw.trim();
+  const custom = t.match(/^<(a?):([A-Za-z0-9_]{2,32}):(\d{17,20})>$/);
+  if (custom) return `<${custom[1]}:${custom[2]}:${custom[3]}>`;
+  if (t.length === 0 || t.length > 8 || /\s/.test(t) || /^[A-Za-z0-9:<>]+$/.test(t)) return null;
+  return t;
 }
 
 /** Sunucu sahibi dışındaki ana yöneticiler. */
@@ -100,6 +114,14 @@ export const ayar: SlashCommand = {
             .addUserOption((opt) => opt.setName("kullanici").setDescription("Ana yöneticilikten çıkarılacak kişi").setRequired(true)),
         ),
     )
+    .addSubcommand((sub) =>
+      sub
+        .setName("emoji")
+        .setDescription("Maç sonucu mesajlarındaki gol / asist / CS emojilerini ayarlar")
+        .addStringOption((opt) => opt.setName("gol").setDescription("Gol emojisi (sunucu emojisini yapıştır)").setRequired(true))
+        .addStringOption((opt) => opt.setName("asist").setDescription("Asist emojisi").setRequired(true))
+        .addStringOption((opt) => opt.setName("cs").setDescription("Clean sheet emojisi").setRequired(true)),
+    )
     .addSubcommand((sub) => sub.setName("goster").setDescription("Mevcut ayarları gösterir"))
     .toJSON(),
 
@@ -144,6 +166,21 @@ export const ayar: SlashCommand = {
         actorId: interaction.user.id,
         lines: [`**Kişi:** ${userMention(target.id)}`],
       });
+      return;
+    }
+
+    if (sub === "emoji") {
+      const values = { goalEmoji: interaction.options.getString("gol", true), assistEmoji: interaction.options.getString("asist", true), csEmoji: interaction.options.getString("cs", true) } as const;
+      for (const [key, raw] of Object.entries(values)) {
+        const parsed = parseEmoji(raw);
+        if (!parsed) {
+          await interaction.reply(msg.error(`"${raw}" bir emoji değil. Sunucu emojisini (:ad:) ya da tek bir emoji yapıştır.`, "Emoji ayarlanamadı"));
+          return;
+        }
+        setGuildSetting(ctx.db, guildId, key as "goalEmoji" | "assistEmoji" | "csEmoji", parsed);
+      }
+      log.info("Ayar güncellendi", { guildId, key: "resultEmojis", by: interaction.user.id });
+      await interaction.reply(msg.success("Sonuç emojileri ayarlandı", `Gol ${parseEmoji(values.goalEmoji)} · Asist ${parseEmoji(values.assistEmoji)} · CS ${parseEmoji(values.csEmoji)}`));
       return;
     }
 

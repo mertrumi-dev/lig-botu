@@ -16,6 +16,8 @@ export interface TeamApplication {
   readonly submittedBy: string;
   readonly status: TeamStatus;
   readonly roleId: string | null;
+  /** Takım logosundan oluşturulan sunucu emojisi (sonuç mesajları için) */
+  readonly emojiId: string | null;
   readonly staffMessageId: string | null;
   readonly decidedBy: string | null;
   readonly decidedAt: string | null;
@@ -44,6 +46,7 @@ interface AppRow {
   submitted_by: string;
   status: TeamStatus;
   role_id: string | null;
+  emoji_id: string | null;
   staff_message_id: string | null;
   decided_by: string | null;
   decided_at: string | null;
@@ -52,7 +55,7 @@ interface AppRow {
 }
 
 const APP_COLUMNS =
-  "id, season_id, guild_id, name, logo_path, submitted_by, status, role_id, staff_message_id, decided_by, decided_at, reject_reason, created_at";
+  "id, season_id, guild_id, name, logo_path, submitted_by, status, role_id, emoji_id, staff_message_id, decided_by, decided_at, reject_reason, created_at";
 
 function toApp(row: AppRow): TeamApplication {
   return {
@@ -64,6 +67,7 @@ function toApp(row: AppRow): TeamApplication {
     submittedBy: row.submitted_by,
     status: row.status,
     roleId: row.role_id,
+    emojiId: row.emoji_id,
     staffMessageId: row.staff_message_id,
     decidedBy: row.decided_by,
     decidedAt: row.decided_at,
@@ -263,6 +267,10 @@ export function approveApplication(db: Database, id: number, decidedBy: string):
     )
     .run(decidedBy, id);
   return result.changes === 1;
+}
+
+export function setTeamEmojiId(db: Database, id: number, emojiId: string | null): void {
+  db.prepare("UPDATE team_applications SET emoji_id = ? WHERE id = ?").run(emojiId, id);
 }
 
 export function setTeamRoleId(db: Database, id: number, roleId: string): void {

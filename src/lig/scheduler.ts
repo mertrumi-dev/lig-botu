@@ -7,6 +7,9 @@ import type { Guild } from "discord.js";
 import { forfeitDueMatches, listLeaguesDueForPost, markPosted, type League } from "../db/leagues.ts";
 import { maxRound } from "../db/matches.ts";
 import { applyResultDeadline } from "../db/reports.ts";
+import { listMatches } from "../db/matches.ts";
+import { getGuildSettings } from "../db/settings.ts";
+import { postResultMessage } from "../mac/post.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { postStandings, postWeek } from "./post.ts";
@@ -41,6 +44,16 @@ export function startScheduler(ctx: AppContext): void {
   void runDuePosts(ctx); // açılışta kaçanları telafi et
 }
 
+/** Otomatik kararlaşan (hükmen / süre sonu 0-0) maçları sonuç kanalına yazar; `wasScheduled` içinden artık scheduled olmayanlar. */
+async function announceDecided(ctx: AppContext, guild: Guild, leagueId: number, round: number, wasScheduled: ReadonlySet<number>, note: string): Promise<void> {
+  const settings = getGuildSettings(ctx.db, guild.id);
+  for (const m of listMatches(ctx.db, leagueId, round)) {
+    if (!wasScheduled.has(m.id) || m.status === "scheduled" || m.homeScore === null || m.awayScore === null) continue;
+    const w = await postResultMessage(ctx, guild, settings, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note });
+    if (w) log.warn("Otomatik sonuç yayınlanamadı", { leagueId, matchId: m.id, warning: w });
+  }
+}
+
 export function stopScheduler(): void {
   if (timer) clearInterval(timer);
   timer = null;
@@ -73,8 +86,12 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
 
   // Süre sonu (01:59): son paylaşılan haftanın sonucu bildirilmemiş maçları 0-0 biter; bekleyen bildirimler onayı bekler.
   if (league.lastPostedRound > 0) {
+    const before = new Set(listMatches(ctx.db, league.id, league.lastPostedRound).filter((m) => m.status === "scheduled").map((m) => m.id));
     const drawn = applyResultDeadline(ctx.db, league.id, league.lastPostedRound);
-    if (drawn > 0) log.info("Sonucu bildirilmeyen maçlar 0-0 yazıldı", { leagueId: league.id, round: league.lastPostedRound, drawn });
+    if (drawn > 0) {
+      log.info("Sonucu bildirilmeyen maçlar 0-0 yazıldı", { leagueId: league.id, round: league.lastPostedRound, drawn });
+      await announceDecided(ctx, guild, league.id, league.lastPostedRound, before, "Sonuç bildirilmedi");
+    }
   }
 
   if (plan.round === null) {
@@ -90,8 +107,12 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
   }
 
   // Kapalı (yerine takım gelmemiş) takımların bu haftaki maçları hükmen; paylaşımdan önce ki tablo doğru olsun.
+  const beforeForfeit = new Set(listMatches(ctx.db, league.id, plan.round).filter((m) => m.status === "scheduled").map((m) => m.id));
   const forfeited = forfeitDueMatches(ctx.db, league.id, plan.round, FORFEIT_SCORE);
-  if (forfeited > 0) log.info("Kapalı takım maçları hükmen yazıldı", { leagueId: league.id, round: plan.round, forfeited });
+  if (forfeited > 0) {
+    log.info("Kapalı takım maçları hükmen yazıldı", { leagueId: league.id, round: plan.round, forfeited });
+    await announceDecided(ctx, guild, league.id, plan.round, beforeForfeit, "Hükmen");
+  }
 
   const w1 = await postWeek(guild, ctx, league, plan.round, scheduled);
   const w2 = await postStandings(guild, ctx, league, plan.playedRounds);
