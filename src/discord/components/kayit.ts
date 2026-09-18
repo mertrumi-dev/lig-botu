@@ -48,6 +48,7 @@ import {
 import { log } from "../../logger.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { audit } from "../audit.ts";
+import { setMemberNickname } from "../nickname.ts";
 import { isStaff } from "../permissions.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
 import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
@@ -342,16 +343,8 @@ async function applyApprovalSideEffects(
     warnings.push("Rol verilemedi. Botun rolü, kayıtlı rolünün üstünde mi ve 'Rolleri Yönet' izni var mı kontrol edin.");
   }
 
-  try {
-    await member.setNickname(nickname, `Kayıt onayı #${player.id}`);
-  } catch (err) {
-    log.warn("Takma ad ayarlanamadı", { err, playerId: player.id });
-    warnings.push(
-      member.id === interaction.guild.ownerId
-        ? "Takma ad ayarlanamadı: sunucu sahibinin takma adını Discord kimseye değiştirtmez."
-        : "Takma ad ayarlanamadı. Botun rolü oyuncunun en yüksek rolünün üstünde mi ve 'Takma Adları Yönet' izni var mı kontrol edin.",
-    );
-  }
+  const nicknameWarning = await setMemberNickname(member, nickname, `Kayıt onayı #${player.id}`);
+  if (nicknameWarning) warnings.push(nicknameWarning);
 
   await member
     .send({

@@ -13,6 +13,7 @@ import {
   findById,
   insertPending,
   reject,
+  updateIdentity,
 } from "../src/db/players.ts";
 import { getGuildSettings, setGuildSetting } from "../src/db/settings.ts";
 import { setLevel } from "../src/logger.ts";
@@ -94,6 +95,25 @@ describe("players deposu", () => {
     const p = insertPending(db, reg("u1", "#aaa111"));
     assert.equal(reject(db, p.id, "staff1", "sebep"), true);
     assert.equal(approve(db, p.id, "staff2"), false);
+  });
+
+  it("updateIdentity yalnızca onaylı kaydı değiştirir ve ID tekilliğini korur", () => {
+    const p = insertPending(db, reg("u1", "#aaa111"));
+    assert.equal(updateIdentity(db, p.id, "Yeni", "#bbb222"), false, "bekleyen kayıt güncellenmez");
+    approve(db, p.id, "staff1");
+    assert.equal(updateIdentity(db, p.id, "Yeni", "#bbb222"), true);
+    const fresh = findById(db, p.id)!;
+    assert.equal(fresh.gameName, "Yeni");
+    assert.equal(fresh.gameId, "#bbb222");
+    assert.equal(findActiveByGameId(db, GUILD, "#aaa111"), null, "eski ID serbest kalır");
+
+    const q = insertPending(db, reg("u2", "#ccc333"));
+    approve(db, q.id, "staff1");
+    assert.throws(
+      () => updateIdentity(db, q.id, "Q", "#bbb222"),
+      (err: unknown) => err instanceof DuplicateRegistrationError && err.field === "gameId",
+    );
+    assert.equal(findById(db, q.id)?.gameId, "#ccc333", "çakışan güncelleme iz bırakmaz");
   });
 
   it("deletePending yalnızca bekleyen kaydı siler", () => {

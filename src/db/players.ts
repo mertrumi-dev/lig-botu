@@ -165,6 +165,28 @@ export function reject(db: Database, id: number, decidedBy: string, reason: stri
   return result.changes === 1;
 }
 
+/**
+ * Onaylı oyuncunun oyun içi isim/ID'sini değiştirir (yetkili işlemi). Yalnızca 'approved' kayıt güncellenir.
+ * Yeni ID başka aktif kayıtta varsa DuplicateRegistrationError("gameId") fırlatılır.
+ */
+export function updateIdentity(db: Database, id: number, gameName: string, gameId: string): boolean {
+  try {
+    const result = db
+      .prepare(
+        `UPDATE players SET game_name = ?, game_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ? AND status = 'approved'`,
+      )
+      .run(gameName, gameId, id);
+    return result.changes === 1;
+  } catch (err) {
+    const message = (err as Error).message;
+    if (message.includes("UNIQUE constraint failed") && message.includes("players.game_id")) {
+      throw new DuplicateRegistrationError("gameId");
+    }
+    throw err;
+  }
+}
+
 /** Yetkili kanalına iletilemeyen başvuruyu geri alır (yalnızca bekleyen kayıt silinir). */
 export function deletePending(db: Database, id: number): boolean {
   const result = db.prepare("DELETE FROM players WHERE id = ? AND status = 'pending'").run(id);

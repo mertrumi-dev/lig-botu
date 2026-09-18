@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ComponentType } from "discord.js";
-import { YETKILI_FIELDS, YETKILI_IDS, buildPermissionModal, buildYetkiliPanel } from "../src/yetkili/panel.ts";
+import { YETKILI_FIELDS, YETKILI_IDS, buildPermissionModal, buildPlayerModal, buildYetkiliPanel } from "../src/yetkili/panel.ts";
 import { PERMISSION_KEYS } from "../src/yetkili/permissions.ts";
 
 interface LabelJson {
@@ -13,8 +13,22 @@ describe("yetkili paneli", () => {
   it("panel butonları doğru customId ile üretilir", () => {
     const panel = buildYetkiliPanel();
     const ids = panel.components.flatMap((row) => row.toJSON().components.map((c) => (c as { custom_id: string }).custom_id));
-    assert.deepEqual(ids, [YETKILI_IDS.manage, YETKILI_IDS.list]);
+    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.manage, YETKILI_IDS.list]);
     assert.equal(panel.embeds.length, 1);
+  });
+
+  it("oyuncu formu: oyuncu zorunlu, isim ve ID isteğe bağlı", () => {
+    const comps = buildPlayerModal().toJSON().components as unknown as LabelJson[];
+    assert.deepEqual(
+      comps.map((c) => [c.component.type, c.component.custom_id]),
+      [
+        [ComponentType.UserSelect, YETKILI_FIELDS.player],
+        [ComponentType.TextInput, YETKILI_FIELDS.name],
+        [ComponentType.TextInput, YETKILI_FIELDS.id],
+      ],
+    );
+    assert.equal(comps[1]!.component.required, false);
+    assert.equal(comps[2]!.component.required, false);
   });
 
   it("yetki formu: kişi seçimi + isteğe bağlı çoklu yetki listesi", () => {

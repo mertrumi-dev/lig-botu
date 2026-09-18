@@ -24,7 +24,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - `/ayar yetkili-kanal | yetkili-rol | kayitli-rol | log-kanal | goster` — yetkili kanalı, yetkili rolü, kayıtlı oyuncu rolü, log kanalı.
 - `/panel kayit` — bulunulan kanala "Lige Kayıt Ol" butonu.
 - `/panel takim` — bulunulan kanala "Takım Başvurusu Yap" / "Başvurumu Düzenle" butonları.
-- `/panel yetkili` — bulunulan kanala yetkili paneli (Yetki Yönet, Yetkili Listesi).
+- `/panel yetkili` — bulunulan kanala yetkili paneli (Oyuncu İsim/ID Güncelle, Yetki Yönet, Yetkili Listesi).
 - `/ayar ana-yonetici ekle|cikar kullanici:@...` — bot yetkisi dağıtabilen kişiler; yalnızca sunucu sahibi kullanır.
 - `/basvuru ac sezon:<n>` — sezonu (yoksa) oluşturur ve takım başvurularını açar.
 - `/basvuru kapat` — başvuruları kapatır; bekleyenlerin tümü yetkili kanalına Onayla/Reddet ile düşer.
@@ -40,6 +40,8 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - **Bot yetkileri:** kişiye verilir (role değil). Ana yönetici = sunucu sahibi + `/ayar ana-yonetici ekle` ile eklenenler;
   yetki dağıtır ve tüm yetkilere sahiptir. Diğer yetkililer yalnızca yetkili panelindeki **Yetki Yönet** ile verilen yetkileri
   kullanabilir. Kayıt/takım onay-red yetkisi eskisi gibi yetkili rolü ("Sunucuyu Yönet" dahil) ile çalışır.
+- **Oyuncu isim/ID güncelleme (yetkili):** panelden oyuncu seçilir, yeni isim ve/veya ID girilir (boş bırakılan değişmez).
+  Kayıt kuralları ve ID tekilliği aynen geçerli; takma ad `İsim#id` güncellenir. Yalnızca onaylı oyuncular.
 
 ## Dosyalar
 

@@ -1,15 +1,18 @@
 // Yetkili paneli akışları. Bütün cevaplar kişiye özel; asıl kayıt log kanalına düşer (audit).
-// customId'ler: yetkili:yetki | yetkili:yetkiform | yetkili:liste
+// customId'ler: yetkili:yetki | yetkili:yetkiform | yetkili:liste | yetkili:oyuncu | yetkili:oyuncuform
 
 import { userMention, type ButtonInteraction, type ModalSubmitInteraction } from "discord.js";
+import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, updateIdentity } from "../../db/players.ts";
 import { hasGrant, listGrants, setGrants } from "../../db/staff.ts";
+import { buildNickname, validateGameId, validateGameName } from "../../kayit/validation.ts";
 import { log } from "../../logger.ts";
-import { YETKILI_FIELDS, YETKILI_IDS, buildPermissionModal } from "../../yetkili/panel.ts";
+import { YETKILI_FIELDS, YETKILI_IDS, buildPermissionModal, buildPlayerModal } from "../../yetkili/panel.ts";
 import { MAIN_ADMIN, PERMISSION_KEYS, isPermission, permissionLabel } from "../../yetkili/permissions.ts";
 import { audit } from "../audit.ts";
-import { isMainAdmin } from "../permissions.ts";
+import { setMemberNickname } from "../nickname.ts";
+import { hasPermission, isMainAdmin } from "../permissions.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
-import { EPHEMERAL, msg, ui } from "../ui.ts";
+import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
 
 export { YETKILI_IDS };
 
@@ -24,6 +27,8 @@ export const yetkiliHandler: ComponentHandler = {
     if (action === "yetki" && interaction.isButton()) return handleManageButton(interaction, ctx);
     if (action === "yetkiform" && interaction.isModalSubmit()) return handleManageForm(interaction, ctx);
     if (action === "liste" && interaction.isButton()) return handleList(interaction, ctx);
+    if (action === "oyuncu" && interaction.isButton()) return handlePlayerButton(interaction, ctx);
+    if (action === "oyuncuform" && interaction.isModalSubmit()) return handlePlayerForm(interaction, ctx);
 
     log.warn("Geçersiz yetkili customId", { customId: interaction.customId, userId: interaction.user.id });
     await interaction.reply({ ...msg.error("Bu buton geçerli değil."), ...EPHEMERAL });
@@ -111,4 +116,107 @@ async function handleList(interaction: ButtonInteraction<"cached">, ctx: AppCont
     { name: "Yetkililer", value: (staffLines.length > 0 ? staffLines.join("\n") : "— henüz kimseye yetki verilmedi").slice(0, 1024) },
   );
   await interaction.reply({ embeds: [embed], ...EPHEMERAL });
+}
+
+// ---------------------------------------------------------------- Oyuncu isim/ID güncelleme
+
+const PLAYER_FAILED = "Güncelleme yapılamadı";
+
+async function handlePlayerButton(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
+  if (!hasPermission(interaction.member, ctx.db, "oyuncu-duzenle")) {
+    log.warn("Yetkisiz oyuncu düzenleme denemesi", { userId: interaction.user.id });
+    await interaction.reply({ ...NO_PERMISSION, ...EPHEMERAL });
+    return;
+  }
+  await interaction.showModal(buildPlayerModal());
+}
+
+/** İsteğe bağlı metin alanı: Discord boş alanı hiç göndermeyebilir ya da "" gönderir; ikisi de "boş" sayılır. */
+function optionalText(interaction: ModalSubmitInteraction<"cached">, customId: string): string {
+  return interaction.fields.fields.has(customId) ? interaction.fields.getTextInputValue(customId).trim() : "";
+}
+
+async function handlePlayerForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext): Promise<void> {
+  // Takma ad ayarlama ağ işlemi; 3 sn sınırı için önce "bekle".
+  await interaction.deferReply(EPHEMERAL);
+  const guildId = interaction.guildId;
+  const fail = (text: string) => interaction.editReply(msg.error(text, PLAYER_FAILED));
+
+  if (!hasPermission(interaction.member, ctx.db, "oyuncu-duzenle")) {
+    log.warn("Yetkisiz oyuncu düzenleme denemesi", { userId: interaction.user.id });
+    await interaction.editReply(NO_PERMISSION);
+    return;
+  }
+
+  const target = interaction.fields.getSelectedUsers(YETKILI_FIELDS.player)?.first();
+  if (!target) return void (await fail("Oyuncu seçilmedi."));
+  const player = findActiveByUser(ctx.db, guildId, target.id);
+  if (!player) return void (await fail(`${userMention(target.id)} kişisinin lig kaydı yok.`));
+  if (player.status !== "approved") {
+    return void (await fail(`${userMention(target.id)} kaydı henüz onay bekliyor; önce yetkili kanalından onaylayın ya da reddedin.`));
+  }
+
+  const rawName = optionalText(interaction, YETKILI_FIELDS.name);
+  const rawId = optionalText(interaction, YETKILI_FIELDS.id);
+  if (!rawName && !rawId) return void (await fail("Yeni isim veya yeni ID'den en az birini gir."));
+
+  let newName = player.gameName;
+  if (rawName) {
+    const v = validateGameName(rawName);
+    if (!v.ok) return void (await fail(v.error));
+    newName = v.value;
+  }
+  let newId = player.gameId;
+  if (rawId) {
+    const v = validateGameId(rawId);
+    if (!v.ok) return void (await fail(v.error));
+    newId = v.value;
+  }
+  if (newName === player.gameName && newId === player.gameId) {
+    await interaction.editReply(msg.info("Değişiklik yok", `Kayıtlı bilgi zaten **${player.gameName}${player.gameId}**.`));
+    return;
+  }
+  const nickname = buildNickname(newName, newId);
+  if (!nickname.ok) return void (await fail(nickname.error));
+
+  // Ön kontrol: anlaşılır mesaj için. Asıl kilit veritabanı indeksinde.
+  if (newId !== player.gameId) {
+    const other = findActiveByGameId(ctx.db, guildId, newId);
+    if (other && other.id !== player.id) {
+      return void (await fail(`**${newId}** ID'si başka bir kayıtta kullanılıyor: ${userMention(other.discordUserId)}.`));
+    }
+  }
+
+  try {
+    if (!updateIdentity(ctx.db, player.id, newName, newId)) {
+      return void (await fail("Kayıt artık onaylı değil (durumu az önce değişmiş olabilir)."));
+    }
+  } catch (err) {
+    if (err instanceof DuplicateRegistrationError) return void (await fail(`**${newId}** ID'si başka bir kayıtta kullanılıyor.`));
+    throw err;
+  }
+
+  const before = `${player.gameName}${player.gameId}`;
+  const warnings: string[] = [];
+  const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+  if (!member) warnings.push("Oyuncu sunucuda bulunamadı; takma ad güncellenemedi.");
+  else {
+    const w = await setMemberNickname(member, nickname.value, `İsim/ID güncelleme (yetkili: ${interaction.user.tag})`);
+    if (w) warnings.push(w);
+  }
+
+  log.info("Oyuncu isim/ID güncellendi", { playerId: player.id, before, after: nickname.value, by: interaction.user.id, warnings });
+  const done = ui
+    .success("Oyuncu güncellendi", `${userMention(target.id)}`)
+    .addFields(
+      { name: "Önce", value: before, inline: true },
+      { name: "Sonra", value: nickname.value, inline: true },
+    );
+  await interaction.editReply({ embeds: [withWarnings(done, warnings)] });
+  await audit(ctx, interaction.guild, {
+    action: "Oyuncu isim/ID güncellendi",
+    actorId: interaction.user.id,
+    kind: "success",
+    lines: [`**Oyuncu:** ${userMention(target.id)}`, `**Önce:** ${before}`, `**Sonra:** ${nickname.value}`, ...warnings.map((w) => `⚠️ ${w}`)],
+  });
 }
