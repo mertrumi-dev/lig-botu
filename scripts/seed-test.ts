@@ -1,6 +1,7 @@
 // Test verisi: sahte kayıtlı oyuncular ve onaylı takımlar (lig akışını gerçek hesap toplamadan denemek için).
-//   npm run seed:test              → 5 takım × 4 oyuncu ekler (mevcut sezona)
-//   npm run seed:test -- --temizle → test verisini ve ona bağlı ligleri/fikstürü siler
+//   npm run seed:test                         → 5 takım × 4 oyuncu ekler (mevcut sezona)
+//   npm run seed:test -- --takim 3 --oyuncu 5 → 3 takım × 5 oyuncu (takım 1-10, oyuncu 4-7)
+//   npm run seed:test -- --temizle            → test verisini ve ona bağlı ligleri/fikstürü siler
 // Sahte oyuncuların Discord hesabı yoktur: rol/takma ad/DM işlemleri onlara uygulanamaz, kartlarda etiketleri boş görünür.
 // Bot çalışırken de çalıştırılabilir (SQLite aynı dosya, kısa işlem).
 
@@ -14,8 +15,21 @@ import { teamNameKey } from "../src/takim/validation.ts";
 
 /** Sahte Discord ID'leri bu önekle başlar; temizlik buna göre yapılır. Gerçek ID'lerle çakışmaz. */
 const FAKE_ID_PREFIX = "9000000000000000";
-const TEAMS = ["Test Kartallar", "Test Aslanlar", "Test Boğalar", "Test Kurtlar", "Test Şahinler"];
-const PLAYERS_PER_TEAM = 4; // C1 + C2 + 2 oyuncu
+const TEAM_NAMES = [
+  "Test Kartallar", "Test Aslanlar", "Test Boğalar", "Test Kurtlar", "Test Şahinler",
+  "Test Yunuslar", "Test Kaplanlar", "Test Ayılar", "Test Atmacalar", "Test Panterler",
+];
+
+/** --takim N / --oyuncu M seçeneği; verilmemişse varsayılan. Sınır dışı değer hata. */
+function readOption(name: string, fallback: number, min: number, max: number): number {
+  const i = process.argv.indexOf(`--${name}`);
+  if (i === -1) return fallback;
+  const value = Number.parseInt(process.argv[i + 1] ?? "", 10);
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`--${name} için ${min}-${max} arasında bir sayı verin.`);
+  }
+  return value;
+}
 
 function main(): void {
   setLevel("warn");
@@ -55,6 +69,8 @@ function main(): void {
     if (!season) throw new Error("Sezon yok. Önce Discord'da /basvuru ac sezon:<numara>.");
     const existing = db.prepare("SELECT COUNT(*) AS n FROM players WHERE guild_id = ? AND discord_user_id LIKE ?").get(guildId, `${FAKE_ID_PREFIX}%`) as { n: number };
     if (existing.n > 0) throw new Error("Test verisi zaten var. Önce: npm run seed:test -- --temizle");
+    const TEAMS = TEAM_NAMES.slice(0, readOption("takim", 5, 1, TEAM_NAMES.length));
+    const PLAYERS_PER_TEAM = readOption("oyuncu", 4, 4, 7); // C1 + C2 + 2..5 oyuncu
 
     let n = 0;
     for (const name of TEAMS) {
