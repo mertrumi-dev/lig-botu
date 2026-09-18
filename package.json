@@ -11,7 +11,8 @@
     "start": "node src/index.ts",
     "deploy": "node src/deploy-commands.ts",
     "check": "tsc --noEmit",
-    "test": "node --test \"test/**/*.test.ts\""
+    "test": "node --test \"test/**/*.test.ts\"",
+    "seed:test": "node scripts/seed-test.ts"
   },
   "dependencies": {
     "discord.js": "^14.27.0"
