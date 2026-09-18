@@ -30,7 +30,7 @@ bot aynı anda yalnızca bir makinede çalışır.
 - Discord: yalnızca `Guilds` intent; tek `interactionCreate` dispatcher (`src/discord/interactions.ts`); komutlar isme, buton/form'lar
   customId önekine göre (`kayit`, `takim`, `yetkili`, `lig`). Tüm mesajlar `src/discord/ui.ts` embed kartları. Yetkili komut cevapları
   herkese açık; oyuncuya dönenler ve panel/buton cevapları kişiye özel; asıl kayıt log kanalına (`src/discord/audit.ts`).
-- Komut kaydı elle: `npm run deploy` (sunucuya özel; guild değişince tekrar). Çalıştırma `npm start`. Test `npm test`, tip `npm run check`.
+- Komut kaydı: sunucuda deploy scripti komut dosyaları değişince otomatik yapar; yerelde `npm run deploy`. Çalıştırma `npm start` (yalnız sunucuda). Test `npm test`, tip `npm run check`.
   Test verisi: `npm run seed:test` / `-- --temizle`.
 - Env: `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID` (zorunlu), `DATA_DIR`, `LOG_LEVEL`. `.env` ve `data/` git dışıdır;
   makineler arasında elle taşınır.
@@ -48,6 +48,14 @@ bot aynı anda yalnızca bir makinede çalışır.
 - Lig: ana yönetici Lig Ayarla → oluştur (ad, takım sayısı, takımlar + kadro, fikstür/puan kanalları), bekleyen ligde düzenle, başlat →
   çift devreli fikstür. **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta + puan durumu. Her takım devre başına 3 hükmen,
   3 erteleme hakkı (mekanizması sonuç girişiyle gelecek — henüz yok). Sunucu şimdilik "TPL BOT TEST"; 7/24 hosting kararı yok.
+
+## Sunucu (2026-09-18'den itibaren bot burada çalışır)
+
+- Windows Server 2025 (Evaluation), Türkiye; Discord erişimi "GoodbyeDPI" Windows servisi ile. Erişim: SSH, `Administrator@94.154.34.236`,
+  anahtar Windows PC'de `~/.ssh/tpl_bot_ed25519` (şifreyle giriş kapalı). Ayrıntı ve sık işler: `deploy/README.md`.
+- Push → sunucu her dakika `main`'i çeker ve botu yeniden başlatır (`deploy/deploy.ps1`). Yerelde botu **başlatma**; test için `seed:test` + ayrı test sunucusu gerekir.
+- Veri sunucuda `C:\tpl-bot\data`, günlük yedek `C:\tpl-bot\backups`. Loglar: `C:\tpl-bot\data\logs\bot.log`, `C:\tpl-bot\logs\deploy.log`.
+- Bilinen risk: Windows "Evaluation" lisansı süreli (kalan süre sorgulanamadı); dolarsa sunucu saatte bir kapanır.
 
 ## Durum
 
