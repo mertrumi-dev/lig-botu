@@ -23,6 +23,7 @@ import {
   rightsOf,
   statusLine,
   teamOf,
+  turnTeamId,
   type MatchView,
 } from "../../saat/view.ts";
 import { audit } from "../audit.ts";
@@ -81,6 +82,13 @@ async function requireOpenMatch(interaction: Replyable, ctx: AppContext, matchId
   else if (view.scheduling.status !== "open") reject = msg.info("Bu maçın saat ayarlaması kapandı", statusLine(view));
   else if (view.match.status !== "scheduled") reject = msg.info("Bu maç sonuçlanmış", "Saat ayarlaması gerekmiyor.");
   else if (Date.now() >= new Date(view.scheduling.deadlineAt).getTime()) reject = msg.error("Saat ayarlama süresi doldu; karar birazdan otomatik verilecek.", "Süre doldu");
+  else if (turnTeamId(view) !== null && turnTeamId(view) !== cap.teamId) {
+    // Sıra tabanlı: teklif gönderen takım, rakip yanıtlayana kadar (kabul / yeni teklif / hükmen / ertele) hiçbir işlem yapamaz.
+    reject = msg.error(
+      `Takımının teklifi bekleniyor; **${opponentOf(view, cap.teamId).name}** kaptanları kabul edene ya da yeni saat gönderene kadar bu maçta işlem yapamazsın. Teklif mesajındaki butonlar rakip kaptanlar içindir.`,
+      "Sıra rakipte",
+    );
+  }
   if (reject || !cap || !view) {
     await respond(interaction, reject ?? NOT_CAPTAIN);
     return null;

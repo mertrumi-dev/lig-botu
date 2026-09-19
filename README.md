@@ -68,7 +68,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - **Saat ayarlama (kaptanlar):** hafta paylaşılınca **saat ayarlama kanalına** "N. Hafta Saat Ayarlama Başladı" + **Saat Ayarla**
   butonu düşer. Kaptan basınca bu hafta oynanacak maçları görür (önce varsa ertelenen maç, sonra haftanın maçı): **Saat Teklifi
   Gönder** (20:00–02:00, 15 dk aralık) → teklif kanala rakip kaptanlar etiketlenerek düşer; **Kabul Et** / yeni teklif / **Hükmen
-  Ver** / **Ertele** (ertelenen maçta ve son haftada Ertele yok). Takım başına 3 teklif; ikisi de biterse ilk tekliflerin ortası (15 dk'ya
+  Ver** / **Ertele** (ertelenen maçta ve son haftada Ertele yok). Teklif gönderen takım, rakip yanıtlayana kadar o maçta işlem yapamaz (sıra rakipte). Takım başına 3 teklif; ikisi de biterse ilk tekliflerin ortası (15 dk'ya
   yuvarlanır). Kabul veya ortalama → **günün maçları kanalına** "A - B / Maç saati: 23:00". Süre: paylaşım gününün **20:00**'si (TR);
   ilk teklif 19:30'dan sonra geldiyse **20:30**. Sürede: tek taraf teklif verdiyse cevapsız taraf **hükmen** kaybeder (3-0, sonuç
   kanalına), iki taraf da verdiyse ortası, kimse vermediyse hiçbir şey (02:00'de sonuç bildirilmemişse 0-0). Hükmen Ver → veren takım

@@ -28,6 +28,7 @@ import { approveApplication, createApplication } from "../src/db/teams.ts";
 import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
 import { FORFEIT_SCORE } from "../src/lig/validation.ts";
 import { setLevel } from "../src/logger.ts";
+import { buildCaptainPanel, canAct, turnTeamId, type MatchView } from "../src/saat/view.ts";
 import {
   EXTEND_BY_MS,
   EXTEND_WITHIN_MS,
@@ -77,6 +78,42 @@ describe("saat kuralları (saf)", () => {
       { kind: "auto", timeMin: 225 },
       "sonraki teklifler değil, ilkler",
     );
+  });
+});
+
+describe("sıra kuralı (görünüm)", () => {
+  const ref = (id: number) => ({ id, name: `T${id}`, roleId: null, captainIds: [`c${id}`] });
+  const rights = { proposalsUsed: 0, forfeitUsed: 0, postponeUsed: 0 };
+  const view = (proposals: Array<{ teamId: number; timeMin: number }>): MatchView => ({
+    leagueName: "L",
+    match: { id: 1, leagueId: 1, round: 1, half: 1, homeTeamId: 1, awayTeamId: 2, homeScore: null, awayScore: null, status: "scheduled", playRound: 1 },
+    scheduling: { matchId: 1, leagueId: 1, playRound: 1, status: "open", deadlineAt: "2026-09-20T17:00:00.000Z", timeMin: null, resolvedTeamId: null, resolvedBy: null, resolvedAt: null, messageChannelId: null, messageId: null },
+    proposals: proposals.map((p, i) => ({ id: i + 1, matchId: 1, teamId: p.teamId, timeMin: p.timeMin, proposedBy: "u", createdAt: "x" })),
+    home: ref(1),
+    away: ref(2),
+    rights: { home: rights, away: rights },
+    isPostponed: false,
+    canPostpone: true,
+  });
+  it("teklif yokken iki taraf da serbest; teklif sonrası sıra rakipte, teklif eden bekler", () => {
+    assert.equal(turnTeamId(view([])), null);
+    assert.equal(canAct(view([]), 1), true);
+    assert.equal(canAct(view([]), 2), true);
+    const afterHome = view([{ teamId: 1, timeMin: 180 }]);
+    assert.equal(turnTeamId(afterHome), 2);
+    assert.equal(canAct(afterHome, 1), false, "teklif eden hükmen/ertele/yeni teklif yapamaz");
+    assert.equal(canAct(afterHome, 2), true);
+    const afterCounter = view([{ teamId: 1, timeMin: 180 }, { teamId: 2, timeMin: 240 }]);
+    assert.equal(turnTeamId(afterCounter), 1);
+  });
+  it("kaptan panelinde sıra rakipteyken buton yok, uyarı var; sıra bendeyken Kabul Et + 3 buton", () => {
+    const waiting = buildCaptainPanel(1, [view([{ teamId: 1, timeMin: 180 }])], 1);
+    assert.equal(waiting.components.length, 0);
+    assert.match(waiting.embeds[0]!.toJSON().fields?.[0]?.value ?? "", /Sıra \*\*T2\*\*'de/);
+    const mine = buildCaptainPanel(1, [view([{ teamId: 1, timeMin: 180 }])], 2);
+    assert.equal(mine.components.length, 1);
+    const labels = mine.components[0]!.toJSON().components.map((c) => (c as { label: string }).label);
+    assert.deepEqual(labels, ["Kabul Et (23:00)", "Saat Teklifi Gönder", "Hükmen Ver", "Ertele"]);
   });
 });
 

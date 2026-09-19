@@ -75,6 +75,19 @@ export function latestProposal(v: MatchView): Proposal | undefined {
   return v.proposals.at(-1);
 }
 
+/** Sıra kimde: bekleyen teklif varsa onu yanıtlayacak (rakip) takım; teklif yoksa iki taraf da serbest (null). */
+export function turnTeamId(v: MatchView): number | null {
+  const last = latestProposal(v);
+  if (!last) return null;
+  return last.teamId === v.home.id ? v.away.id : v.home.id;
+}
+
+/** Takım bu maçta şu an işlem yapabilir mi? (açık + sıra onda ya da kimsede) */
+export function canAct(v: MatchView, teamId: number): boolean {
+  const turn = turnTeamId(v);
+  return v.scheduling.status === "open" && (turn === null || turn === teamId);
+}
+
 function weekLabel(v: MatchView): string {
   return v.isPostponed ? `${v.match.round}. haftadan ertelenen maç` : `${v.match.playRound}. hafta maçı`;
 }
@@ -180,11 +193,17 @@ export function buildCaptainPanel(round: number, views: readonly MatchView[], my
   for (const v of views) {
     const opp = opponentOf(v, myTeamId);
     const captains = opp.captainIds.map(userMention).join(" ");
+    const mine = canAct(v, myTeamId);
     embed.addFields({
       name: `${v.isPostponed ? `⏸️ ${v.match.round}. haftadan ertelenen maç` : `${v.match.playRound}. hafta`} — rakip: ${opp.name}`,
-      value: [`Kaptanlar: ${captains || "—"}`, statusLine(v), ...(v.scheduling.status === "open" ? [rightsLine(v, myTeamId)] : [])].join("\n").slice(0, 1024),
+      value: [
+        `Kaptanlar: ${captains || "—"}`,
+        statusLine(v),
+        ...(v.scheduling.status === "open" ? [rightsLine(v, myTeamId)] : []),
+        ...(v.scheduling.status === "open" && !mine ? [`⏳ Sıra **${opp.name}**'de: teklifini kabul edene ya da yeni saat gönderene kadar bekle.`] : []),
+      ].join("\n").slice(0, 1024),
     });
-    if (v.scheduling.status === "open" && components.length < 5) components.push(actionRow(v, myTeamId));
+    if (mine && components.length < 5) components.push(actionRow(v, myTeamId));
   }
   if (views.length === 0) embed.setDescription("Bu hafta saat ayarlanacak maçın yok.");
   return { embeds: [embed], components };

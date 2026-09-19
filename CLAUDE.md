@@ -69,7 +69,8 @@ bot aynı anda yalnızca bir makinede çalışır.
 - **Saat ayarlama:** hafta paylaşılınca **saat ayarlama kanalına** "N. Hafta Saat Ayarlama Başladı" + Saat Ayarla butonu. Kaptan (C1/C2)
   bu hafta oynanacak maçlarını görür (önce ertelenen, sonra haftanın maçı). Saat Teklifi Gönder (20:00–02:00, 15 dk adım, 25 seçenek) →
   teklif kanala düşer, rakip kaptanlar etiketlenir → Kabul Et / Saat Teklifi Gönder / Hükmen Ver / Ertele (ertelenen maçta ve son haftada
-  Ertele yok; Hükmen/Ertele'de "emin misin" adımı). Takım başına 3 teklif; ikisi de biterse ilk tekliflerin ortası (15 dk'ya aşağı
+  Ertele yok; Hükmen/Ertele'de "emin misin" adımı). **Sıra tabanlı:** teklif gönderen takım, rakip yanıtlayana (kabul / yeni teklif / hükmen /
+  ertele) kadar o maçta hiçbir işlem yapamaz; teklif mesajındaki butonlar yalnızca rakip içindir. Takım başına 3 teklif; ikisi de biterse ilk tekliflerin ortası (15 dk'ya aşağı
   yuvarlanır). Kabul/ortası → **günün maçları kanalına** "A - B / Maç saati: 23:00" kartı. Süre: paylaşım gününün 20:00'si (TR); ilk
   teklif son 30 dk'da gelirse +30 dk (20:30). Sürede (her dakika kontrol): tek taraf teklif verdiyse cevapsız taraf hükmen 3-0 kaybeder
   (sonuç kanalına `( Hükmen )`), iki taraf da verdiyse ortası, teklif yoksa hiçbir şey (02:00'de mevcut 0-0 kuralı). Hükmen Ver → veren
