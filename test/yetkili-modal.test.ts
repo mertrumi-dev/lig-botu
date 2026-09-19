@@ -7,6 +7,7 @@ import {
   YETKILI_IDS,
   buildPermissionModal,
   buildPlayerModal,
+  buildChannelGroupChooser,
   buildChannelsModal,
   buildRosterModal,
   buildTeamPicker,
@@ -88,30 +89,42 @@ describe("yetkili paneli", () => {
 });
 
 describe("kanal ayarları formu", () => {
-  it("her kanal ayarı için bir kanal seçici üretir, mevcut kanal seçili gelir", () => {
-    const comps = buildChannelsModal({
-      guildId: "g",
-      staffChannelId: "c1",
-      staffRoleId: null,
-      registeredRoleId: null,
-      logChannelId: null,
-      captainRoleId: null,
-      idChannelId: "c3",
-      resultReviewChannelId: null,
-      resultsChannelId: "c5",
-      goalEmoji: null,
-      assistEmoji: null,
-      csEmoji: null,
-    }).toJSON().components as unknown as Array<{ component: { type: number; custom_id: string; default_values?: Array<{ id: string }> } }>;
-    assert.deepEqual(
-      comps.map((c) => [c.component.type, c.component.custom_id, (c.component.default_values ?? []).map((d) => d.id)]),
-      [
-        [ComponentType.ChannelSelect, "staffChannelId", ["c1"]],
-        [ComponentType.ChannelSelect, "logChannelId", []],
-        [ComponentType.ChannelSelect, "idChannelId", ["c3"]],
-        [ComponentType.ChannelSelect, "resultReviewChannelId", []],
-        [ComponentType.ChannelSelect, "resultsChannelId", ["c5"]],
-      ],
-    );
+  const settings = {
+    guildId: "g",
+    staffChannelId: "c1",
+    staffRoleId: null,
+    registeredRoleId: null,
+    logChannelId: null,
+    captainRoleId: null,
+    idChannelId: "c3",
+    resultReviewChannelId: null,
+    resultsChannelId: "c5",
+    goalEmoji: null,
+    assistEmoji: null,
+    csEmoji: null,
+    scheduleChannelId: "c6",
+    dailyMatchesChannelId: null,
+  };
+  type Comp = { component: { type: number; custom_id: string; default_values?: Array<{ id: string }> } };
+  const rows = (group: "genel" | "mac") =>
+    (buildChannelsModal(settings, group).toJSON().components as unknown as Comp[]).map((c) => [c.component.type, c.component.custom_id, (c.component.default_values ?? []).map((d) => d.id)]);
+
+  it("her grup için kanal seçicileri üretir (en fazla 5), mevcut kanal seçili gelir", () => {
+    assert.deepEqual(rows("genel"), [
+      [ComponentType.ChannelSelect, "staffChannelId", ["c1"]],
+      [ComponentType.ChannelSelect, "logChannelId", []],
+      [ComponentType.ChannelSelect, "idChannelId", ["c3"]],
+    ]);
+    assert.deepEqual(rows("mac"), [
+      [ComponentType.ChannelSelect, "resultReviewChannelId", []],
+      [ComponentType.ChannelSelect, "resultsChannelId", ["c5"]],
+      [ComponentType.ChannelSelect, "scheduleChannelId", ["c6"]],
+      [ComponentType.ChannelSelect, "dailyMatchesChannelId", []],
+    ]);
+    assert.ok(rows("genel").length <= 5 && rows("mac").length <= 5, "Discord form sınırı");
+  });
+  it("grup seçici iki buton verir", () => {
+    const row = buildChannelGroupChooser().components[0]!.toJSON();
+    assert.deepEqual(row.components.map((c) => (c as { custom_id: string }).custom_id), ["yetkili:kanal:genel", "yetkili:kanal:mac"]);
   });
 });

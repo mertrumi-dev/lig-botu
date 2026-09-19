@@ -1,0 +1,151 @@
+// Saat ayarlama akışının Discord'a dokunan kısmı: haftalık başlangıç mesajı, teklif mesajı, günün maçları kartı, hükmen sonucu
+// ve süre sonu kararları (cevapsız → hükmen, iki teklif → ortası, teklif yok → süre doldu).
+// Gönderim hataları işlemi durdurmaz: uyarı metni döner / dosya loguna yazılır; veritabanı kararı her zaman önce yazılır.
+
+import type { Guild, Message, MessageCreateOptions } from "discord.js";
+import { findLeagueById, type League } from "../db/leagues.ts";
+import { findMatchById, listMatchesPlayedIn } from "../db/matches.ts";
+import { listDueScheduling, listOpenScheduling, resolveAuto, resolveExpired, resolveForfeit, setSchedulingMessage, type Proposal } from "../db/scheduling.ts";
+import { getGuildSettings } from "../db/settings.ts";
+import { findApplicationById } from "../db/teams.ts";
+import type { AppContext } from "../discord/types.ts";
+import { FORFEIT_SCORE } from "../lig/validation.ts";
+import { log } from "../logger.ts";
+import { postResultMessage } from "../mac/post.ts";
+import { loadMatchView } from "./state.ts";
+import { decideSettlement } from "./time.ts";
+import {
+  buildDailyMatchMessage,
+  buildProposalMessage,
+  buildResolvedProposalMessage,
+  buildScheduleStartMessage,
+  buildSupersededProposalMessage,
+  type DailyKind,
+  type MatchView,
+} from "./view.ts";
+
+async function sendTo(guild: Guild, channelId: string | null, what: string, payload: MessageCreateOptions): Promise<{ message: Message | null; warning: string | null }> {
+  if (!channelId) return { message: null, warning: `${what} kanalı ayarlı değil (Kanal Ayarla → Maç kanalları).` };
+  try {
+    const channel = await guild.channels.fetch(channelId);
+    if (!channel || !channel.isTextBased() || !channel.isSendable()) return { message: null, warning: `${what} kanalı bulunamadı ya da bot yazamıyor (<#${channelId}>).` };
+    return { message: await channel.send(payload), warning: null };
+  } catch (err) {
+    log.error("Saat ayarlama mesajı gönderilemedi", { err, channelId, what });
+    return { message: null, warning: `${what} kanalına yazılamadı (<#${channelId}>); izinleri kontrol edin.` };
+  }
+}
+
+/** Hafta paylaşıldıktan sonra: "N. Hafta Saat Ayarlama Başladı" + Saat Ayarla butonu. */
+export async function postScheduleStart(ctx: AppContext, guild: Guild, league: League, round: number, deadline: Date): Promise<string | null> {
+  const settings = getGuildSettings(ctx.db, guild.id);
+  const name = (id: number) => findApplicationById(ctx.db, id)?.name ?? `#${id}`;
+  const postponed = listMatchesPlayedIn(ctx.db, league.id, round)
+    .filter((m) => m.round < round && m.status === "scheduled")
+    .map((m) => `${name(m.homeTeamId)} 🆚 ${name(m.awayTeamId)} (${m.round}. hafta)`);
+  const r = await sendTo(guild, settings.scheduleChannelId, "Saat ayarlama", buildScheduleStartMessage(league.name, league.id, round, deadline, postponed));
+  return r.warning;
+}
+
+/** Yeni teklif: eski teklif mesajının butonları kalkar, yenisi rakip kaptanlar etiketlenerek atılır. */
+export async function sendProposalMessage(ctx: AppContext, guild: Guild, previous: MatchView, v: MatchView, proposal: Proposal, extendedTo: Date | null): Promise<string | null> {
+  const prevProposal = previous.proposals.at(-1);
+  if (prevProposal) await editProposalMessage(guild, previous, buildSupersededProposalMessage(previous, prevProposal));
+  const settings = getGuildSettings(ctx.db, guild.id);
+  const r = await sendTo(guild, settings.scheduleChannelId, "Saat ayarlama", buildProposalMessage(v, proposal, extendedTo));
+  if (r.message) setSchedulingMessage(ctx.db, v.match.id, r.message.channelId, r.message.id);
+  return r.warning;
+}
+
+async function editProposalMessage(guild: Guild, v: MatchView, payload: ReturnType<typeof buildResolvedProposalMessage>): Promise<void> {
+  const { messageChannelId, messageId } = v.scheduling;
+  if (!messageChannelId || !messageId) return;
+  try {
+    const channel = await guild.channels.fetch(messageChannelId);
+    if (!channel || !channel.isTextBased()) return;
+    const message = await channel.messages.fetch(messageId);
+    await message.edit(payload);
+  } catch (err) {
+    log.warn("Teklif mesajı güncellenemedi", { err, matchId: v.match.id, messageId });
+  }
+}
+
+/** Karara bağlanan maç: son teklif mesajı sonuç satırıyla güncellenir (butonsuz). `v` güncel durum olmalı. */
+export async function closeProposalMessage(guild: Guild, v: MatchView): Promise<void> {
+  await editProposalMessage(guild, v, buildResolvedProposalMessage(v));
+}
+
+export async function postDailyMatch(ctx: AppContext, guild: Guild, v: MatchView, info: DailyKind): Promise<string | null> {
+  const settings = getGuildSettings(ctx.db, guild.id);
+  const r = await sendTo(guild, settings.dailyMatchesChannelId, "Günün maçları", buildDailyMatchMessage(v.leagueName, v.match.playRound, v.home.name, v.away.name, info));
+  return r.warning;
+}
+
+/** Hükmen sonucu (skorlar veritabanına yazılmış olmalı) sonuç kanalına kullanıcı formatıyla düşer. */
+export async function postForfeitResult(ctx: AppContext, guild: Guild, matchId: number): Promise<string | null> {
+  const m = findMatchById(ctx.db, matchId);
+  if (!m || m.homeScore === null || m.awayScore === null) return "Hükmen skoru bulunamadı; sonuç yayınlanmadı.";
+  const settings = getGuildSettings(ctx.db, guild.id);
+  return postResultMessage(ctx, guild, settings, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note: "Hükmen" });
+}
+
+/** Anlaşma yok: saat otomatik yazılır, günün maçlarına düşer, teklif mesajı kapanır. */
+export async function applyAuto(ctx: AppContext, guild: Guild, matchId: number, timeMin: number): Promise<void> {
+  if (!resolveAuto(ctx.db, matchId, timeMin)) return;
+  const v = loadMatchView(ctx, matchId);
+  if (!v) return;
+  log.info("Maç saati otomatik belirlendi (ortası)", { matchId, timeMin });
+  const w = await postDailyMatch(ctx, guild, v, { kind: "time", timeMin, auto: true });
+  if (w) log.warn("Günün maçları yazılamadı", { matchId, warning: w });
+  await closeProposalMessage(guild, v);
+}
+
+/** Süre dolan tek bir maç için karar. */
+async function settleOne(ctx: AppContext, guild: Guild, matchId: number, reason: string): Promise<void> {
+  const v = loadMatchView(ctx, matchId);
+  if (!v || v.scheduling.status !== "open") return;
+  if (v.match.status !== "scheduled") {
+    // Maç başka yoldan bitti (ör. takım kapatıldı → hükmen): saat ayarlaması sessizce kapanır.
+    resolveExpired(ctx.db, matchId);
+    return;
+  }
+  const decision = decideSettlement(v.proposals, v.match.homeTeamId, v.match.awayTeamId);
+  if (decision.kind === "expired") {
+    resolveExpired(ctx.db, matchId);
+    log.info("Saat ayarlama süresi doldu: teklif yok", { matchId, reason });
+    return;
+  }
+  if (decision.kind === "auto") {
+    log.info("Saat ayarlama süresi doldu: iki teklif, ortası", { matchId, reason });
+    await applyAuto(ctx, guild, matchId, decision.timeMin);
+    return;
+  }
+  if (!resolveForfeit(ctx.db, matchId, decision.loserTeamId, null, FORFEIT_SCORE)) return;
+  log.info("Saat ayarlama süresi doldu: cevapsız taraf hükmen kaybetti", { matchId, loserTeamId: decision.loserTeamId, reason });
+  const w = await postForfeitResult(ctx, guild, matchId);
+  if (w) log.warn("Hükmen sonucu yayınlanamadı", { matchId, warning: w });
+  const fresh = loadMatchView(ctx, matchId);
+  if (fresh) await closeProposalMessage(guild, fresh);
+}
+
+async function guildOf(ctx: AppContext, guildId: string): Promise<Guild | null> {
+  return ctx.client.guilds.cache.get(guildId) ?? (await ctx.client.guilds.fetch(guildId).catch(() => null));
+}
+
+/** Her dakika: süresi dolmuş açık maçları karara bağlar (tüm ligler). */
+export async function settleDueScheduling(ctx: AppContext, now: Date): Promise<void> {
+  for (const s of listDueScheduling(ctx.db, now)) {
+    const league = findLeagueById(ctx.db, s.leagueId);
+    const guild = league ? await guildOf(ctx, league.guildId) : null;
+    if (!guild) {
+      log.warn("Saat ayarlama süresi doldu ama sunucu bulunamadı", { matchId: s.matchId, leagueId: s.leagueId });
+      continue;
+    }
+    await settleOne(ctx, guild, s.matchId, "süre doldu");
+  }
+}
+
+/** Hafta kapanırken (sıradaki hafta atılmadan önce) hâlâ açık maçlar zorla karara bağlanır. */
+export async function settleOpenForRound(ctx: AppContext, guild: Guild, leagueId: number, playRound: number): Promise<void> {
+  for (const s of listOpenScheduling(ctx.db, leagueId, playRound)) await settleOne(ctx, guild, s.matchId, "hafta kapandı");
+}

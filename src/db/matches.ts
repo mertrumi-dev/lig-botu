@@ -14,6 +14,8 @@ export interface Match {
   readonly homeScore: number | null;
   readonly awayScore: number | null;
   readonly status: MatchStatus;
+  /** Oynanacağı hafta: normalde round; ertelenen maçta sonraki hafta. */
+  readonly playRound: number;
 }
 
 interface Row {
@@ -26,6 +28,7 @@ interface Row {
   home_score: number | null;
   away_score: number | null;
   status: MatchStatus;
+  play_round: number | null;
 }
 
 export const INSERT_MATCH = "INSERT INTO matches (league_id, round, half, home_team_id, away_team_id) VALUES (?, ?, ?, ?, ?)";
@@ -41,7 +44,21 @@ function toMatch(row: Row): Match {
     homeScore: row.home_score,
     awayScore: row.away_score,
     status: row.status,
+    playRound: row.play_round ?? row.round,
   };
+}
+
+export function findMatchById(db: Database, id: number): Match | null {
+  const row = db.prepare("SELECT * FROM matches WHERE id = ?").get(id) as unknown as Row | undefined;
+  return row ? toMatch(row) : null;
+}
+
+/** Bir haftada OYNANACAK maçlar: o haftanın fikstürü + önceki haftalardan ertelenip bu haftaya kayanlar. */
+export function listMatchesPlayedIn(db: Database, leagueId: number, playRound: number): Match[] {
+  const rows = db
+    .prepare("SELECT * FROM matches WHERE league_id = ? AND COALESCE(play_round, round) = ? ORDER BY round, id")
+    .all(leagueId, playRound) as unknown as Row[];
+  return rows.map(toMatch);
 }
 
 export function listMatches(db: Database, leagueId: number, round?: number): Match[] {

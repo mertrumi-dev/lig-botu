@@ -1,13 +1,15 @@
 // Maç sonucu akışı: kaptan bildirir (skor + kanıt) → onay kanalı → iki takım istatistik girer → yetkili onaylar → sonuç kanalı.
-// customId'ler: mac:bildir | mac:skorform:<maç> | mac:istatistik:<bildirim> | mac:oyuncu:<bildirim>:<takım>
+// customId'ler: mac:bildir | mac:bildir:<maç> (haftada iki maç varsa seçim) | mac:skorform:<maç> | mac:istatistik:<bildirim> | mac:oyuncu:<bildirim>:<takım>
 //               mac:oyuncuform:<bildirim>:<takım> | mac:tamam:<bildirim>:<takım> | mac:onay:<bildirim> | mac:duzelt:<bildirim> | mac:duzeltform:<bildirim>
 // Süre: bir haftanın sonucu/istatistiği yalnızca o hafta "son paylaşılan hafta" iken girilir; 02:00'de sıradaki hafta atılınca kapanır.
+// Ertelenen maç sıradaki haftada oynanır (play_round); "bu haftanın maçı" ona göre bulunur.
 
 import {
+  ActionRowBuilder,
   AttachmentBuilder,
-  type ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   type Attachment,
-  type ButtonBuilder,
   type EmbedBuilder,
   type ButtonInteraction,
   type Guild,
@@ -16,8 +18,7 @@ import {
   type ModalSubmitInteraction,
 } from "discord.js";
 import { findActiveLeagueForTeam, findLeagueById, type League } from "../../db/leagues.ts";
-import { listMatches, type Match } from "../../db/matches.ts";
-import { findActiveByUser } from "../../db/players.ts";
+import { listMatchesPlayedIn, type Match } from "../../db/matches.ts";
 import {
   ReportExistsError,
   addMedia,
@@ -36,9 +37,8 @@ import {
   type MatchReport,
   type MediaKind,
 } from "../../db/reports.ts";
-import { getCurrentSeason } from "../../db/seasons.ts";
 import { getGuildSettings, type GuildSettings } from "../../db/settings.ts";
-import { findActiveByPlayer, findApplicationById, getRoster } from "../../db/teams.ts";
+import { findApplicationById, getRoster } from "../../db/teams.ts";
 import { log } from "../../logger.ts";
 import {
   MAC_FIELDS,
@@ -52,12 +52,12 @@ import {
   buildVideoModal,
   reviewContent,
   type ReviewView,
-  type TeamRef,
 } from "../../mac/view.ts";
 import { MEDIA_MAX_BYTES, isImageType, isVideoType, mediaExtension, parseScore, parseStat } from "../../mac/validation.ts";
 import { postResultMessage } from "../../mac/post.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { audit } from "../audit.ts";
+import { captainContext, teamRef } from "../captain.ts";
 import { isStaff } from "../permissions.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
 import { EPHEMERAL, msg, ui } from "../ui.ts";
@@ -85,7 +85,7 @@ export const macHandler: ComponentHandler = {
     const n1 = a1 ? Number.parseInt(a1, 10) : Number.NaN;
     const n2 = a2 ? Number.parseInt(a2, 10) : Number.NaN;
 
-    if (action === "bildir" && interaction.isButton()) return handleReportButton(interaction, ctx);
+    if (action === "bildir" && interaction.isButton()) return handleReportButton(interaction, ctx, Number.isInteger(n1) ? n1 : null);
     if (action === "skorform" && interaction.isModalSubmit() && Number.isInteger(n1)) return handleScoreForm(interaction, ctx, n1);
     if (action === "istatistik" && interaction.isButton() && Number.isInteger(n1)) return handleStatsButton(interaction, ctx, n1);
     if (action === "oyuncu" && interaction.isButton() && Number.isInteger(n1) && Number.isInteger(n2)) return handleAddPlayer(interaction, ctx, n1, n2);
@@ -102,30 +102,9 @@ export const macHandler: ComponentHandler = {
   },
 };
 
-// ---------------------------------------------------------------- Ortak: kaptan, takım, lig, maç
+// ---------------------------------------------------------------- Ortak: lig, maç
 
-interface CaptainContext {
-  readonly teamId: number;
-  readonly seasonId: number;
-}
-
-/** Basan kişi onaylı kayıtlı ve bir takımın C1/C2 kaptanı mı? */
-function captainContext(ctx: AppContext, guildId: string, userId: string): CaptainContext | null {
-  const season = getCurrentSeason(ctx.db, guildId);
-  const me = findActiveByUser(ctx.db, guildId, userId);
-  if (!season || !me || me.status !== "approved") return null;
-  const found = findActiveByPlayer(ctx.db, season.id, me.id);
-  if (!found || found.application.status !== "approved" || found.role === "player") return null;
-  return { teamId: found.application.id, seasonId: season.id };
-}
-
-function teamRef(ctx: AppContext, teamId: number): TeamRef {
-  const app = findApplicationById(ctx.db, teamId);
-  const captains = getRoster(ctx.db, teamId).filter((m) => m.role !== "player").map((m) => m.discordUserId);
-  return { id: teamId, name: app?.name ?? `#${teamId}`, roleId: app?.roleId ?? null, captainIds: captains };
-}
-
-/** Bildirim hâlâ girişe açık mı? (haftası, ligin son paylaşılan haftası olmalı) */
+/** Bildirim hâlâ girişe açık mı? (oynandığı hafta, ligin son paylaşılan haftası olmalı) */
 function reportOpen(ctx: AppContext, report: MatchReport): League | null {
   const league = findLeagueById(ctx.db, report.leagueId);
   if (!league || league.status !== "active" || league.lastPostedRound !== report.round) return null;
@@ -184,7 +163,7 @@ function captainStatsPayload(ctx: AppContext, report: MatchReport, teamId: numbe
 
 // ---------------------------------------------------------------- Bildir
 
-async function handleReportButton(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
+async function handleReportButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, chosenMatchId: number | null): Promise<void> {
   const cap = captainContext(ctx, interaction.guildId, interaction.user.id);
   if (!cap) return void (await respond(interaction, NOT_CAPTAIN));
   const settings = getGuildSettings(ctx.db, interaction.guildId);
@@ -195,8 +174,20 @@ async function handleReportButton(interaction: ButtonInteraction<"cached">, ctx:
   if (league.lastPostedRound === 0) return void (await respond(interaction, msg.info("Henüz haftanın fikstürü paylaşılmadı", "İlk hafta 02:00'de paylaşılır; sonra sonuç bildirilebilir.")));
 
   const round = league.lastPostedRound;
-  const match = listMatches(ctx.db, league.id, round).find((m) => m.homeTeamId === cap.teamId || m.awayTeamId === cap.teamId);
-  if (!match) return void (await respond(interaction, msg.info(`${round}. haftada takımın bay`, "Bu hafta maçın yok.")));
+  // Bu hafta oynanacak maçlar: haftanın maçı + (varsa) ertelenip bu haftaya kayan maç.
+  const mine = listMatchesPlayedIn(ctx.db, league.id, round).filter((m) => m.homeTeamId === cap.teamId || m.awayTeamId === cap.teamId);
+  if (mine.length === 0) return void (await respond(interaction, msg.info(`${round}. haftada takımın bay`, "Bu hafta maçın yok.")));
+  const open = mine.filter((m) => m.status === "scheduled");
+  if (chosenMatchId === null && open.length > 1) {
+    // İki maç (ertelenen + haftanın maçı): hangisini bildireceğini seçsin.
+    const name = (id: number) => teamRef(ctx, id).name;
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      ...open.map((m) => new ButtonBuilder().setCustomId(`${MAC_IDS.report}:${m.id}`).setLabel(`${name(m.homeTeamId)} - ${name(m.awayTeamId)} (${m.round}. hafta)`.slice(0, 80)).setEmoji("📝").setStyle(ButtonStyle.Primary)),
+    );
+    return void (await interaction.reply({ ...msg.info("Bu hafta iki maçın var", "Hangi maçın sonucunu bildireceksin?"), components: [row], ...EPHEMERAL }));
+  }
+  const match = chosenMatchId === null ? (open[0] ?? mine[0]) : mine.find((m) => m.id === chosenMatchId);
+  if (!match) return void (await respond(interaction, msg.error("Bu maç bu haftanın maçı değil.", "Maç bulunamadı")));
   if (match.status === "forfeit") return void (await respond(interaction, msg.info("Bu maç hükmen sonuçlandı", "Sonuç girişi gerekmiyor.")));
   if (match.status === "played") return void (await respond(interaction, msg.info("Bu maçın sonucu işlenmiş", "Maç sonucu zaten kesinleşti.")));
 
@@ -248,7 +239,7 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
 
   // Maç hâlâ bu haftanın maçı mı ve kaptan bu maçta mı?
   const league = findActiveLeagueForTeam(ctx.db, cap.seasonId, cap.teamId);
-  const match: Match | undefined = league ? listMatches(ctx.db, league.id, league.lastPostedRound).find((m) => m.id === matchId) : undefined;
+  const match: Match | undefined = league ? listMatchesPlayedIn(ctx.db, league.id, league.lastPostedRound).find((m) => m.id === matchId) : undefined;
   if (!league || !match) return void (await interaction.editReply(DEADLINE_PASSED));
   if (match.homeTeamId !== cap.teamId && match.awayTeamId !== cap.teamId) return void (await fail("Bu maç senin takımının maçı değil."));
   if (match.status !== "scheduled") return void (await fail("Bu maç zaten sonuçlanmış."));
@@ -274,7 +265,7 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
     report = createReport(ctx.db, {
       matchId: match.id,
       leagueId: league.id,
-      round: match.round,
+      round: match.playRound,
       homeTeamId: match.homeTeamId,
       awayTeamId: match.awayTeamId,
       homeScore: score.value[0],

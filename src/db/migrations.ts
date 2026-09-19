@@ -287,4 +287,59 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE guild_settings ADD COLUMN cs_emoji TEXT;
     `,
   },
+  {
+    id: 13,
+    name: "match_scheduling",
+    sql: `
+      -- Saat ayarlama: kaptanlar haftanın maçının saatini teklif/kabul ile belirler; süre 20:00 TR (ilk teklif geç gelirse 20:30).
+      ALTER TABLE guild_settings ADD COLUMN schedule_channel_id TEXT;       -- saat ayarlama kanalı
+      ALTER TABLE guild_settings ADD COLUMN daily_matches_channel_id TEXT;  -- günün maçları kanalı
+
+      -- Ertelenen maç sıradaki haftada oynanır: play_round = oynanacağı hafta (NULL → round). Fikstür/tablo round'u kullanır.
+      ALTER TABLE matches ADD COLUMN play_round INTEGER;
+
+      -- Maç başına saat ayarlama durumu; hafta paylaşılınca 'open' açılır (ertelenen maç sıradaki haftada yeniden açılır).
+      --   open → agreed (kabul) | auto (anlaşma yok, ilk tekliflerin ortası) | forfeit (hükmen verildi / cevapsız kaldı)
+      --        | postponed (ertelendi; sıradaki haftada yeniden open) | expired (süre doldu, teklif yok)
+      CREATE TABLE match_scheduling (
+        match_id           INTEGER PRIMARY KEY REFERENCES matches (id) ON DELETE CASCADE,
+        league_id          INTEGER NOT NULL REFERENCES leagues (id) ON DELETE CASCADE,
+        play_round         INTEGER NOT NULL,
+        status             TEXT NOT NULL CHECK (status IN ('open', 'agreed', 'auto', 'forfeit', 'postponed', 'expired')),
+        deadline_at        TEXT NOT NULL,
+        time_min           INTEGER,          -- kesinleşen saat: 20:00'den itibaren dakika (0-360)
+        resolved_team_id   INTEGER,          -- hükmen veren / erteleyen / cevapsız kalan takım
+        resolved_by        TEXT,
+        resolved_at        TEXT,
+        message_channel_id TEXT,             -- son teklif mesajı (butonları kapatmak için)
+        message_id         TEXT,
+        opened_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX match_scheduling_due ON match_scheduling (status, deadline_at);
+
+      -- Saat teklifleri; en son satır bekleyen tekliftir. Takım başına hafta içinde en fazla 3.
+      CREATE TABLE match_proposals (
+        id          INTEGER PRIMARY KEY,
+        match_id    INTEGER NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+        team_id     INTEGER NOT NULL REFERENCES team_applications (id),
+        time_min    INTEGER NOT NULL CHECK (time_min BETWEEN 0 AND 360),
+        proposed_by TEXT NOT NULL,
+        created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX match_proposals_match ON match_proposals (match_id, id);
+
+      -- Devre başına haklar: kaptanın kendi verdiği hükmen ('hukmen') ve erteleme ('ertele'). Cevapsızlık hükmeni hak saymaz.
+      CREATE TABLE team_rights_used (
+        id         INTEGER PRIMARY KEY,
+        league_id  INTEGER NOT NULL REFERENCES leagues (id) ON DELETE CASCADE,
+        team_id    INTEGER NOT NULL REFERENCES team_applications (id),
+        match_id   INTEGER NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+        half       INTEGER NOT NULL CHECK (half IN (1, 2)),
+        kind       TEXT NOT NULL CHECK (kind IN ('hukmen', 'ertele')),
+        used_by    TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX team_rights_used_team ON team_rights_used (league_id, team_id, half, kind);
+    `,
+  },
 ];

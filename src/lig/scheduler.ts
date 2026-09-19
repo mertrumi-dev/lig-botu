@@ -1,14 +1,17 @@
 // Günlük paylaşım döngüsü (Mamoball'da 1 hafta = 1 gün). Her dakika: sırası gelen (next_post_at geçmiş) aktif ligler için
 // sıradaki haftanın fikstürü ve güncel puan durumu atılır. Durum veritabanındadır (next_post_at, last_posted_round);
 // bot kapalıyken kaçan paylaşım açılışta hemen yapılır, birden fazla hafta kaçmışsa sırayla (dakikada bir) telafi edilir.
+// Aynı döngü saat ayarlama sürelerini de işler (20:00 / 20:30: cevapsız → hükmen, iki teklif → ortası).
 // Bu otomatik bir işlemdir; log kanalına düşmez, yalnızca dosya loguna yazılır.
 
 import type { Guild } from "discord.js";
 import { forfeitDueMatches, listLeaguesDueForPost, markPosted, type League } from "../db/leagues.ts";
-import { maxRound } from "../db/matches.ts";
+import { listMatches, listMatchesPlayedIn, maxRound } from "../db/matches.ts";
 import { applyResultDeadline } from "../db/reports.ts";
-import { listMatches } from "../db/matches.ts";
+import { openScheduling } from "../db/scheduling.ts";
 import { getGuildSettings } from "../db/settings.ts";
+import { postScheduleStart, settleDueScheduling, settleOpenForRound } from "../saat/flow.ts";
+import { scheduleDeadline } from "../saat/time.ts";
 import { postResultMessage } from "../mac/post.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
@@ -45,9 +48,9 @@ export function startScheduler(ctx: AppContext): void {
 }
 
 /** Otomatik kararlaşan (hükmen / süre sonu 0-0) maçları sonuç kanalına yazar; `wasScheduled` içinden artık scheduled olmayanlar. */
-async function announceDecided(ctx: AppContext, guild: Guild, leagueId: number, round: number, wasScheduled: ReadonlySet<number>, note: string): Promise<void> {
+async function announceDecided(ctx: AppContext, guild: Guild, leagueId: number, playRound: number, wasScheduled: ReadonlySet<number>, note: string): Promise<void> {
   const settings = getGuildSettings(ctx.db, guild.id);
-  for (const m of listMatches(ctx.db, leagueId, round)) {
+  for (const m of listMatchesPlayedIn(ctx.db, leagueId, playRound)) {
     if (!wasScheduled.has(m.id) || m.status === "scheduled" || m.homeScore === null || m.awayScore === null) continue;
     const w = await postResultMessage(ctx, guild, settings, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note });
     if (w) log.warn("Otomatik sonuç yayınlanamadı", { leagueId, matchId: m.id, warning: w });
@@ -63,6 +66,7 @@ export async function runDuePosts(ctx: AppContext, now = new Date()): Promise<vo
   if (running) return; // önceki tur hâlâ sürüyorsa üst üste binme
   running = true;
   try {
+    await settleDueScheduling(ctx, now);
     for (const league of listLeaguesDueForPost(ctx.db, now)) {
       await postDue(ctx, league, now);
     }
@@ -84,9 +88,11 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
   const plan = planWeeklyPost(league.lastPostedRound, maxRound(ctx.db, league.id));
   const scheduled = league.nextPostAt ? new Date(league.nextPostAt) : now;
 
-  // Süre sonu (01:59): son paylaşılan haftanın sonucu bildirilmemiş maçları 0-0 biter; bekleyen bildirimler onayı bekler.
+  // Süre sonu (01:59): önce hâlâ açık saat ayarlamaları karara bağla (cevapsız → hükmen), sonra bu hafta oynanacak
+  // (ertelenip kayanlar dahil) sonucu bildirilmemiş maçlar 0-0 biter; bekleyen bildirimler onayı bekler.
   if (league.lastPostedRound > 0) {
-    const before = new Set(listMatches(ctx.db, league.id, league.lastPostedRound).filter((m) => m.status === "scheduled").map((m) => m.id));
+    await settleOpenForRound(ctx, guild, league.id, league.lastPostedRound);
+    const before = new Set(listMatchesPlayedIn(ctx.db, league.id, league.lastPostedRound).filter((m) => m.status === "scheduled").map((m) => m.id));
     const drawn = applyResultDeadline(ctx.db, league.id, league.lastPostedRound);
     if (drawn > 0) {
       log.info("Sonucu bildirilmeyen maçlar 0-0 yazıldı", { leagueId: league.id, round: league.lastPostedRound, drawn });
@@ -125,5 +131,14 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
 
   // Kadans takvime bağlı (now'a değil): telafi paylaşımı sonraki günü kaydırmaz.
   markPosted(ctx.db, league.id, plan.round, nextPeriod(scheduled));
+
+  // Saat ayarlama: bu hafta oynanacak maçlar (ertelenenler dahil) açılır; süre paylaşım gününün 20:00'si (TR).
+  if (!w1) {
+    const deadline = scheduleDeadline(now, nextPeriod(scheduled));
+    const opened = openScheduling(ctx.db, league.id, plan.round, deadline);
+    const w3 = await postScheduleStart(ctx, guild, league, plan.round, deadline);
+    if (w3) log.warn("Saat ayarlama mesajı gönderilemedi", { leagueId: league.id, round: plan.round, warning: w3 });
+    log.info("Saat ayarlama açıldı", { leagueId: league.id, round: plan.round, matches: opened.length, deadline: deadline.toISOString() });
+  }
   log.info("Haftanın fikstürü ve puan durumu paylaşıldı", { leagueId: league.id, round: plan.round, next: nextPeriod(scheduled).toISOString() });
 }

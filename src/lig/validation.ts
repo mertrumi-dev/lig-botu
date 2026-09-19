@@ -8,7 +8,7 @@ export const LEAGUE_TEAMS_MIN = 2;
 /** Discord seçim listesi en fazla 25 seçenek gösterir; lig de en fazla bu kadar takım alır. */
 export const LEAGUE_TEAMS_MAX = 25;
 
-/** Her takımın devre başına hakları (kullanım mekanizması sonuç/erteleme girişiyle gelir). */
+/** Her takımın devre başına hakları; saat ayarlamadaki Hükmen Ver / Ertele butonları sayar (cevapsızlık hükmeni saymaz). */
 export const FORFEIT_RIGHTS_PER_HALF = 3;
 /** Hükmen maçta galip sayılan tarafın skoru (kaybeden 0). */
 export const FORFEIT_SCORE = 3;

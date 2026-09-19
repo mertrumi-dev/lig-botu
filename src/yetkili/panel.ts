@@ -1,6 +1,6 @@
 // Yetkili panelinin görünümü (embed + butonlar) ve formları. Tek yerde üretilir.
 // customId'ler: yetkili:yetki | yetkili:yetkiform | yetkili:liste | yetkili:oyuncu | yetkili:oyuncuform
-//               yetkili:takim | yetkili:takimsec | yetkili:takimform:<id> | yetkili:kanal | yetkili:kanalform
+//               yetkili:takim | yetkili:takimsec | yetkili:takimform:<id> | yetkili:kanal | yetkili:kanal:<grup> | yetkili:kanalform:<grup>
 
 import {
   ActionRowBuilder,
@@ -22,7 +22,7 @@ import type { RosterEntry, TeamStatus } from "../db/teams.ts";
 import { GAME_NAME_MAX } from "../kayit/validation.ts";
 import { PLAYERS_MAX, PLAYERS_MIN } from "../takim/validation.ts";
 import { LIG_IDS } from "../lig/panel.ts";
-import { CHANNEL_SETTINGS } from "./channels.ts";
+import { CHANNEL_GROUPS, channelSettingsOf, type ChannelGroup } from "./channels.ts";
 import { PERMISSIONS, PERMISSION_KEYS } from "./permissions.ts";
 
 export const YETKILI_IDS = {
@@ -35,7 +35,8 @@ export const YETKILI_IDS = {
   teamSelect: "yetkili:takimsec",
   teamForm: (appId: number) => `yetkili:takimform:${appId}`,
   channels: "yetkili:kanal",
-  channelsForm: "yetkili:kanalform",
+  channelsGroup: (group: ChannelGroup) => `yetkili:kanal:${group}`,
+  channelsForm: (group: ChannelGroup) => `yetkili:kanalform:${group}`,
 } as const;
 
 export const YETKILI_FIELDS = {
@@ -66,7 +67,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         `👥 **Takım Kadrosu Düzenle** — mevcut sezondaki bir takımın C1/C2/oyuncularını değiştirir *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         "🔑 **Yetki Yönet** — bir kişiye bot yetkilerini verir/alır *(yalnızca ana yönetici)*",
         "📋 **Yetkili Listesi** — kimde hangi yetki var *(yalnızca ana yönetici)*",
-        "📡 **Kanal Ayarla** — yetkili, log ve ID kanallarını seçer *(yalnızca ana yönetici)*",
+        "📡 **Kanal Ayarla** — genel (yetkili, log, ID) ve maç (sonuç onay, sonuçlar, saat ayarlama, günün maçları) kanallarını seçer *(yalnızca ana yönetici)*",
         "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, ligi başlat *(yalnızca ana yönetici)*",
         "",
         "Yetkisi olmayan kişi butona bastığında **Yetki yok** görür.",
@@ -212,10 +213,24 @@ export function buildRosterModal(appId: number, teamName: string, roster: readon
     );
 }
 
-/** Kanal ayarları formu: her ayar için bir kanal seçici; mevcut kanal seçili gelir. */
-export function buildChannelsModal(settings: GuildSettings): ModalBuilder {
-  const modal = new ModalBuilder().setCustomId(YETKILI_IDS.channelsForm).setTitle("Kanal Ayarla");
-  for (const s of CHANNEL_SETTINGS) {
+/** Kanal Ayarla: önce grup seçilir (bir form en fazla 5 alan alır). */
+export function buildChannelGroupChooser(): { embeds: EmbedBuilder[]; components: ActionRowBuilder<ButtonBuilder>[] } {
+  const groups = Object.entries(CHANNEL_GROUPS) as Array<[ChannelGroup, { label: string; description: string }]>;
+  const embed = new EmbedBuilder()
+    .setColor(PANEL_COLOR)
+    .setTitle("📡 Kanal Ayarla")
+    .setDescription(groups.map(([, g]) => `**${g.label}** — ${g.description}`).join("\n"))
+    .setFooter({ text: "TPL Lig Botu" });
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    ...groups.map(([key, g]) => new ButtonBuilder().setCustomId(YETKILI_IDS.channelsGroup(key)).setLabel(g.label).setStyle(ButtonStyle.Primary)),
+  );
+  return { embeds: [embed], components: [row] };
+}
+
+/** Kanal ayarları formu (grup): her ayar için bir kanal seçici; mevcut kanal seçili gelir. */
+export function buildChannelsModal(settings: GuildSettings, group: ChannelGroup): ModalBuilder {
+  const modal = new ModalBuilder().setCustomId(YETKILI_IDS.channelsForm(group)).setTitle(`Kanal Ayarla — ${CHANNEL_GROUPS[group].label}`.slice(0, 45));
+  for (const s of channelSettingsOf(group)) {
     const select = new ChannelSelectMenuBuilder()
       .setCustomId(s.key)
       .setChannelTypes(ChannelType.GuildText)

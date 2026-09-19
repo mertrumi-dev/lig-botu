@@ -19,6 +19,7 @@ import {
 } from "discord.js";
 import type { MatchReport, ReportTeamState, StatRow } from "../db/reports.ts";
 import type { RosterEntry } from "../db/teams.ts";
+import type { TeamRef } from "../discord/captain.ts";
 import { UI_COLORS } from "../discord/ui.ts";
 import { SCREENSHOTS_REQUIRED, VIDEOS_MAX, ownGoals } from "./validation.ts";
 
@@ -41,13 +42,7 @@ export const MAC_FIELDS = { score: "skor", screenshots: "goruntu", videos: "vide
 const FOOTER = "TPL Lig Botu";
 export const DEADLINE_TEXT = "Sonuç ve istatistikler o gün **01:59**'a kadar girilmeli; girilmeyen maç 0-0 biter.";
 
-export interface TeamRef {
-  readonly id: number;
-  readonly name: string;
-  readonly roleId: string | null;
-  /** Kaptanların Discord ID'leri (C1, C2) */
-  readonly captainIds: readonly string[];
-}
+export type { TeamRef };
 
 // ---------------------------------------------------------------- Panel ve butonlar
 

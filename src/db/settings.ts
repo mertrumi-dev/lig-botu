@@ -18,6 +18,10 @@ export interface GuildSettings {
   readonly goalEmoji: string | null;
   readonly assistEmoji: string | null;
   readonly csEmoji: string | null;
+  /** Saat ayarlama kanalı (haftalık "Saat Ayarla" mesajı ve teklifler) */
+  readonly scheduleChannelId: string | null;
+  /** Günün maçları kanalı (kesinleşen maç saatleri, ertelemeler) */
+  readonly dailyMatchesChannelId: string | null;
 }
 
 interface Row {
@@ -33,13 +37,15 @@ interface Row {
   goal_emoji: string | null;
   assist_emoji: string | null;
   cs_emoji: string | null;
+  schedule_channel_id: string | null;
+  daily_matches_channel_id: string | null;
 }
 
 export function getGuildSettings(db: Database, guildId: string): GuildSettings {
   const row = db
     .prepare(
       `SELECT guild_id, staff_channel_id, staff_role_id, registered_role_id, log_channel_id, captain_role_id, id_channel_id,
-              result_review_channel_id, results_channel_id, goal_emoji, assist_emoji, cs_emoji
+              result_review_channel_id, results_channel_id, goal_emoji, assist_emoji, cs_emoji, schedule_channel_id, daily_matches_channel_id
        FROM guild_settings WHERE guild_id = ?`,
     )
     .get(guildId) as Row | undefined;
@@ -56,12 +62,15 @@ export function getGuildSettings(db: Database, guildId: string): GuildSettings {
     goalEmoji: row?.goal_emoji ?? null,
     assistEmoji: row?.assist_emoji ?? null,
     csEmoji: row?.cs_emoji ?? null,
+    scheduleChannelId: row?.schedule_channel_id ?? null,
+    dailyMatchesChannelId: row?.daily_matches_channel_id ?? null,
   };
 }
 
 export type SettingKey =
   | "staffChannelId" | "staffRoleId" | "registeredRoleId" | "logChannelId" | "captainRoleId" | "idChannelId"
-  | "resultReviewChannelId" | "resultsChannelId" | "goalEmoji" | "assistEmoji" | "csEmoji";
+  | "resultReviewChannelId" | "resultsChannelId" | "goalEmoji" | "assistEmoji" | "csEmoji"
+  | "scheduleChannelId" | "dailyMatchesChannelId";
 
 const COLUMN: Record<SettingKey, string> = {
   staffChannelId: "staff_channel_id",
@@ -75,6 +84,8 @@ const COLUMN: Record<SettingKey, string> = {
   goalEmoji: "goal_emoji",
   assistEmoji: "assist_emoji",
   csEmoji: "cs_emoji",
+  scheduleChannelId: "schedule_channel_id",
+  dailyMatchesChannelId: "daily_matches_channel_id",
 };
 
 export function setGuildSetting(db: Database, guildId: string, key: SettingKey, value: string): void {

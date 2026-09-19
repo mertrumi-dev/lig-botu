@@ -240,17 +240,17 @@ export function approveReport(db: Database, id: number, decidedBy: string): bool
 }
 
 /**
- * Süre sonu (bir sonraki hafta paylaşılırken): bu haftanın sonucu bildirilmemiş, oynanmamış maçları 0-0 berabere biter.
- * Bekleyen bildirimler dokunulmaz (yetkili sonradan onaylar). Değişen maç sayısını döner.
+ * Süre sonu (bir sonraki hafta paylaşılırken): bu hafta OYNANACAK (ertelenip bu haftaya kayanlar dahil) sonucu bildirilmemiş
+ * maçlar 0-0 berabere biter. Bekleyen bildirimler dokunulmaz (yetkili sonradan onaylar). Değişen maç sayısını döner.
  */
-export function applyResultDeadline(db: Database, leagueId: number, round: number): number {
+export function applyResultDeadline(db: Database, leagueId: number, playRound: number): number {
   const r = db
     .prepare(
       `UPDATE matches SET status = 'played', home_score = 0, away_score = 0
-       WHERE league_id = ? AND round = ? AND status = 'scheduled'
+       WHERE league_id = ? AND COALESCE(play_round, round) = ? AND status = 'scheduled'
          AND id NOT IN (SELECT match_id FROM match_reports WHERE league_id = ?)`,
     )
-    .run(leagueId, round, leagueId);
+    .run(leagueId, playRound, leagueId);
   return Number(r.changes);
 }
 

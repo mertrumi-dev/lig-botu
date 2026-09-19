@@ -28,7 +28,7 @@ bot aynı anda yalnızca bir makinede çalışır.
 - SQLite `node:sqlite`, tek dosya `data/lig.sqlite`; sıralı migration'lar `src/db/migrations.ts` (uygulanmış migration değiştirilmez,
   yenisi eklenir). Resimler `data/uploads/`.
 - Discord: yalnızca `Guilds` intent; tek `interactionCreate` dispatcher (`src/discord/interactions.ts`); komutlar isme, buton/form'lar
-  customId önekine göre (`kayit`, `takim`, `yetkili`, `lig`). Tüm mesajlar `src/discord/ui.ts` embed kartları. Yetkili komut cevapları
+  customId önekine göre (`kayit`, `takim`, `yetkili`, `lig`, `mac`, `saat`). Tüm mesajlar `src/discord/ui.ts` embed kartları. Yetkili komut cevapları
   herkese açık; oyuncuya dönenler ve panel/buton cevapları kişiye özel; asıl kayıt log kanalına (`src/discord/audit.ts`).
 - Komut kaydı: sunucuda deploy scripti komut dosyaları değişince otomatik yapar; yerelde `npm run deploy`. Çalıştırma `npm start` (yalnız sunucuda). Test `npm test`, tip `npm run check`.
   Test verisi: `npm run seed:test` / `-- --temizle`.
@@ -43,11 +43,12 @@ bot aynı anda yalnızca bir makinede çalışır.
 - Takım başvurusu: tek form (ad, logo PNG/JPG ≤256 KB, C1, C2, 2-5 oyuncu); gönderen kaptan olmalı; herkes onaylı kayıtlı; oyuncu
   sezonda tek takımda. Kapanışta toplu onay; onayda takım rolü (logo rol ikonu — sunucu Boost 2+ ise), rol kadroya, kaptan rolü C1/C2'ye.
 - Yetki: kişiye verilir. Ana yönetici = sunucu sahibi + `/ayar ana-yonetici`. Panelden Yetki Yönet (oyuncu-duzenle, takim-duzenle).
-  Onay/red yetkisi = yetkili rolü veya Sunucuyu Yönet. Kanallar (yetkili, log, ID) panelden Kanal Ayarla; `/ayar` yalnızca roller.
+  Onay/red yetkisi = yetkili rolü veya Sunucuyu Yönet. Kanallar panelden Kanal Ayarla (form 5 alan sınırı → **Genel** / **Maç**
+  kanalları iki form); `/ayar` yalnızca roller.
 - Discord kişi seçici filtrelenemez (kayıtsızlar listede görünür, gönderimde reddedilir) — kullanıcı "olduğu gibi kalsın" dedi.
 - Lig: ana yönetici Lig Ayarla → oluştur (ad, takım sayısı, takımlar + kadro, fikstür/puan kanalları), bekleyen ligde düzenle, başlat →
   çift devreli fikstür. **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta + puan durumu. Her takım devre başına 3 hükmen,
-  3 erteleme hakkı (mekanizması sonuç girişiyle gelecek — henüz yok).
+  3 erteleme hakkı (saat ayarlamadaki Hükmen Ver / Ertele sayar; cevapsızlık hükmeni saymaz).
 - Lig devam ederken (ana yönetici, lig kartı): **Takım Kapat** → slot kapalı; sırası gelmiş oynanmamış maçları hemen, sonrakiler
   her haftanın paylaşımında **hükmen 3-0** (iki taraf da kapalıysa skorsuz, sayılmaz). **Takım Geçir** → havuzdan (onaylı, ligde
   olmayan) takım kapalı slota geçer; kalan maçları, puanı ve geçmiş hükmenleri **devralır** (tabloda tek satır). Kapalı/devredilmiş
@@ -65,6 +66,17 @@ bot aynı anda yalnızca bir makinede çalışır.
   Ekran görüntüsü sonuç kanalına GİTMEZ. Hükmen ve süre sonu 0-0 maçlar da aynı formatta `( Hükmen )` / `( Sonuç bildirilmedi )`.
   Takım emojisi: bot logodan sunucu emojisi oluşturur (İfadeleri Yönet izni gerekir; yoksa ad yalnız). Gol/asist/CS emojileri
   `/ayar emoji` ile (varsayılan ⚽ 🅰️ 🧤). KK videoları skor formunda değil, ayrı isteğe bağlı buton.
+- **Saat ayarlama:** hafta paylaşılınca **saat ayarlama kanalına** "N. Hafta Saat Ayarlama Başladı" + Saat Ayarla butonu. Kaptan (C1/C2)
+  bu hafta oynanacak maçlarını görür (önce ertelenen, sonra haftanın maçı). Saat Teklifi Gönder (20:00–02:00, 15 dk adım, 25 seçenek) →
+  teklif kanala düşer, rakip kaptanlar etiketlenir → Kabul Et / Saat Teklifi Gönder / Hükmen Ver / Ertele (ertelenen maçta ve son haftada
+  Ertele yok; Hükmen/Ertele'de "emin misin" adımı). Takım başına 3 teklif; ikisi de biterse ilk tekliflerin ortası (15 dk'ya aşağı
+  yuvarlanır). Kabul/ortası → **günün maçları kanalına** "A - B / Maç saati: 23:00" kartı. Süre: paylaşım gününün 20:00'si (TR); ilk
+  teklif son 30 dk'da gelirse +30 dk (20:30). Sürede (her dakika kontrol): tek taraf teklif verdiyse cevapsız taraf hükmen 3-0 kaybeder
+  (sonuç kanalına `( Hükmen )`), iki taraf da verdiyse ortası, teklif yoksa hiçbir şey (02:00'de mevcut 0-0 kuralı). Hükmen Ver → veren
+  3-0 kaybeder. Ertele → `matches.play_round = round+1` (fikstür/tablo `round`'u kullanır; "bu haftanın maçı" `play_round`'a göre),
+  günün maçlarına "ertelendi (X tarafından)", sıradaki hafta açılınca yeniden açılır, tekrar ertelenemez; o hafta iki maç → sonuç
+  bildiriminde seçim butonu. Hafta kapanırken (02:00) hâlâ açık maçlar önce zorla karara bağlanır, sonra 0-0 kuralı. Kanallar:
+  Kanal Ayarla → Maç kanalları (saat ayarlama, günün maçları).
 
 ## Sunucu (2026-09-18'den itibaren bot burada çalışır)
 
@@ -77,5 +89,5 @@ bot aynı anda yalnızca bir makinede çalışır.
 ## Durum
 
 Git geçmişi ve README güncel kaynaktır. Açık kalemler: Görev 3 (takım başvurusu) 8-16 adımları ve Görev 4-7'nin Discord canlı
-testleri gerçek hesap/takım ister (test takımları `seed:test` ile). Sonuç girişi, hükmen/erteleme akışları tanımlanmadı.
-Bilinen küçük borç: beklenen hatalarda log'a tam stack yazılıyor.
+testleri gerçek hesap/takım ister (test takımları `seed:test` ile). Maç sonucu ve sonuç formatı canlı doğrulandı (2026-09-18/19).
+Saat ayarlama sistemi kodlandı; canlı doğrulama bekliyor. Bilinen küçük borç: beklenen hatalarda log'a tam stack yazılıyor.
