@@ -16,6 +16,8 @@ import {
 } from "discord.js";
 import {
   LeagueNameTakenError,
+  SeasonHasLeagueError,
+  findOpenLeague,
   SlotReplaceError,
   TeamAlreadyInLeagueError,
   closeLeagueTeam,
@@ -37,6 +39,7 @@ import { findApplicationById, getRoster, listApplications } from "../../db/teams
 import {
   LIG_FIELDS,
   LIG_IDS,
+  STATUS_LABEL,
   buildCloseConfirm,
   buildCloseTeamSelect,
   buildLeagueCard,
@@ -182,6 +185,12 @@ async function handleSelect(interaction: StringSelectMenuInteraction<"cached">, 
 async function handleCreateButton(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
   const season = await requireSeason(interaction, ctx);
   if (!season) return;
+  const open = findOpenLeague(ctx.db, season.id);
+  if (open) {
+    // Eski panel mesajındaki buton: sezonda zaten lig var.
+    await interaction.reply({ ...msg.error(`Bu sezonda zaten bir lig var: **${open.name}** (${STATUS_LABEL[open.status]}). Sezonda aynı anda tek lig olur.`, "Lig oluşturulamadı"), ...EPHEMERAL });
+    return;
+  }
   const teams = eligibleTeams(ctx, season.id, null);
   if (teams.length < 2) {
     await interaction.reply({
@@ -287,6 +296,7 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
       });
     }
   } catch (err) {
+    if (err instanceof SeasonHasLeagueError) return void (await fail("Bu sezonda zaten bekleyen ya da devam eden bir lig var; sezonda aynı anda tek lig olur."));
     if (err instanceof LeagueNameTakenError) return void (await fail(`**${name.value}** adı bu sezonda başka bir ligde kullanılıyor.`));
     if (err instanceof TeamAlreadyInLeagueError) {
       const who = findApplicationById(ctx.db, err.teamId)?.name;

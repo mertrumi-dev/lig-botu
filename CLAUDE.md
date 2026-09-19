@@ -47,7 +47,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   kanalları iki form); `/ayar` yalnızca roller.
 - Discord kişi seçici filtrelenemez (kayıtsızlar listede görünür, gönderimde reddedilir) — kullanıcı "olduğu gibi kalsın" dedi.
 - Lig: ana yönetici Lig Ayarla → oluştur (ad, takım sayısı, takımlar + kadro, fikstür/puan kanalları), bekleyen ligde düzenle, başlat →
-  çift devreli fikstür. **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta + puan durumu. Her takım devre başına 3 hükmen,
+  çift devreli fikstür. **Sezonda aynı anda tek lig** (bekleyen/devam eden varken ikincisi kurulamaz; DB partial unique index). **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta + puan durumu. Her takım devre başına 3 hükmen,
   3 erteleme hakkı (saat ayarlamadaki Hükmen Ver / Ertele sayar; cevapsızlık hükmeni saymaz).
 - Lig devam ederken (ana yönetici, lig kartı): **Takım Kapat** → slot kapalı; sırası gelmiş oynanmamış maçları hemen, sonrakiler
   her haftanın paylaşımında **hükmen 3-0** (iki taraf da kapalıysa skorsuz, sayılmaz). **Takım Geçir** → havuzdan (onaylı, ligde

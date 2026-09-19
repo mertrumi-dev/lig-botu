@@ -56,7 +56,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - **Lig (ana yönetici):** panelden **Lig Ayarla** → lig listesi; **Lig Oluştur** formu: ad, takım sayısı, takımlar (sezonun onaylı ve
   boşta takımları; her seçeneğin altında kadrosu), fikstür kanalı, puan durumu kanalı. Lig "bekliyor" olarak kaydolur; listeden seçilip
   kartında takımlar/kadrolar görülür, **Düzenle** ile takımlar ve kanallar değiştirilir (yalnızca bekleyen ligde). Bir takım sezonda tek
-  ligde; lig adı sezonda tekil. Her takımın devre başına 3 hükmen, 3 erteleme hakkı vardır (saat ayarlamadaki Hükmen Ver / Ertele).
+  ligde; lig adı sezonda tekil. **Sezonda aynı anda tek lig:** bekleyen ya da devam eden lig varken Lig Oluştur çıkmaz (biten lig engel değil). Her takımın devre başına 3 hükmen, 3 erteleme hakkı vardır (saat ayarlamadaki Hükmen Ver / Ertele).
 - **Ligi başlat:** lig kartında **Ligi Başlat** → onay sorusu → çift devreli fikstür üretilir (Berger tablosu, ev/deplasman dengeli;
   tek sayıda takımda haftalık "bay"), tüm program fikstür kanalına, başlangıç puan durumu (0) puan durumu kanalına atılır.
   Mamoball'da **1 hafta = 1 gün**: 1. hafta, başlatmadan sonraki ilk **02:00 (TR)**; sonra her gün aynı saatte sıradaki hafta +

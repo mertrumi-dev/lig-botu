@@ -72,6 +72,8 @@ export function buildLeagueManager(
   const lines = leagues.map(
     ({ league, teamCount }) => `• **${league.name}** — ${STATUS_LABEL[league.status]} · ${teamCount}/${league.teamCount} takım`,
   );
+  // Sezonda aynı anda tek lig: bekleyen/devam eden lig varken Lig Oluştur gösterilmez.
+  const open = leagues.find(({ league }) => league.status !== "finished");
   const embed = new EmbedBuilder()
     .setColor(LEAGUE_COLOR)
     .setTitle(`🏆 Sezon ${seasonNumber} — Ligler`)
@@ -79,15 +81,20 @@ export function buildLeagueManager(
       [
         lines.length > 0 ? lines.join("\n") : "— henüz lig yok",
         "",
-        "➕ **Lig Oluştur** ile yeni lig kur; aşağıdaki listeden bir lig seçerek düzenle ya da başlat.",
+        open
+          ? `Bu sezonun ligi **${open.league.name}** (${STATUS_LABEL[open.league.status]}). Aşağıdan seçerek yönet; sezonda aynı anda tek lig olur.`
+          : "➕ **Lig Oluştur** ile sezonun ligini kur; aşağıdaki listeden bir lig seçerek düzenle ya da başlat.",
       ].join("\n"),
     );
 
-  const components: Array<ActionRowBuilder<ButtonBuilder> | ActionRowBuilder<StringSelectMenuBuilder>> = [
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(LIG_IDS.create).setLabel("Lig Oluştur").setEmoji("➕").setStyle(ButtonStyle.Success),
-    ),
-  ];
+  const components: Array<ActionRowBuilder<ButtonBuilder> | ActionRowBuilder<StringSelectMenuBuilder>> = [];
+  if (!open) {
+    components.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(LIG_IDS.create).setLabel("Lig Oluştur").setEmoji("➕").setStyle(ButtonStyle.Success),
+      ),
+    );
+  }
   if (leagues.length > 0) {
     components.push(
       new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(

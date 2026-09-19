@@ -342,4 +342,12 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX team_rights_used_team ON team_rights_used (league_id, team_id, half, kind);
     `,
   },
+  {
+    id: 14,
+    name: "one_open_league_per_season",
+    sql: `
+      -- Sezonda aynı anda tek lig: bekleyen ya da devam eden bir lig varken ikincisi kurulamaz (bitmiş lig engel değil).
+      CREATE UNIQUE INDEX leagues_one_open_per_season ON leagues (season_id) WHERE status != 'finished';
+    `,
+  },
 ];
