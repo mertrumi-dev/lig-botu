@@ -3,6 +3,7 @@
 // yalnızca alt köşedeki "#sezon14" yazısı kırmızıyla kapatılıp güncel sezon yazılır.
 // Koordinatlar bu şablon dosyalarına (2036×3463 / 2039×3456) göre piksel ölçümüdür; şablon değişirse yeniden ölçülür.
 // Saf çizim: Discord'a ve veritabanına bağımlı değil. Yazı tipi: Quicksand (OFL), şablondaki yazıyla aynı aile.
+// Ortak parçalar (şablon yükleme, yazı sığdırma, sezon etiketi) dışa açıktır; istatistik görselleri (istatistik/image.ts) de kullanır.
 
 import { GlobalFonts, createCanvas, loadImage, type Image, type SKRSContext2D } from "@napi-rs/canvas";
 import { existsSync } from "node:fs";
@@ -14,16 +15,16 @@ import type { StandingRow } from "./standings.ts";
 
 const ASSETS = fileURLToPath(new URL("../../assets/", import.meta.url));
 let fontsReady = false;
-function ensureFonts(): void {
+export function ensureFonts(): void {
   if (fontsReady) return;
   GlobalFonts.registerFromPath(`${ASSETS}fonts/Quicksand-Bold.ttf`, "Quicksand");
   GlobalFonts.registerFromPath(`${ASSETS}fonts/Quicksand-Medium.ttf`, "Quicksand");
   fontsReady = true;
 }
-const font = (weight: 500 | 700, px: number) => `${weight} ${px}px Quicksand`;
+export const font = (weight: 500 | 700, px: number) => `${weight} ${px}px Quicksand`;
 
 const templateCache = new Map<string, Image>();
-async function template(file: string): Promise<Image> {
+export async function template(file: string): Promise<Image> {
   const cached = templateCache.get(file);
   if (cached) return cached;
   const path = `${ASSETS}brand/${file}`;
@@ -34,7 +35,8 @@ async function template(file: string): Promise<Image> {
 }
 
 const logoCache = new Map<string, Image | null>();
-async function teamLogoImage(path: string | null): Promise<Image | null> {
+/** Diskteki resmi yükler (önbellekli); yoksa/okunamazsa null. */
+export async function loadImageCached(path: string | null): Promise<Image | null> {
   if (!path || !existsSync(path)) return null;
   if (logoCache.has(path)) return logoCache.get(path)!;
   try {
@@ -84,13 +86,13 @@ const FIXTURE = {
 /** Alt köşedeki "#sezon14": beyaz yazı, kırmızı zemin. Kapatılıp güncel sezon yazılır. */
 const SEASON_TAG = { cover: { x: 1560, y: 3342, w: 476, h: 82 }, right: 1943, baseline: 3407, capHeight: 52, bg: "#b80000" } as const;
 
-const TEXT = "#111111";
-const WHITE = "#ffffff";
+export const TEXT = "#111111";
+export const WHITE = "#ffffff";
 
 // ---------------------------------------------------------------- Ortak çizimler
 
 /** Metni sığdır: önce yazı boyutunu küçült (min'e kadar), yine sığmazsa … ile kes. Kullanılan fontu ayarlar. */
-function fitText(ctx: SKRSContext2D, text: string, maxWidth: number, weight: 500 | 700, px: number, minPx: number): string {
+export function fitText(ctx: SKRSContext2D, text: string, maxWidth: number, weight: 500 | 700, px: number, minPx: number): string {
   let size = px;
   ctx.font = font(weight, size);
   while (ctx.measureText(text).width > maxWidth && size > minPx) {
@@ -103,7 +105,7 @@ function fitText(ctx: SKRSContext2D, text: string, maxWidth: number, weight: 500
   return `${s.trimEnd()}…`;
 }
 
-function drawImageContain(ctx: SKRSContext2D, img: Image, x: number, y: number, w: number, h: number): void {
+export function drawImageContain(ctx: SKRSContext2D, img: Image, x: number, y: number, w: number, h: number): void {
   const s = Math.min(w / img.width, h / img.height);
   const dw = img.width * s;
   const dh = img.height * s;
@@ -124,8 +126,8 @@ function initials(name: string): string {
 }
 
 /** Şablondaki logo yuvasına logo; dosya yoksa baş harf rozeti. */
-async function drawTeamLogo(ctx: SKRSContext2D, team: ImageTeam | undefined, x: number, y: number, w: number, h: number): Promise<void> {
-  const img = await teamLogoImage(team?.logoPath ?? null);
+export async function drawTeamLogo(ctx: SKRSContext2D, team: ImageTeam | undefined, x: number, y: number, w: number, h: number): Promise<void> {
+  const img = await loadImageCached(team?.logoPath ?? null);
   const pad = Math.round(Math.min(w, h) * 0.08);
   if (img) {
     drawImageContain(ctx, img, x + pad, y + pad, w - pad * 2, h - pad * 2);
@@ -148,9 +150,20 @@ async function drawTeamLogo(ctx: SKRSContext2D, team: ImageTeam | undefined, x: 
   ctx.textBaseline = "alphabetic";
 }
 
+export interface SeasonTagSpec {
+  readonly cover: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  readonly right: number;
+  readonly baseline: number;
+  readonly capHeight: number;
+  readonly bg: string;
+}
+
 /** "#sezon14" yerine güncel sezon: aynı yer, aynı yazı boyu (rakam yüksekliği şablondan ölçüldü). */
 function drawSeasonTag(ctx: SKRSContext2D, seasonNumber: number): void {
-  const t = SEASON_TAG;
+  drawSeasonTagAt(ctx, seasonNumber, SEASON_TAG);
+}
+
+export function drawSeasonTagAt(ctx: SKRSContext2D, seasonNumber: number, t: SeasonTagSpec): void {
   ctx.fillStyle = t.bg;
   ctx.fillRect(t.cover.x, t.cover.y, t.cover.w, t.cover.h);
   // Rakam yüksekliği capHeight olacak şekilde yazı boyunu kalibre et
@@ -166,7 +179,7 @@ function drawSeasonTag(ctx: SKRSContext2D, seasonNumber: number): void {
   ctx.textAlign = "left";
 }
 
-function centeredText(ctx: SKRSContext2D, text: string, cx: number, cy: number, maxWidth: number, weight: 500 | 700, px: number, minPx: number, color: string): void {
+export function centeredText(ctx: SKRSContext2D, text: string, cx: number, cy: number, maxWidth: number, weight: 500 | 700, px: number, minPx: number, color: string): void {
   const s = fitText(ctx, text, maxWidth, weight, px, minPx);
   ctx.fillStyle = color;
   ctx.textAlign = "center";

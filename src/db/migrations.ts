@@ -350,4 +350,14 @@ export const migrations: readonly Migration[] = [
       CREATE UNIQUE INDEX leagues_one_open_per_season ON leagues (season_id) WHERE status != 'finished';
     `,
   },
+  {
+    id: 15,
+    name: "positions_and_kings_channel",
+    sql: `
+      -- Oyuncu mevkisi (4v4): gk / def / os / fw. Kayıtta seçilir; eski kayıtlarda boş, yetkili panelden tamamlar.
+      ALTER TABLE players ADD COLUMN position TEXT CHECK (position IN ('gk', 'def', 'os', 'fw'));
+      -- Krallık kanalı: her gün fikstürle birlikte istatistik liderleri, maçın adamı ve haftanın takımı görselleri.
+      ALTER TABLE guild_settings ADD COLUMN kings_channel_id TEXT;
+    `,
+  },
 ];

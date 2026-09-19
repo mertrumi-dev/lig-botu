@@ -6,6 +6,8 @@ import {
   FileUploadBuilder,
   LabelBuilder,
   ModalBuilder,
+  StringSelectMenuBuilder,
+  StringSelectMenuOptionBuilder,
   TextInputBuilder,
   TextInputStyle,
   userMention,
@@ -28,6 +30,7 @@ import {
 } from "../../db/players.ts";
 import { getGuildSettings, type GuildSettings } from "../../db/settings.ts";
 import { upsertIdCard } from "../../kayit/idCard.ts";
+import { POSITIONS, POSITION_KEYS, parsePosition } from "../../kayit/positions.ts";
 import {
   FORM_FIELDS,
   KAYIT_IDS,
@@ -141,6 +144,16 @@ function buildRegistrationModal(): ModalBuilder {
             .setRequired(true),
         ),
       new LabelBuilder()
+        .setLabel("Mevki")
+        .setDescription("Sahada oynadığın yer (4v4): kaleci, defans, orta saha, forvet.")
+        .setStringSelectMenuComponent(
+          new StringSelectMenuBuilder()
+            .setCustomId(FORM_FIELDS.position)
+            .setMinValues(1)
+            .setMaxValues(1)
+            .addOptions(POSITION_KEYS.map((p) => new StringSelectMenuOptionBuilder().setValue(p).setLabel(`${POSITIONS[p].short} — ${POSITIONS[p].label}`))),
+        ),
+      new LabelBuilder()
         .setLabel("Profil resmi")
         .setDescription("PNG, JPG veya WEBP; en fazla 8 MB.")
         .setFileUploadComponent(
@@ -167,6 +180,8 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
   if (!name.ok) return void (await fail(name.error));
   const gameId = validateGameId(interaction.fields.getTextInputValue(FORM_FIELDS.id));
   if (!gameId.ok) return void (await fail(gameId.error));
+  const position = parsePosition(interaction.fields.getStringSelectValues(FORM_FIELDS.position)[0]);
+  if (!position) return void (await fail("Mevki seçilmedi."));
 
   const attachment = interaction.fields.getUploadedFiles(FORM_FIELDS.image)?.first();
   if (!attachment) return void (await fail("Profil resmi yüklenmemiş."));
@@ -201,6 +216,7 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
       gameName: name.value,
       gameId: gameId.value,
       avatarPath: saved.relativePath,
+      position,
     });
   } catch (err) {
     await removeFile(saved.absolutePath);

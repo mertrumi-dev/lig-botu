@@ -11,6 +11,7 @@ import {
   userMention,
 } from "discord.js";
 import type { Player } from "../db/players.ts";
+import { positionLabel } from "./positions.ts";
 
 export const KAYIT_IDS = {
   apply: "kayit:apply",
@@ -20,7 +21,7 @@ export const KAYIT_IDS = {
   rejectForm: (playerId: number) => `kayit:rejectform:${playerId}`,
 } as const;
 
-export const FORM_FIELDS = { name: "isim", id: "id", image: "resim", reason: "sebep" } as const;
+export const FORM_FIELDS = { name: "isim", id: "id", image: "resim", position: "mevki", reason: "sebep" } as const;
 
 const COLOR_PENDING = 0xf1c40f;
 const COLOR_APPROVED = 0x2ecc71;
@@ -46,6 +47,7 @@ export function buildStaffEmbed(player: Player, discordTag: string, decision?: D
     .addFields(
       { name: "Oyun içi isim", value: player.gameName, inline: true },
       { name: "Oyun ID", value: player.gameId, inline: true },
+      { name: "Mevki", value: positionLabel(player.position), inline: true },
       { name: "Takma ad olacak", value: player.gameName, inline: true },
       { name: "Discord", value: `${userMention(player.discordUserId)} (${discordTag})`, inline: false },
       { name: "Başvuru", value: time(new Date(player.createdAt), TimestampStyles.ShortDateTime), inline: true },

@@ -19,6 +19,7 @@ import {
 } from "discord.js";
 import type { GuildSettings } from "../db/settings.ts";
 import type { RosterEntry, TeamStatus } from "../db/teams.ts";
+import { POSITIONS, POSITION_KEYS } from "../kayit/positions.ts";
 import { GAME_NAME_MAX } from "../kayit/validation.ts";
 import { PLAYERS_MAX, PLAYERS_MIN } from "../takim/validation.ts";
 import { LIG_IDS } from "../lig/panel.ts";
@@ -45,6 +46,7 @@ export const YETKILI_FIELDS = {
   player: "oyuncu",
   name: "isim",
   id: "id",
+  position: "mevki",
   c1: "c1",
   c2: "c2",
   players: "oyuncular",
@@ -63,7 +65,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
       [
         "Bot üzerindeki yetkili işlemleri buradan yapılır. Her işlem log kanalına kaydedilir.",
         "",
-        `🪪 **Oyuncu İsim/ID Güncelle** — onaylı oyuncunun oyun içi ismini/ID'sini ve takma adını değiştirir *(yetki: ${PERMISSIONS["oyuncu-duzenle"].label})*`,
+        `🪪 **Oyuncu İsim/ID Güncelle** — onaylı oyuncunun oyun içi ismini/ID'sini/mevkisini ve takma adını değiştirir *(yetki: ${PERMISSIONS["oyuncu-duzenle"].label})*`,
         `👥 **Takım Kadrosu Düzenle** — mevcut sezondaki bir takımın C1/C2/oyuncularını değiştirir *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         "🔑 **Yetki Yönet** — bir kişiye bot yetkilerini verir/alır *(yalnızca ana yönetici)*",
         "📋 **Yetkili Listesi** — kimde hangi yetki var *(yalnızca ana yönetici)*",
@@ -88,11 +90,17 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
   return { embeds: [embed], components: [actions, admin] };
 }
 
-/** Oyuncu isim/ID formu: oyuncu seç; isim ve ID isteğe bağlı (boş bırakılan değişmez, en az biri dolu olmalı). */
+/** Oyuncu isim/ID/mevki formu: oyuncu seç; alanlar isteğe bağlı (boş bırakılan değişmez, en az biri dolu olmalı). */
 export function buildPlayerModal(): ModalBuilder {
+  const position = new StringSelectMenuBuilder()
+    .setCustomId(YETKILI_FIELDS.position)
+    .setPlaceholder("Değiştirmeyeceksen boş bırak")
+    .setMinValues(0)
+    .setMaxValues(1)
+    .addOptions(POSITION_KEYS.map((p) => new StringSelectMenuOptionBuilder().setValue(p).setLabel(`${POSITIONS[p].short} — ${POSITIONS[p].label}`)));
   return new ModalBuilder()
     .setCustomId(YETKILI_IDS.playerForm)
-    .setTitle("Oyuncu İsim/ID Güncelle")
+    .setTitle("Oyuncu İsim/ID/Mevki Güncelle")
     .addLabelComponents(
       new LabelBuilder()
         .setLabel("Oyuncu")
@@ -119,6 +127,7 @@ export function buildPlayerModal(): ModalBuilder {
             .setPlaceholder("#c48f57")
             .setRequired(false),
         ),
+      new LabelBuilder().setLabel("Mevki").setDescription("Boş bırakırsan mevki değişmez.").setStringSelectMenuComponent(position),
     );
 }
 

@@ -8,6 +8,7 @@ import type { AppContext } from "../discord/types.ts";
 import { UI_COLORS } from "../discord/ui.ts";
 import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
+import { positionLabel } from "./positions.ts";
 import { avatarAttachmentName } from "./staffMessage.ts";
 
 export function buildIdCardEmbed(player: Player): EmbedBuilder {
@@ -16,6 +17,7 @@ export function buildIdCardEmbed(player: Player): EmbedBuilder {
     .setTitle(`🪪 ${player.gameName}`)
     .addFields(
       { name: "Oyun ID", value: `\`${player.gameId}\``, inline: true },
+      { name: "Mevki", value: positionLabel(player.position), inline: true },
       { name: "Discord", value: userMention(player.discordUserId), inline: true },
     )
     .setImage(`attachment://${avatarAttachmentName(player)}`)

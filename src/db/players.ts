@@ -1,5 +1,6 @@
 // Oyuncu kayıtları deposu. Tüm sorgular senkron; tekillik veritabanı indeksleriyle garanti edilir.
 
+import type { Position } from "../kayit/positions.ts";
 import type { Database } from "./index.ts";
 
 export type PlayerStatus = "pending" | "approved" | "rejected";
@@ -11,6 +12,8 @@ export interface Player {
   readonly gameName: string;
   readonly gameId: string;
   readonly avatarPath: string;
+  /** Mevki (gk/def/os/fw); eski kayıtlarda null olabilir. */
+  readonly position: Position | null;
   readonly status: PlayerStatus;
   readonly staffMessageId: string | null;
   readonly decidedBy: string | null;
@@ -28,6 +31,7 @@ interface Row {
   game_name: string;
   game_id: string;
   avatar_path: string;
+  position: Position | null;
   status: PlayerStatus;
   staff_message_id: string | null;
   decided_by: string | null;
@@ -38,7 +42,7 @@ interface Row {
 }
 
 const COLUMNS =
-  "id, guild_id, discord_user_id, game_name, game_id, avatar_path, status, staff_message_id, decided_by, decided_at, reject_reason, id_log_message_id, created_at";
+  "id, guild_id, discord_user_id, game_name, game_id, avatar_path, position, status, staff_message_id, decided_by, decided_at, reject_reason, id_log_message_id, created_at";
 
 function toPlayer(row: Row): Player {
   return {
@@ -48,6 +52,7 @@ function toPlayer(row: Row): Player {
     gameName: row.game_name,
     gameId: row.game_id,
     avatarPath: row.avatar_path,
+    position: row.position,
     status: row.status,
     staffMessageId: row.staff_message_id,
     decidedBy: row.decided_by,
@@ -114,16 +119,17 @@ export interface NewRegistration {
   readonly gameName: string;
   readonly gameId: string;
   readonly avatarPath: string;
+  readonly position?: Position | null;
 }
 
 export function insertPending(db: Database, reg: NewRegistration): Player {
   try {
     const result = db
       .prepare(
-        `INSERT INTO players (guild_id, discord_user_id, game_name, game_id, avatar_path, status)
-         VALUES (?, ?, ?, ?, ?, 'pending')`,
+        `INSERT INTO players (guild_id, discord_user_id, game_name, game_id, avatar_path, position, status)
+         VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
       )
-      .run(reg.guildId, reg.discordUserId, reg.gameName, reg.gameId, reg.avatarPath);
+      .run(reg.guildId, reg.discordUserId, reg.gameName, reg.gameId, reg.avatarPath, reg.position ?? null);
     return findById(db, Number(result.lastInsertRowid))!;
   } catch (err) {
     // SQLite mesajı: "UNIQUE constraint failed: players.guild_id, players.discord_user_id" (sütun adları, indeks adı değil)
@@ -195,6 +201,14 @@ export function updateIdentity(db: Database, id: number, gameName: string, gameI
     }
     throw err;
   }
+}
+
+/** Onaylı oyuncunun mevkisini değiştirir (yetkili işlemi). */
+export function updatePosition(db: Database, id: number, position: Position): boolean {
+  const result = db
+    .prepare(`UPDATE players SET position = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'approved'`)
+    .run(position, id);
+  return result.changes === 1;
 }
 
 /** Yetkili kanalına iletilemeyen başvuruyu geri alır (yalnızca bekleyen kayıt silinir). */

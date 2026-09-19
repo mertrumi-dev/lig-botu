@@ -10,7 +10,8 @@ import {
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from "discord.js";
-import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, findById, updateIdentity } from "../../db/players.ts";
+import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, findById, updateIdentity, updatePosition } from "../../db/players.ts";
+import { parsePosition, positionLabel } from "../../kayit/positions.ts";
 import { getCurrentSeason } from "../../db/seasons.ts";
 import { getGuildSettings, setGuildSetting } from "../../db/settings.ts";
 import { hasGrant, listGrants, setGrants } from "../../db/staff.ts";
@@ -200,7 +201,8 @@ async function handlePlayerForm(interaction: ModalSubmitInteraction<"cached">, c
 
   const rawName = optionalText(interaction, YETKILI_FIELDS.name);
   const rawId = optionalText(interaction, YETKILI_FIELDS.id);
-  if (!rawName && !rawId) return void (await fail("Yeni isim veya yeni ID'den en az birini gir."));
+  const newPosition = parsePosition(interaction.fields.getStringSelectValues(YETKILI_FIELDS.position)[0]);
+  if (!rawName && !rawId && !newPosition) return void (await fail("Yeni isim, yeni ID ya da mevkiden en az birini gir."));
 
   let newName = player.gameName;
   if (rawName) {
@@ -214,8 +216,10 @@ async function handlePlayerForm(interaction: ModalSubmitInteraction<"cached">, c
     if (!v.ok) return void (await fail(v.error));
     newId = v.value;
   }
-  if (newName === player.gameName && newId === player.gameId) {
-    await interaction.editReply(msg.info("Değişiklik yok", `Kayıtlı bilgi zaten **${player.gameName}${player.gameId}**.`));
+  const identityChanged = newName !== player.gameName || newId !== player.gameId;
+  const positionChanged = newPosition !== null && newPosition !== player.position;
+  if (!identityChanged && !positionChanged) {
+    await interaction.editReply(msg.info("Değişiklik yok", `Kayıtlı bilgi zaten **${player.gameName}${player.gameId}** · ${positionLabel(player.position)}.`));
     return;
   }
   // Ön kontrol: anlaşılır mesaj için. Asıl kilit veritabanı indeksinde.
@@ -227,7 +231,10 @@ async function handlePlayerForm(interaction: ModalSubmitInteraction<"cached">, c
   }
 
   try {
-    if (!updateIdentity(ctx.db, player.id, newName, newId)) {
+    if (identityChanged && !updateIdentity(ctx.db, player.id, newName, newId)) {
+      return void (await fail("Kayıt artık onaylı değil (durumu az önce değişmiş olabilir)."));
+    }
+    if (positionChanged && !updatePosition(ctx.db, player.id, newPosition!)) {
       return void (await fail("Kayıt artık onaylı değil (durumu az önce değişmiş olabilir)."));
     }
   } catch (err) {
@@ -235,8 +242,8 @@ async function handlePlayerForm(interaction: ModalSubmitInteraction<"cached">, c
     throw err;
   }
 
-  const before = `${player.gameName}${player.gameId}`;
-  const after = `${newName}${newId}`;
+  const before = `${player.gameName}${player.gameId} · ${positionLabel(player.position)}`;
+  const after = `${newName}${newId} · ${positionLabel(positionChanged ? newPosition : player.position)}`;
   const warnings: string[] = [];
 
   // Takma ad oyun ismidir; yalnızca isim değiştiyse dokunulur.
@@ -254,7 +261,7 @@ async function handlePlayerForm(interaction: ModalSubmitInteraction<"cached">, c
   const idCardWarning = await upsertIdCard(interaction.guild, ctx, getGuildSettings(ctx.db, guildId), updated);
   if (idCardWarning) warnings.push(idCardWarning);
 
-  log.info("Oyuncu isim/ID güncellendi", { playerId: player.id, before, after, by: interaction.user.id, warnings });
+  log.info("Oyuncu isim/ID/mevki güncellendi", { playerId: player.id, before, after, by: interaction.user.id, warnings });
   const done = ui
     .success("Oyuncu güncellendi", `${userMention(target.id)}`)
     .addFields(

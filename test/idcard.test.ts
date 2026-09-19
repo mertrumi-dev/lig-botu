@@ -10,6 +10,7 @@ describe("ID kartı", () => {
       discordUserId: "u1",
       gameName: "onbirnumarayim",
       gameId: "#c48f57",
+      position: "fw",
       avatarPath: "uploads/players/u1.png",
       status: "approved",
       staffMessageId: null,
@@ -22,7 +23,7 @@ describe("ID kartı", () => {
     assert.equal(embed.title, "🪪 onbirnumarayim");
     assert.deepEqual(
       embed.fields?.map((f) => [f.name, f.value]),
-      [["Oyun ID", "`#c48f57`"], ["Discord", "<@u1>"]],
+      [["Oyun ID", "`#c48f57`"], ["Mevki", "FW · Forvet"], ["Discord", "<@u1>"]],
     );
     assert.equal(embed.image?.url, "attachment://avatar-3.png");
   });

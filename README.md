@@ -35,8 +35,8 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 
 ## Akışlar
 
-- **Oyuncu kaydı:** buton → form (isim, `#ID`, profil resmi) → yetkili kanalı → Onayla (kayıtlı rolü + takma ad = oyun içi isim +
-  ID kanalına profil resmi/isim/ID kartı) / Reddet (sebep DM).
+- **Oyuncu kaydı:** buton → form (isim, `#ID`, mevki GK/DEF/OS/FW, profil resmi) → yetkili kanalı → Onayla (kayıtlı rolü + takma ad =
+  oyun içi isim + ID kanalına profil resmi/isim/ID/mevki kartı) / Reddet (sebep DM). Mevki yetkili panelinden de güncellenir.
 - **Takım başvurusu:** başvurular açıkken C1/C2 kaptan tek formla (ad, logo, C1, C2, 2-5 oyuncu) başvurur ve düzenleyebilir;
   herkes kayıtlı olmalı, bir oyuncu bir takımda. Logo PNG/JPG ve en fazla 256 KB (Discord rol ikonu sınırı).
   Kapanışta yetkili onayı; onayda takım adında rol oluşturulur, logo rol ikonu yapılır (sunucu Boost 2+ ise; değilse rol
@@ -74,6 +74,10 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   kanalına), iki taraf da verdiyse ortası, kimse vermediyse hiçbir şey (02:00'de sonuç bildirilmemişse 0-0). Hükmen Ver → veren takım
   3-0 kaybeder (sonuç kanalı); Ertele → günün maçlarına "ertelendi (X tarafından)", maç sıradaki haftaya kayar (o hafta iki maç; sonuç
   bildiriminde seçim çıkar), tekrar ertelenemez. Hükmen Ver / Ertele devre başına 3 hak; cevapsızlık hükmeni hak saymaz.
+- **Krallık (istatistik):** her gün fikstürle birlikte **krallık kanalına** (Kanal Ayarla → Maç kanalları) biten haftanın onaylı
+  sonuçlarından üç görsel grubu: Gol / Asist / CS Kralı (sezon toplamı, ilk 3), **Maçın Adamı** (haftanın en çok gol+asist+CS yapanı,
+  profil resmiyle), **Haftanın Takımı** (mevki başına 2: ilk 4 sahada, 4 yedek; kaleci CS'ye, diğerleri gol+asist'e göre). Kullanıcının
+  şablonları üzerine çizilir; ilk hafta / veri yokken atılmaz.
 
 ## Dosyalar
 

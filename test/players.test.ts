@@ -146,6 +146,7 @@ describe("guild ayarları", () => {
         csEmoji: null,
         scheduleChannelId: null,
         dailyMatchesChannelId: null,
+        kingsChannelId: null,
       });
       setGuildSetting(db, GUILD, "staffChannelId", "c1");
       setGuildSetting(db, GUILD, "registeredRoleId", "r1");
@@ -170,6 +171,7 @@ describe("guild ayarları", () => {
         csEmoji: null,
         scheduleChannelId: null,
         dailyMatchesChannelId: "c10",
+        kingsChannelId: null,
       });
     } finally {
       db.close();

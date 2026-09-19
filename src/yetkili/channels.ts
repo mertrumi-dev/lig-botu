@@ -9,13 +9,13 @@ export type ChannelGroup = "genel" | "mac";
 
 export const CHANNEL_GROUPS: Record<ChannelGroup, { readonly label: string; readonly description: string }> = {
   genel: { label: "Genel kanallar", description: "Yetkili, log ve ID kanalları" },
-  mac: { label: "Maç kanalları", description: "Sonuç onay, sonuçlar, saat ayarlama, günün maçları" },
+  mac: { label: "Maç kanalları", description: "Sonuç onay, sonuçlar, saat ayarlama, günün maçları, krallık" },
 };
 
 export interface ChannelSetting {
   readonly key: Extract<
     SettingKey,
-    "staffChannelId" | "logChannelId" | "idChannelId" | "resultReviewChannelId" | "resultsChannelId" | "scheduleChannelId" | "dailyMatchesChannelId"
+    "staffChannelId" | "logChannelId" | "idChannelId" | "resultReviewChannelId" | "resultsChannelId" | "scheduleChannelId" | "dailyMatchesChannelId" | "kingsChannelId"
   >;
   readonly group: ChannelGroup;
   readonly label: string;
@@ -35,6 +35,7 @@ export const CHANNEL_SETTINGS: readonly ChannelSetting[] = [
   { key: "resultsChannelId", group: "mac", label: "Maç sonuçları kanalı", description: "Onaylanan sonuçlar istatistikleriyle burada yayınlanır.", needs: WITH_FILES },
   { key: "scheduleChannelId", group: "mac", label: "Saat ayarlama kanalı", description: "Haftalık Saat Ayarla mesajı ve kaptanların saat teklifleri.", needs: VIEW_SEND_EMBED },
   { key: "dailyMatchesChannelId", group: "mac", label: "Günün maçları kanalı", description: "Kesinleşen maç saatleri ve ertelemeler.", needs: VIEW_SEND_EMBED },
+  { key: "kingsChannelId", group: "mac", label: "Krallık kanalı", description: "Her gün fikstürle birlikte istatistik liderleri, maçın adamı, haftanın takımı.", needs: WITH_FILES },
 ];
 
 export function channelSettingsOf(group: ChannelGroup): ChannelSetting[] {

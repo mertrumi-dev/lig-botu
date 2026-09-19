@@ -10,6 +10,7 @@ import { listMatches, listMatchesPlayedIn, maxRound } from "../db/matches.ts";
 import { applyResultDeadline } from "../db/reports.ts";
 import { openScheduling } from "../db/scheduling.ts";
 import { getGuildSettings } from "../db/settings.ts";
+import { postKings } from "../istatistik/post.ts";
 import { postScheduleStart, settleDueScheduling, settleOpenForRound } from "../saat/flow.ts";
 import { scheduleDeadline } from "../saat/time.ts";
 import { postResultMessage } from "../mac/post.ts";
@@ -54,6 +55,16 @@ async function announceDecided(ctx: AppContext, guild: Guild, leagueId: number, 
     if (!wasScheduled.has(m.id) || m.status === "scheduled" || m.homeScore === null || m.awayScore === null) continue;
     const w = await postResultMessage(ctx, guild, settings, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note });
     if (w) log.warn("Otomatik sonuç yayınlanamadı", { leagueId, matchId: m.id, warning: w });
+  }
+}
+
+/** Krallık görselleri: hata haftalık paylaşımı durdurmaz. */
+async function postKingsSafely(ctx: AppContext, guild: Guild, league: League, playedRound: number): Promise<void> {
+  try {
+    const warnings = await postKings(ctx, guild, league, playedRound);
+    if (warnings.length > 0) log.warn("Krallık paylaşımı uyarıları", { leagueId: league.id, playedRound, warnings });
+  } catch (err) {
+    log.error("Krallık paylaşımı hatası", { err, leagueId: league.id, playedRound });
   }
 }
 
@@ -109,6 +120,7 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
     }
     markPosted(ctx.db, league.id, league.lastPostedRound, null);
     log.info("Lig fikstürü tamamlandı; paylaşım döngüsü bitti", { leagueId: league.id });
+    await postKingsSafely(ctx, guild, league, league.lastPostedRound);
     return;
   }
 
@@ -131,6 +143,9 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
 
   // Kadans takvime bağlı (now'a değil): telafi paylaşımı sonraki günü kaydırmaz.
   markPosted(ctx.db, league.id, plan.round, nextPeriod(scheduled));
+
+  // Krallık: biten haftanın (ve sezonun) istatistik görselleri fikstürle birlikte.
+  if (league.lastPostedRound > 0) await postKingsSafely(ctx, guild, league, league.lastPostedRound);
 
   // Saat ayarlama: bu hafta oynanacak maçlar (ertelenenler dahil) açılır; süre paylaşım gününün 20:00'si (TR).
   if (!w1) {

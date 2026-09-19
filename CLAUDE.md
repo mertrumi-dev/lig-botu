@@ -37,7 +37,8 @@ bot aynı anda yalnızca bir makinede çalışır.
 
 ## Ürün kararları (verildi, tekrar sorma)
 
-- Oyuncu kaydı kalıcı; takım başvuruları sezona bağlı. Kayıt: buton → form (isim, `#id`, profil resmi) → yetkili onay/red.
+- Oyuncu kaydı kalıcı; takım başvuruları sezona bağlı. Kayıt: buton → form (isim, `#id`, **mevki** GK/DEF/OS/FW, profil resmi) → yetkili onay/red.
+  Mevki yetkili panelinden (Oyuncu Güncelle) de değiştirilir; eski kayıtlarda boş olabilir (haftanın takımına giremez).
   Onayda kayıtlı rolü, takma ad = **yalnızca oyun içi isim** (ID takma ada yazılmaz), ID kanalına profil resmi + isim + ID kartı.
   İsim/ID değişikliğini yalnızca yetkili yapar (panel); kart güncellenir.
 - Takım başvurusu: tek form (ad, logo PNG/JPG ≤256 KB, C1, C2, 2-5 oyuncu); gönderen kaptan olmalı; herkes onaylı kayıtlı; oyuncu
@@ -78,6 +79,12 @@ bot aynı anda yalnızca bir makinede çalışır.
   günün maçlarına "ertelendi (X tarafından)", sıradaki hafta açılınca yeniden açılır, tekrar ertelenemez; o hafta iki maç → sonuç
   bildiriminde seçim butonu. Hafta kapanırken (02:00) hâlâ açık maçlar önce zorla karara bağlanır, sonra 0-0 kuralı. Kanallar:
   Kanal Ayarla → Maç kanalları (saat ayarlama, günün maçları).
+- **İstatistik / Krallık:** her gün fikstürle birlikte (ve son paylaşımda) **krallık kanalına** biten haftanın ONAYLI sonuçlarından:
+  Gol / Asist / CS Kralı (sezon toplamı, ilk 3; şablon: gri bar oyuncu, kırmızı bar takım, daire sayı), **Maçın Adamı** (haftanın en çok
+  gol+asist+CS yapanı; eşitlikte gol → asist → CS; kurdele isim+takım, yuva profil resmi, daireler gol/asist/CS) ve **Haftanın Takımı**
+  (mevki başına 2: ilk 4 sahada, 4 yedek soldaki şeritlerde; kaleci CS → gol → asist, diğerleri gol+asist+CS → gol → asist; mevkisiz ya da
+  istatistiksiz oyuncu giremez). Veri yoksa görsel atılmaz. Şablonlar `assets/brand/*-sablon.jpg`; koordinatlar `src/istatistik/image.ts`.
+  Onay bekleyen bildirimlerin istatistikleri o günün görsellerine girmez (sonuç sistemiyle aynı mantık). 4v4: takım ilk 4 + yedekler.
 
 ## Sunucu (2026-09-18'den itibaren bot burada çalışır)
 

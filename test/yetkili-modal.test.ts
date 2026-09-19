@@ -59,7 +59,7 @@ describe("yetkili paneli", () => {
     );
   });
 
-  it("oyuncu formu: oyuncu zorunlu, isim ve ID isteğe bağlı", () => {
+  it("oyuncu formu: oyuncu zorunlu; isim, ID ve mevki isteğe bağlı", () => {
     const comps = buildPlayerModal().toJSON().components as unknown as LabelJson[];
     assert.deepEqual(
       comps.map((c) => [c.component.type, c.component.custom_id]),
@@ -67,10 +67,12 @@ describe("yetkili paneli", () => {
         [ComponentType.UserSelect, YETKILI_FIELDS.player],
         [ComponentType.TextInput, YETKILI_FIELDS.name],
         [ComponentType.TextInput, YETKILI_FIELDS.id],
+        [ComponentType.StringSelect, YETKILI_FIELDS.position],
       ],
     );
     assert.equal(comps[1]!.component.required, false);
     assert.equal(comps[2]!.component.required, false);
+    assert.equal((comps[3]!.component as { min_values?: number }).min_values, 0, "mevki boş bırakılabilir");
   });
 
   it("yetki formu: kişi seçimi + isteğe bağlı çoklu yetki listesi", () => {
@@ -104,6 +106,7 @@ describe("kanal ayarları formu", () => {
     csEmoji: null,
     scheduleChannelId: "c6",
     dailyMatchesChannelId: null,
+    kingsChannelId: null,
   };
   type Comp = { component: { type: number; custom_id: string; default_values?: Array<{ id: string }> } };
   const rows = (group: "genel" | "mac") =>
@@ -120,6 +123,7 @@ describe("kanal ayarları formu", () => {
       [ComponentType.ChannelSelect, "resultsChannelId", ["c5"]],
       [ComponentType.ChannelSelect, "scheduleChannelId", ["c6"]],
       [ComponentType.ChannelSelect, "dailyMatchesChannelId", []],
+      [ComponentType.ChannelSelect, "kingsChannelId", []],
     ]);
     assert.ok(rows("genel").length <= 5 && rows("mac").length <= 5, "Discord form sınırı");
   });

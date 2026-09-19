@@ -11,6 +11,7 @@ import { openDatabase } from "../src/db/index.ts";
 import { approve, findActiveByUser, insertPending } from "../src/db/players.ts";
 import { getCurrentSeason } from "../src/db/seasons.ts";
 import { approveApplication, createApplication, findActiveByPlayer } from "../src/db/teams.ts";
+import { POSITION_KEYS } from "../src/kayit/positions.ts";
 import { log, setLevel } from "../src/logger.ts";
 import { teamNameKey } from "../src/takim/validation.ts";
 
@@ -102,6 +103,7 @@ function main(): void {
           gameName: `TestOyuncu${nn}`,
           gameId: `#test${nn}`,
           avatarPath: "uploads/players/test-yok.png",
+          position: POSITION_KEYS[i % POSITION_KEYS.length]!, // takım içinde sırayla gk, def, os, fw (haftanın takımı testi için)
         });
         approve(db, p.id, "seed");
         roster.push({ playerId: p.id, role: i === 0 ? "c1" : i === 1 ? "c2" : "player" });
