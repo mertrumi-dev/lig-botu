@@ -56,7 +56,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - **Lig (ana yönetici):** panelden **Lig Ayarla** → lig listesi; **Lig Oluştur** formu: ad, takım sayısı, takımlar (sezonun onaylı ve
   boşta takımları; her seçeneğin altında kadrosu), fikstür kanalı, puan durumu kanalı. Lig "bekliyor" olarak kaydolur; listeden seçilip
   kartında takımlar/kadrolar görülür, **Düzenle** ile takımlar ve kanallar değiştirilir (yalnızca bekleyen ligde). Bir takım sezonda tek
-  ligde; lig adı sezonda tekil. **Sezonda aynı anda tek lig:** bekleyen ya da devam eden lig varken Lig Oluştur çıkmaz (biten lig engel değil). Her takımın devre başına 3 hükmen, 3 erteleme hakkı vardır (saat ayarlamadaki Hükmen Ver / Ertele).
+  ligde; lig adı sezonda tekil. Sezonda birden çok lig olabilir (1. Lig, 2. Lig…). Her takımın devre başına 3 hükmen, 3 erteleme hakkı vardır (saat ayarlamadaki Hükmen Ver / Ertele).
 - **Ligi başlat:** lig kartında **Ligi Başlat** → onay sorusu → çift devreli fikstür üretilir (Berger tablosu, ev/deplasman dengeli;
   tek sayıda takımda haftalık "bay"), tüm program fikstür kanalına, başlangıç puan durumu (0) puan durumu kanalına atılır.
   Mamoball'da **1 hafta = 1 gün**: 1. hafta, başlatmadan sonraki ilk **02:00 (TR)**; sonra her gün aynı saatte sıradaki hafta +
@@ -74,6 +74,9 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   kanalına), iki taraf da verdiyse ortası, kimse vermediyse hiçbir şey (02:00'de sonuç bildirilmemişse 0-0). Hükmen Ver → veren takım
   3-0 kaybeder (sonuç kanalı); Ertele → günün maçlarına "ertelendi (X tarafından)", maç sıradaki haftaya kayar (o hafta iki maç; sonuç
   bildiriminde seçim çıkar), tekrar ertelenemez. Hükmen Ver / Ertele devre başına 3 hak; cevapsızlık hükmeni hak saymaz.
+- **Onayı geri al / geç onay:** yetkili onaylı sonuç kartındaki **Onayı Geri Al** ile bildirimi yeniden bekletir (maç puan tablosundan
+  düşer), skoru düzeltip yeniden onaylar; sonuç kanalındaki mesaj düzenlenir. Haftası kapanmış bir sonuç sonradan onaylanırsa o
+  haftanın krallık görselleri yeniden atılır.
 - **Krallık (istatistik):** her gün fikstürle birlikte **krallık kanalına** (Kanal Ayarla → Maç kanalları) biten haftanın onaylı
   sonuçlarından üç görsel grubu: Gol / Asist / CS Kralı (sezon toplamı, ilk 3), **Maçın Adamı** (haftanın en çok gol+asist+CS yapanı,
   profil resmiyle), **Haftanın Takımı** (mevki başına 2: ilk 4 sahada, 4 yedek; kaleci CS'ye, diğerleri gol+asist'e göre). Kullanıcının

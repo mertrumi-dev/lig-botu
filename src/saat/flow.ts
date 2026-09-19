@@ -86,7 +86,8 @@ export async function postForfeitResult(ctx: AppContext, guild: Guild, matchId: 
   const m = findMatchById(ctx.db, matchId);
   if (!m || m.homeScore === null || m.awayScore === null) return "Hükmen skoru bulunamadı; sonuç yayınlanmadı.";
   const settings = getGuildSettings(ctx.db, guild.id);
-  return postResultMessage(ctx, guild, settings, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note: "Hükmen" });
+  const r = await postResultMessage(ctx, guild, settings, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note: "Hükmen" });
+  return r.warning;
 }
 
 /** Anlaşma yok: saat otomatik yazılır, günün maçlarına düşer, teklif mesajı kapanır. */

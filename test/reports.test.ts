@@ -17,6 +17,7 @@ import {
   listReportTeams,
   listStats,
   markStatsSubmitted,
+  revokeApproval,
   teamGoalsEntered,
   updateReportScore,
   upsertStat,
@@ -115,6 +116,25 @@ describe("maç sonucu bildirimleri", () => {
       media: [{ kind: "half1", path: "results/1/h1.png" }, { kind: "half2", path: "results/1/h2.png" }, { kind: "video", path: "results/1/v1.mp4" }],
     });
   }
+
+  it("onay geri alma: maç yeniden oynanmamış (skorsuz), bildirim yeniden bekler; yeniden onaylanabilir; iki kez olmaz", () => {
+    const m = round1Match();
+    const r = report(m, 4, 1);
+    assert.equal(revokeApproval(db, r.id), false, "bekleyen bildirimin onayı geri alınamaz");
+    assert.equal(approveReport(db, r.id, "staff"), true);
+    assert.equal(listMatches(db, leagueId, 1).find((x) => x.id === m.id)?.status, "played");
+    assert.equal(revokeApproval(db, r.id), true);
+    const back = listMatches(db, leagueId, 1).find((x) => x.id === m.id)!;
+    assert.equal(back.status, "scheduled");
+    assert.deepEqual([back.homeScore, back.awayScore], [null, null]);
+    assert.equal(findReportByMatch(db, m.id)?.status, "pending");
+    assert.equal(revokeApproval(db, r.id), false, "ikinci kez olmaz");
+    assert.equal(updateReportScore(db, r.id, 2, 2), true, "skor yeniden düzeltilebilir");
+    assert.equal(approveReport(db, r.id, "staff2"), true);
+    const again = listMatches(db, leagueId, 1).find((x) => x.id === m.id)!;
+    assert.deepEqual([again.status, again.homeScore, again.awayScore], ["played", 2, 2]);
+    assert.equal(applyResultDeadline(db, leagueId, 1), 1, "bildirimi olan maç 0-0 yazılmaz, diğeri yazılır");
+  });
 
   it("takımın aktif ligi bulunur", () => {
     assert.equal(findActiveLeagueForTeam(db, seasonId, teamIds[0]!)?.id, leagueId);

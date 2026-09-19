@@ -360,4 +360,14 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE guild_settings ADD COLUMN kings_channel_id TEXT;
     `,
   },
+  {
+    id: 16,
+    name: "multi_league_and_result_message",
+    sql: `
+      -- Kullanıcı kararı (2026-09-20): sezonda birden çok lig olabilir; 14 numaralı migration'ın kısıtı kaldırılır.
+      DROP INDEX IF EXISTS leagues_one_open_per_season;
+      -- Onaylanan sonucun sonuç kanalındaki mesajı: onay geri alınıp yeniden onaylanınca aynı mesaj düzenlenir.
+      ALTER TABLE match_reports ADD COLUMN result_message_id TEXT;
+    `,
+  },
 ];

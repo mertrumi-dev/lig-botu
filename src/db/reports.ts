@@ -19,6 +19,8 @@ export interface MatchReport {
   readonly reporterTeamId: number;
   readonly status: ReportStatus;
   readonly reviewMessageId: string | null;
+  /** Sonuç kanalındaki mesaj (onaydan sonra); yeniden onayda düzenlenir */
+  readonly resultMessageId: string | null;
   readonly decidedBy: string | null;
   readonly decidedAt: string | null;
   readonly createdAt: string;
@@ -61,13 +63,14 @@ interface Row {
   reporter_team_id: number;
   status: ReportStatus;
   review_message_id: string | null;
+  result_message_id: string | null;
   decided_by: string | null;
   decided_at: string | null;
   created_at: string;
 }
 
 const COLUMNS =
-  "id, match_id, league_id, round, home_team_id, away_team_id, home_score, away_score, reported_by, reporter_team_id, status, review_message_id, decided_by, decided_at, created_at";
+  "id, match_id, league_id, round, home_team_id, away_team_id, home_score, away_score, reported_by, reporter_team_id, status, review_message_id, result_message_id, decided_by, decided_at, created_at";
 
 function toReport(r: Row): MatchReport {
   return {
@@ -83,6 +86,7 @@ function toReport(r: Row): MatchReport {
     reporterTeamId: r.reporter_team_id,
     status: r.status,
     reviewMessageId: r.review_message_id,
+    resultMessageId: r.result_message_id,
     decidedBy: r.decided_by,
     decidedAt: r.decided_at,
     createdAt: r.created_at,
@@ -139,6 +143,44 @@ export function createReport(db: Database, input: NewReport): MatchReport {
     if ((err as Error).message.includes("UNIQUE constraint failed") && (err as Error).message.includes("match_reports.match_id")) {
       throw new ReportExistsError("Bu maç için sonuç zaten bildirilmiş.");
     }
+    throw err;
+  }
+}
+
+export function setResultMessageId(db: Database, id: number, messageId: string): void {
+  db.prepare("UPDATE match_reports SET result_message_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").run(messageId, id);
+}
+
+/**
+ * Onayı geri alır (yetkili): bildirim yeniden 'pending', maç yeniden 'scheduled' (skorsuz) — puan tablosundan düşer.
+ * Yalnızca onaylı bildirim ve 'played' maç için; hükmen/başka yoldan biten maçta false. Tek işlem.
+ */
+export function revokeApproval(db: Database, id: number): boolean {
+  const report = findReportById(db, id);
+  if (!report || report.status !== "approved") return false;
+  db.exec("BEGIN");
+  try {
+    const m = db
+      .prepare("UPDATE matches SET status = 'scheduled', home_score = NULL, away_score = NULL WHERE id = ? AND status = 'played'")
+      .run(report.matchId);
+    if (m.changes !== 1) {
+      db.exec("ROLLBACK");
+      return false;
+    }
+    const r = db
+      .prepare(
+        `UPDATE match_reports SET status = 'pending', decided_by = NULL, decided_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ? AND status = 'approved'`,
+      )
+      .run(id);
+    if (r.changes !== 1) {
+      db.exec("ROLLBACK");
+      return false;
+    }
+    db.exec("COMMIT");
+    return true;
+  } catch (err) {
+    db.exec("ROLLBACK");
     throw err;
   }
 }

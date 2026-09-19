@@ -69,12 +69,18 @@ export interface DecidedMatch {
   readonly note?: string;
 }
 
-/** Sonucu sonuç kanalına yazar; başarısızsa uyarı metni döner. */
-export async function postResultMessage(ctx: AppContext, guild: Guild, settings: GuildSettings, m: DecidedMatch): Promise<string | null> {
-  if (!settings.resultsChannelId) return "Maç sonuçları kanalı ayarlı değil; sonuç kanala yayınlanmadı.";
+export interface ResultPost {
+  readonly warning: string | null;
+  /** Gönderilen / düzenlenen mesajın ID'si (yeniden onayda düzenlemek için) */
+  readonly messageId: string | null;
+}
+
+/** Sonucu sonuç kanalına yazar; `editMessageId` verilmişse (yeniden onay) o mesajı düzenler, bulunamazsa yeni atar. */
+export async function postResultMessage(ctx: AppContext, guild: Guild, settings: GuildSettings, m: DecidedMatch, editMessageId: string | null = null): Promise<ResultPost> {
+  if (!settings.resultsChannelId) return { warning: "Maç sonuçları kanalı ayarlı değil; sonuç kanala yayınlanmadı.", messageId: null };
   try {
     const channel = await guild.channels.fetch(settings.resultsChannelId);
-    if (!channel || !channel.isTextBased() || !channel.isSendable()) return "Maç sonuçları kanalı bulunamadı ya da bot yazamıyor.";
+    if (!channel || !channel.isTextBased() || !channel.isSendable()) return { warning: "Maç sonuçları kanalı bulunamadı ya da bot yazamıyor.", messageId: null };
     const homeApp = findApplicationById(ctx.db, m.homeTeamId);
     const awayApp = findApplicationById(ctx.db, m.awayTeamId);
     const content = formatResultMessage({
@@ -84,10 +90,18 @@ export async function postResultMessage(ctx: AppContext, guild: Guild, settings:
       ...(m.note ? { note: m.note } : {}),
     });
     const files = existsSync(DIVIDER) ? [new AttachmentBuilder(DIVIDER, { name: "tpl-cizgi.png" })] : [];
-    await channel.send({ content, files });
-    return null;
+    if (editMessageId) {
+      const existing = await channel.messages.fetch(editMessageId).catch(() => null);
+      if (existing) {
+        await existing.edit({ content }); // çizgi görseli mesajda zaten ekli
+        return { warning: null, messageId: existing.id };
+      }
+      log.warn("Sonuç mesajı bulunamadı (silinmiş olabilir); yeniden gönderiliyor", { editMessageId });
+    }
+    const sent = await channel.send({ content, files });
+    return { warning: null, messageId: sent.id };
   } catch (err) {
     log.error("Maç sonucu kanala yayınlanamadı", { err, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId });
-    return "Sonuç, maç sonuçları kanalına yayınlanamadı (izinleri kontrol edin).";
+    return { warning: "Sonuç, maç sonuçları kanalına yayınlanamadı (izinleri kontrol edin).", messageId: null };
   }
 }

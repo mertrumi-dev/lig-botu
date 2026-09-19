@@ -48,7 +48,8 @@ bot aynı anda yalnızca bir makinede çalışır.
   kanalları iki form); `/ayar` yalnızca roller.
 - Discord kişi seçici filtrelenemez (kayıtsızlar listede görünür, gönderimde reddedilir) — kullanıcı "olduğu gibi kalsın" dedi.
 - Lig: ana yönetici Lig Ayarla → oluştur (ad, takım sayısı, takımlar + kadro, fikstür/puan kanalları), bekleyen ligde düzenle, başlat →
-  çift devreli fikstür. **Sezonda aynı anda tek lig** (bekleyen/devam eden varken ikincisi kurulamaz; DB partial unique index). **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta + puan durumu. Her takım devre başına 3 hükmen,
+  çift devreli fikstür. **Sezonda birden çok lig olabilir** (1. Lig, 2. Lig…; kullanıcı kararı 2026-09-20 — tek lig kısıtı migration 16 ile
+  kaldırıldı); bir takım sezonda tek ligde, lig adı sezonda tekil. **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta + puan durumu. Her takım devre başına 3 hükmen,
   3 erteleme hakkı (saat ayarlamadaki Hükmen Ver / Ertele sayar; cevapsızlık hükmeni saymaz).
 - Lig devam ederken (ana yönetici, lig kartı): **Takım Kapat** → slot kapalı; sırası gelmiş oynanmamış maçları hemen, sonrakiler
   her haftanın paylaşımında **hükmen 3-0** (iki taraf da kapalıysa skorsuz, sayılmaz). **Takım Geçir** → havuzdan (onaylı, ligde
@@ -67,6 +68,9 @@ bot aynı anda yalnızca bir makinede çalışır.
   Ekran görüntüsü sonuç kanalına GİTMEZ. Hükmen ve süre sonu 0-0 maçlar da aynı formatta `( Hükmen )` / `( Sonuç bildirilmedi )`.
   Takım emojisi: bot logodan sunucu emojisi oluşturur (İfadeleri Yönet izni gerekir; yoksa ad yalnız). Gol/asist/CS emojileri
   `/ayar emoji` ile (varsayılan ⚽ 🅰️ 🧤). KK videoları skor formunda değil, ayrı isteğe bağlı buton.
+  **Onayı Geri Al** (onaylı kartta, yetkili): bildirim yeniden bekler, maç puan tablosundan düşer; Skoru Düzelt + Onayla ile sonuç
+  kanalındaki **aynı mesaj düzenlenir** (`match_reports.result_message_id`). **Geç onay:** haftası kapanmış (sıradaki hafta atılmış ya da
+  lig bitmiş) bir sonuç onaylanınca o haftanın krallık görselleri (liderler + maçın adamı + haftanın takımı) "geç onay" notuyla yeniden atılır.
 - **Saat ayarlama:** hafta paylaşılınca **saat ayarlama kanalına** "N. Hafta Saat Ayarlama Başladı" + Saat Ayarla butonu. Kaptan (C1/C2)
   bu hafta oynanacak maçlarını görür (önce ertelenen, sonra haftanın maçı). Saat Teklifi Gönder (20:00–02:00, 15 dk adım, 25 seçenek) →
   teklif kanala düşer, rakip kaptanlar etiketlenir → Kabul Et / Saat Teklifi Gönder / Hükmen Ver / Ertele (ertelenen maçta ve son haftada

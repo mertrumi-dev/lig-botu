@@ -58,16 +58,13 @@ describe("lig formu", () => {
 });
 
 describe("lig yönetimi mesajı ve kartı", () => {
-  it("lig yokken yalnızca oluştur butonu; açık lig varken oluştur yok, yalnızca seçici; biten ligde ikisi de", () => {
+  it("lig yokken yalnızca oluştur butonu; lig varken (devam etse de) oluştur + seçici", () => {
     const none = buildLeagueManager(15, []);
     assert.equal(none.components.length, 1);
     const ids = (m: ReturnType<typeof buildLeagueManager>) => m.components.map((r) => (r.toJSON().components[0] as { custom_id: string }).custom_id);
-    const open = buildLeagueManager(15, [{ league, teamCount: 2 }]);
-    assert.deepEqual(ids(open), [LIG_IDS.select]);
-    assert.match(open.embeds[0]!.toJSON().description ?? "", /Süper Lig/);
-    assert.match(open.embeds[0]!.toJSON().description ?? "", /tek lig/);
-    const done = buildLeagueManager(15, [{ league: { ...league, status: "finished" }, teamCount: 2 }]);
-    assert.deepEqual(ids(done), [LIG_IDS.create, LIG_IDS.select]);
+    const some = buildLeagueManager(15, [{ league: { ...league, status: "active" }, teamCount: 2 }]);
+    assert.deepEqual(ids(some), [LIG_IDS.create, LIG_IDS.select]);
+    assert.match(some.embeds[0]!.toJSON().description ?? "", /Süper Lig/);
   });
 
   const kartal = {

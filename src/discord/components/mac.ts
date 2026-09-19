@@ -1,6 +1,8 @@
 // Maç sonucu akışı: kaptan bildirir (skor + kanıt) → onay kanalı → iki takım istatistik girer → yetkili onaylar → sonuç kanalı.
 // customId'ler: mac:bildir | mac:bildir:<maç> (haftada iki maç varsa seçim) | mac:skorform:<maç> | mac:istatistik:<bildirim> | mac:oyuncu:<bildirim>:<takım>
 //               mac:oyuncuform:<bildirim>:<takım> | mac:tamam:<bildirim>:<takım> | mac:onay:<bildirim> | mac:duzelt:<bildirim> | mac:duzeltform:<bildirim>
+//               mac:geri:<bildirim> (yetkili onayı geri alır → bildirim yeniden bekler, maç puan tablosundan düşer)
+// Geç onay: haftası kapanmış (krallık görselleri atılmış) bir sonuç onaylanınca o haftanın ödülleri yeniden hesaplanıp atılır.
 // Süre: bir haftanın sonucu/istatistiği yalnızca o hafta "son paylaşılan hafta" iken girilir; 02:00'de sıradaki hafta atılınca kapanır.
 // Ertelenen maç sıradaki haftada oynanır (play_round); "bu haftanın maçı" ona göre bulunur.
 
@@ -30,6 +32,8 @@ import {
   listReportTeams,
   listStats,
   markStatsSubmitted,
+  revokeApproval,
+  setResultMessageId,
   setReviewMessageId,
   teamGoalsEntered,
   updateReportScore,
@@ -55,6 +59,8 @@ import {
 } from "../../mac/view.ts";
 import { MEDIA_MAX_BYTES, isImageType, isVideoType, mediaExtension, parseScore, parseStat } from "../../mac/validation.ts";
 import { postResultMessage } from "../../mac/post.ts";
+import { postKings } from "../../istatistik/post.ts";
+import { findMatchById } from "../../db/matches.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { audit } from "../audit.ts";
 import { captainContext, teamRef } from "../captain.ts";
@@ -96,6 +102,7 @@ export const macHandler: ComponentHandler = {
     if (action === "onay" && interaction.isButton() && Number.isInteger(n1)) return handleApprove(interaction, ctx, n1);
     if (action === "duzelt" && interaction.isButton() && Number.isInteger(n1)) return handleFixButton(interaction, ctx, n1);
     if (action === "duzeltform" && interaction.isModalSubmit() && Number.isInteger(n1)) return handleFixForm(interaction, ctx, n1);
+    if (action === "geri" && interaction.isButton() && Number.isInteger(n1)) return handleRevoke(interaction, ctx, n1);
 
     log.warn("Geçersiz maç customId", { customId: interaction.customId, userId: interaction.user.id });
     await respond(interaction, msg.error("Bu buton geçerli değil."));
@@ -459,13 +466,25 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   log.info("Maç sonucu onaylandı", { reportId, matchId: report.matchId, by: interaction.user.id });
 
   await refreshReview(ctx, interaction.guild, reportId);
-  const warning = await postResultMessage(ctx, interaction.guild, settings, {
+  const posted = await postResultMessage(ctx, interaction.guild, settings, {
     homeTeamId: fresh.homeTeamId,
     awayTeamId: fresh.awayTeamId,
     homeScore: fresh.homeScore,
     awayScore: fresh.awayScore,
     stats: listStats(ctx.db, fresh.id),
-  });
+  }, fresh.resultMessageId);
+  if (posted.messageId) setResultMessageId(ctx.db, reportId, posted.messageId);
+  let warning = posted.warning;
+
+  // Geç onay: bu haftanın krallık görselleri zaten atıldıysa (sıradaki hafta paylaşılmış ya da lig bitmiş) yeniden hesapla ve at.
+  const late = league.status === "finished" || league.lastPostedRound > fresh.round;
+  if (late) {
+    const kingsWarnings = await postKings(ctx, interaction.guild, league, fresh.round, { late: true }).catch((err: unknown) => {
+      log.error("Geç onay: krallık güncellenemedi", { err, reportId });
+      return ["Krallık görselleri güncellenemedi."];
+    });
+    if (kingsWarnings.length > 0) warning = [warning, ...kingsWarnings].filter(Boolean).join(" · ");
+  }
   const states = listReportTeams(ctx.db, reportId);
   const missing = states.filter((t) => !t.submittedAt).map((t) => teamRef(ctx, t.teamId).name);
 
@@ -483,9 +502,45 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
     lines: [
       `**Lig:** ${league.name} · ${fresh.round}. Hafta`,
       `**Maç:** ${view.home.name} ${fresh.homeScore} - ${fresh.awayScore} ${view.away.name} (bildirim #${fresh.id})`,
+      ...(late ? ["🔁 Geç onay: haftanın krallık görselleri yeniden atıldı"] : []),
       ...(missing.length > 0 ? [`ℹ️ İstatistik girmeyen: ${missing.join(", ")}`] : []),
       ...(warning ? [`⚠️ ${warning}`] : []),
     ],
+  });
+}
+
+// ---------------------------------------------------------------- Onayı geri al (yetkili)
+
+async function handleRevoke(interaction: ButtonInteraction<"cached">, ctx: AppContext, reportId: number): Promise<void> {
+  const settings = getGuildSettings(ctx.db, interaction.guildId);
+  if (!isStaff(interaction.member, settings)) return void (await respond(interaction, NO_PERMISSION));
+  const report = findReportById(ctx.db, reportId);
+  if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
+  if (report.status !== "approved") return void (await respond(interaction, msg.info("Bu sonuç zaten onay bekliyor.")));
+  const league = findLeagueById(ctx.db, report.leagueId);
+  if (!league) return void (await respond(interaction, msg.error("Lig bulunamadı.")));
+  const match = findMatchById(ctx.db, report.matchId);
+  if (!match || match.status !== "played") return void (await respond(interaction, msg.error("Bu maç başka yoldan sonuçlanmış (hükmen); onay geri alınamaz.")));
+
+  await interaction.deferUpdate();
+  if (!revokeApproval(ctx.db, reportId)) return void (await interaction.followUp({ ...msg.info("Onay az önce geri alınmış."), ...EPHEMERAL }));
+  log.info("Maç sonucu onayı geri alındı", { reportId, matchId: report.matchId, by: interaction.user.id });
+  await refreshReview(ctx, interaction.guild, reportId);
+  const view = reviewView(ctx, findReportById(ctx.db, reportId)!, league);
+  await interaction.followUp({
+    embeds: [
+      ui.warning(
+        "Onay geri alındı",
+        `**${view.home.name} ${report.homeScore} - ${report.awayScore} ${view.away.name}** puan tablosundan düştü; bildirim yeniden onay bekliyor. **Skoru Düzelt** ile düzeltip **Onayla** deyin — sonuç kanalındaki mesaj düzenlenir${league.lastPostedRound > report.round ? ", haftanın krallık görselleri yeniden atılır" : ""}.`,
+      ),
+    ],
+    ...EPHEMERAL,
+  });
+  await audit(ctx, interaction.guild, {
+    action: "Maç sonucu onayı geri alındı",
+    actorId: interaction.user.id,
+    kind: "warning",
+    lines: [`**Lig:** ${league.name} · ${report.round}. Hafta`, `**Maç:** ${view.home.name} ${report.homeScore} - ${report.awayScore} ${view.away.name} (bildirim #${report.id})`],
   });
 }
 

@@ -1,5 +1,4 @@
 // Ligler ve lig takımları. Tekillik kuralları veritabanı kısıtlarıyla garanti edilir:
-//   - sezonda aynı anda tek bitmemiş lig (leagues_one_open_per_season)
 //   - sezon içinde bitmemiş lig adı tekil (leagues_active_name)
 //   - takım sezonda tek ligde (league_teams UNIQUE (season_id, team_application_id))
 
@@ -65,10 +64,6 @@ export class LeagueNameTakenError extends Error {
   override readonly name = "LeagueNameTakenError";
 }
 
-export class SeasonHasLeagueError extends Error {
-  override readonly name = "SeasonHasLeagueError";
-}
-
 export class TeamAlreadyInLeagueError extends Error {
   override readonly name = "TeamAlreadyInLeagueError";
   readonly teamId: number;
@@ -80,12 +75,6 @@ export class TeamAlreadyInLeagueError extends Error {
 
 export function findLeagueById(db: Database, id: number): League | null {
   const row = db.prepare(`SELECT ${COLUMNS} FROM leagues WHERE id = ?`).get(id) as Row | undefined;
-  return row ? toLeague(row) : null;
-}
-
-/** Sezonun bekleyen ya da devam eden ligi (yoksa null). Sezonda aynı anda en fazla bir tane olur. */
-export function findOpenLeague(db: Database, seasonId: number): League | null {
-  const row = db.prepare(`SELECT ${COLUMNS} FROM leagues WHERE season_id = ? AND status != 'finished'`).get(seasonId) as Row | undefined;
   return row ? toLeague(row) : null;
 }
 
@@ -299,7 +288,6 @@ function mapConstraintError(err: unknown, teamIds: readonly number[], db: Databa
   const message = (err as Error).message;
   if (message.includes("UNIQUE constraint failed")) {
     if (message.includes("leagues.name_key")) return new LeagueNameTakenError("Lig adı bu sezonda kullanılıyor.");
-    if (message.includes("leagues.season_id")) return new SeasonHasLeagueError("Bu sezonda zaten bekleyen ya da devam eden bir lig var.");
     if (message.includes("league_teams.season_id") || message.includes("league_teams.team_application_id")) {
       const taken = teamsInLeagues(db, seasonId);
       for (const id of teamIds) {

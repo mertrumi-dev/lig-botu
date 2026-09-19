@@ -2,6 +2,7 @@
 // customId'ler: mac:bildir | mac:skorform:<maç> | mac:istatistik:<bildirim> | mac:oyuncu:<bildirim>:<takım>
 //               mac:oyuncuform:<bildirim>:<takım> | mac:tamam:<bildirim>:<takım> | mac:onay:<bildirim>
 //               mac:duzelt:<bildirim> | mac:duzeltform:<bildirim> | mac:video:<bildirim>:<takım> | mac:videoform:<bildirim>:<takım>
+//               mac:geri:<bildirim> (onayı geri al — yetkili)
 
 import {
   ActionRowBuilder,
@@ -35,6 +36,7 @@ export const MAC_IDS = {
   approve: (reportId: number) => `mac:onay:${reportId}`,
   fix: (reportId: number) => `mac:duzelt:${reportId}`,
   fixForm: (reportId: number) => `mac:duzeltform:${reportId}`,
+  revoke: (reportId: number) => `mac:geri:${reportId}`,
 } as const;
 
 export const MAC_FIELDS = { score: "skor", screenshots: "goruntu", videos: "video", player: "oyuncu", goals: "gol", assists: "asist", cs: "cs" } as const;
@@ -229,7 +231,14 @@ export function buildReviewEmbed(v: ReviewView): EmbedBuilder {
 }
 
 export function buildReviewButtons(report: MatchReport): ActionRowBuilder<ButtonBuilder>[] {
-  if (report.status !== "pending") return [];
+  if (report.status !== "pending") {
+    // Onaylı: yetkili yanlış onayı geri alıp skoru düzeltebilir; yeniden onayda sonuç mesajı düzenlenir.
+    return [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(MAC_IDS.revoke(report.id)).setLabel("Onayı Geri Al").setEmoji("↩️").setStyle(ButtonStyle.Danger),
+      ),
+    ];
+  }
   return [
     new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder().setCustomId(MAC_IDS.stats(report.id)).setLabel("İstatistik Gir").setEmoji("📊").setStyle(ButtonStyle.Primary),

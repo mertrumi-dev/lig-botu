@@ -5,8 +5,7 @@ import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { openDatabase, type Database } from "../src/db/index.ts";
 import {
-  SeasonHasLeagueError,
-  findOpenLeague,
+  LeagueNameTakenError,
   TeamAlreadyInLeagueError,
   createLeague,
   findLeagueById,
@@ -94,29 +93,17 @@ describe("ligler", () => {
     assert.deepEqual([...teamsInLeagues(db, seasonId).entries()], [[teamIds[0], l.id], [teamIds[1], l.id]]);
   });
 
-  it("sezonda aynı anda tek lig: bekleyen/devam eden lig varken ikincisi kurulamaz; biten lig engel değil", () => {
-    const l = league("Süper Lig", [teamIds[0]!, teamIds[1]!]);
-    assert.equal(findOpenLeague(db, seasonId)?.id, l.id);
-    assert.throws(() => league("1. Lig", [teamIds[2]!, teamIds[3]!]), SeasonHasLeagueError, "bekleyen lig varken");
-    db.prepare("UPDATE leagues SET status = 'active' WHERE id = ?").run(l.id);
-    assert.throws(() => league("1. Lig", [teamIds[2]!, teamIds[3]!]), SeasonHasLeagueError, "devam eden lig varken");
-    assert.equal(listLeagues(db, seasonId).length, 1, "rollback");
-
-    db.prepare("UPDATE leagues SET status = 'finished' WHERE id = ?").run(l.id);
-    assert.equal(findOpenLeague(db, seasonId), null);
-    const next = league("1. Lig", [teamIds[2]!, teamIds[3]!]);
-    assert.equal(next.status, "waiting");
-    assert.equal(listLeagues(db, seasonId).length, 2);
-  });
-
-  it("aynı takımı iki ligde engeller (biten ligin takımı bile); hata iz bırakmaz", () => {
-    const l = league("Süper Lig", [teamIds[0]!, teamIds[1]!]);
-    db.prepare("UPDATE leagues SET status = 'finished' WHERE id = ?").run(l.id);
+  it("sezonda birden çok lig kurulabilir; aynı adı (büyük/küçük harf) ve aynı takımı iki ligde engeller; hata iz bırakmaz", () => {
+    league("Süper Lig", [teamIds[0]!, teamIds[1]!]);
+    assert.throws(() => league("SÜPER LİG", [teamIds[2]!, teamIds[3]!]), LeagueNameTakenError);
     assert.throws(
       () => league("1. Lig", [teamIds[2]!, teamIds[1]!]),
       (err: unknown) => err instanceof TeamAlreadyInLeagueError && err.teamId === teamIds[1],
     );
     assert.equal(listLeagues(db, seasonId).length, 1, "rollback");
+    const second = league("1. Lig", [teamIds[2]!, teamIds[3]!]);
+    assert.equal(second.status, "waiting");
+    assert.equal(listLeagues(db, seasonId).length, 2, "aynı sezonda ikinci lig");
   });
 
   it("düzenleme: bekleyen ligde takımlar değişir, kendi takımları çakışma sayılmaz, başlamış lig düzenlenmez", () => {
@@ -127,11 +114,7 @@ describe("ligler", () => {
     assert.equal(findLeagueById(db, l.id)?.fixtureChannelId, "cf2");
     assert.equal(teamsInLeagues(db, seasonId).has(teamIds[0]!), false, "çıkarılan takım serbest");
 
-    // Biten bir ligde kalan takım başka lige alınamaz.
-    db.prepare("UPDATE leagues SET status = 'finished' WHERE id = ?").run(l.id);
-    const other = league("1. Lig", [teamIds[0]!]);
-    db.prepare("UPDATE leagues SET status = 'finished' WHERE id = ?").run(other.id);
-    db.prepare("UPDATE leagues SET status = 'waiting' WHERE id = ?").run(l.id);
+    league("1. Lig", [teamIds[0]!]);
     assert.throws(
       () => updateLeague(db, l.id, { ...input, teamIds: [teamIds[1]!, teamIds[0]!] }),
       (err: unknown) => err instanceof TeamAlreadyInLeagueError && err.teamId === teamIds[0],
