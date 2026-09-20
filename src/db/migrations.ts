@@ -525,4 +525,13 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE guild_settings ADD COLUMN announce_channel_id TEXT;
     `,
   },
+  {
+    id: 24,
+    name: "potw_totw_channels",
+    sql: `
+      -- İsteğe bağlı ayrı kanallar (TPL: haftanın・oyuncusu / haftanın・takımı); boşsa krallık kanalı kullanılır.
+      ALTER TABLE guild_settings ADD COLUMN potw_channel_id TEXT;
+      ALTER TABLE guild_settings ADD COLUMN totw_channel_id TEXT;
+    `,
+  },
 ];

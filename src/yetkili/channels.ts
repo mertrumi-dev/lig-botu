@@ -1,21 +1,22 @@
 // Bot kanal ayarları kataloğu. Yetkili panelindeki "Kanal Ayarla" formları bu listeyi kullanır (tek yer).
-// Bir form en fazla 5 alan alır; bu yüzden ayarlar gruplara bölünür (genel / maç). Yeni kanal ayarı eklemek: buraya bir satır
+// Bir form en fazla 5 alan alır; bu yüzden ayarlar gruplara bölünür (genel / maç / krallık). Yeni kanal ayarı eklemek: buraya bir satır
 // (ve settings.ts'e sütun) ekle; grubun 5'i aşmadığından emin ol.
 
 import { PermissionFlagsBits } from "discord.js";
 import type { SettingKey } from "../db/settings.ts";
 
-export type ChannelGroup = "genel" | "mac";
+export type ChannelGroup = "genel" | "mac" | "krallik";
 
 export const CHANNEL_GROUPS: Record<ChannelGroup, { readonly label: string; readonly description: string }> = {
   genel: { label: "Genel kanallar", description: "Yetkili, log, ID, kurallar ve duyuru kanalları" },
-  mac: { label: "Maç kanalları", description: "Sonuç onay, sonuçlar, saat ayarlama, günün maçları, krallık" },
+  mac: { label: "Maç kanalları", description: "Sonuç onay, sonuçlar, saat ayarlama, günün maçları" },
+  krallik: { label: "Krallık kanalları", description: "Krallık (liderler); isteğe bağlı ayrı haftanın oyuncusu / haftanın takımı kanalları" },
 };
 
 export interface ChannelSetting {
   readonly key: Extract<
     SettingKey,
-    "staffChannelId" | "logChannelId" | "idChannelId" | "resultReviewChannelId" | "resultsChannelId" | "scheduleChannelId" | "dailyMatchesChannelId" | "kingsChannelId" | "rulesChannelId" | "announceChannelId"
+    "staffChannelId" | "logChannelId" | "idChannelId" | "resultReviewChannelId" | "resultsChannelId" | "scheduleChannelId" | "dailyMatchesChannelId" | "kingsChannelId" | "rulesChannelId" | "announceChannelId" | "potwChannelId" | "totwChannelId"
   >;
   readonly group: ChannelGroup;
   readonly label: string;
@@ -40,7 +41,9 @@ export const CHANNEL_SETTINGS: readonly ChannelSetting[] = [
   { key: "resultsChannelId", group: "mac", label: "Maç sonuçları kanalı", description: "Onaylanan sonuçlar istatistikleriyle burada yayınlanır.", needs: WITH_FILES },
   { key: "scheduleChannelId", group: "mac", label: "Saat ayarlama kanalı", description: "Haftalık Saat Ayarla mesajı; her maç için konu (thread) açılır, teklifler orada.", needs: WITH_THREADS },
   { key: "dailyMatchesChannelId", group: "mac", label: "Günün maçları kanalı", description: "Kesinleşen maç saatleri ve ertelemeler.", needs: VIEW_SEND_EMBED },
-  { key: "kingsChannelId", group: "mac", label: "Krallık kanalı", description: "Her gün fikstürle birlikte istatistik liderleri, maçın adamı, haftanın takımı.", needs: WITH_FILES },
+  { key: "kingsChannelId", group: "krallik", label: "Krallık kanalı", description: "Her gün fikstürle gol/asist/CS kralları; ayrı kanal yoksa maçın adamı ve haftanın takımı da.", needs: WITH_FILES },
+  { key: "potwChannelId", group: "krallik", label: "Haftanın oyuncusu kanalı (isteğe bağlı)", description: "Maçın adamı görseli buraya düşer; boşsa krallık kanalına.", needs: WITH_FILES, optional: true },
+  { key: "totwChannelId", group: "krallik", label: "Haftanın takımı kanalı (isteğe bağlı)", description: "Haftanın takımı görseli buraya düşer; boşsa krallık kanalına.", needs: WITH_FILES, optional: true },
 ];
 
 export function channelSettingsOf(group: ChannelGroup): ChannelSetting[] {
@@ -48,5 +51,5 @@ export function channelSettingsOf(group: ChannelGroup): ChannelSetting[] {
 }
 
 export function isChannelGroup(raw: string | undefined): raw is ChannelGroup {
-  return raw === "genel" || raw === "mac";
+  return raw === "genel" || raw === "mac" || raw === "krallik";
 }

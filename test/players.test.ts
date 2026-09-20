@@ -150,6 +150,8 @@ describe("guild ayarları", () => {
         rulesChannelId: null,
         rulesMessageId: null,
         announceChannelId: null,
+        potwChannelId: null,
+        totwChannelId: null,
       });
       setGuildSetting(db, GUILD, "staffChannelId", "c1");
       setGuildSetting(db, GUILD, "registeredRoleId", "r1");
@@ -178,6 +180,8 @@ describe("guild ayarları", () => {
         rulesChannelId: null,
         rulesMessageId: null,
         announceChannelId: null,
+        potwChannelId: null,
+        totwChannelId: null,
       });
     } finally {
       db.close();

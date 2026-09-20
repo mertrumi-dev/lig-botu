@@ -127,10 +127,12 @@ describe("kanal ayarları formu", () => {
     rulesChannelId: null,
     rulesMessageId: null,
     announceChannelId: null,
+    potwChannelId: null,
+    totwChannelId: "c9",
   };
   type Comp = { component: { type: number; custom_id: string; required?: boolean; default_values?: Array<{ id: string }> } };
-  const comps = (group: "genel" | "mac") => buildChannelsModal(settings, group).toJSON().components as unknown as Comp[];
-  const rows = (group: "genel" | "mac") => comps(group).map((c) => [c.component.type, c.component.custom_id, (c.component.default_values ?? []).map((d) => d.id)]);
+  const comps = (group: "genel" | "mac" | "krallik") => buildChannelsModal(settings, group).toJSON().components as unknown as Comp[];
+  const rows = (group: "genel" | "mac" | "krallik") => comps(group).map((c) => [c.component.type, c.component.custom_id, (c.component.default_values ?? []).map((d) => d.id)]);
 
   it("her grup için kanal seçicileri üretir (en fazla 5), mevcut kanal seçili gelir; duyuru kanalı isteğe bağlı", () => {
     assert.deepEqual(rows("genel"), [
@@ -148,12 +150,17 @@ describe("kanal ayarları formu", () => {
       [ComponentType.ChannelSelect, "resultsChannelId", ["c5"]],
       [ComponentType.ChannelSelect, "scheduleChannelId", ["c6"]],
       [ComponentType.ChannelSelect, "dailyMatchesChannelId", []],
-      [ComponentType.ChannelSelect, "kingsChannelId", []],
     ]);
-    assert.ok(rows("genel").length <= 5 && rows("mac").length <= 5, "Discord form sınırı");
+    assert.deepEqual(rows("krallik"), [
+      [ComponentType.ChannelSelect, "kingsChannelId", []],
+      [ComponentType.ChannelSelect, "potwChannelId", []],
+      [ComponentType.ChannelSelect, "totwChannelId", ["c9"]],
+    ]);
+    assert.equal(comps("krallik").find((c) => c.component.custom_id === "totwChannelId")!.component.required, false, "haftanın takımı kanalı isteğe bağlı");
+    assert.ok(rows("genel").length <= 5 && rows("mac").length <= 5 && rows("krallik").length <= 5, "Discord form sınırı");
   });
-  it("grup seçici iki buton verir", () => {
+  it("grup seçici üç buton verir", () => {
     const row = buildChannelGroupChooser().components[0]!.toJSON();
-    assert.deepEqual(row.components.map((c) => (c as { custom_id: string }).custom_id), ["yetkili:kanal:genel", "yetkili:kanal:mac"]);
+    assert.deepEqual(row.components.map((c) => (c as { custom_id: string }).custom_id), ["yetkili:kanal:genel", "yetkili:kanal:mac", "yetkili:kanal:krallik"]);
   });
 });

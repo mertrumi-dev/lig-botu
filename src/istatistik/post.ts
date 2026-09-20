@@ -1,8 +1,9 @@
 // Krallık kanalı paylaşımı: her gün fikstürle birlikte (biten haftanın onaylı sonuçlarından) istatistik liderleri (gol / asist / CS),
 // maçın adamı ve haftanın takımı görselleri. Veri yoksa (ilk hafta, hiç istatistik girilmemiş) görsel atılmaz.
+// Maçın adamı / haftanın takımı için ayrı kanal ayarlıysa (TPL: haftanın・oyuncusu / haftanın・takımı) oraya, yoksa krallık kanalına düşer.
 // Gönderim hataları işlemi durdurmaz; uyarı listesi döner ve dosya loguna yazılır.
 
-import { AttachmentBuilder, type Guild } from "discord.js";
+import { AttachmentBuilder, type Guild, type MessageCreateOptions } from "discord.js";
 import type { League } from "../db/leagues.ts";
 import { getSeasonById } from "../db/seasons.ts";
 import { getGuildSettings } from "../db/settings.ts";
@@ -17,15 +18,27 @@ import { leagueTotals, roundTotals, type PlayerTotals } from "./stats.ts";
 const LEADER_LABEL: Record<LeaderKind, string> = { goals: "Gol Kralı", assists: "Asist Kralı", cleanSheets: "CS Kralı" };
 const LEADER_FILE: Record<LeaderKind, string> = { goals: "gol-krali.png", assists: "asist-krali.png", cleanSheets: "cs-krali.png" };
 
+type Sendable = { send(options: MessageCreateOptions): Promise<unknown> };
+
 function line(p: PlayerTotals | null): string {
   return p ? `**${p.gameName}** (${p.teamName})` : "—";
+}
+
+async function sendableChannel(guild: Guild, id: string | null): Promise<Sendable | null> {
+  if (!id) return null;
+  try {
+    const ch = await guild.channels.fetch(id);
+    return ch && ch.isTextBased() && ch.isSendable() ? ch : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Krallık kanalına günün görsellerini atar; uyarı metinlerini döner (boş → sorun yok). `late`: geç onay sonrası yeniden hesap. */
 export async function postKings(ctx: AppContext, guild: Guild, league: League, playedRound: number, opts: { late?: boolean } = {}): Promise<string[]> {
   const lateNote = opts.late ? ` · 🔁 geç onay sonrası güncellendi` : "";
   const settings = getGuildSettings(ctx.db, guild.id);
-  if (!settings.kingsChannelId) return ["Krallık kanalı ayarlı değil (Kanal Ayarla → Maç kanalları); istatistik görselleri atılmadı."];
+  if (!settings.kingsChannelId) return ["Krallık kanalı ayarlı değil (Kanal Ayarla → Krallık kanalları); istatistik görselleri atılmadı."];
   const totals = leagueTotals(ctx.db, league.id);
   if (totals.length === 0) {
     log.info("Krallık: henüz istatistik yok, görsel atılmadı", { leagueId: league.id, playedRound });
@@ -34,15 +47,18 @@ export async function postKings(ctx: AppContext, guild: Guild, league: League, p
   const seasonNumber = getSeasonById(ctx.db, league.seasonId)?.number ?? 0;
   const warnings: string[] = [];
 
-  let channel;
-  try {
-    channel = await guild.channels.fetch(settings.kingsChannelId);
-  } catch {
-    channel = null;
-  }
-  if (!channel || !channel.isTextBased() || !channel.isSendable()) return ["Krallık kanalı bulunamadı ya da bot yazamıyor."];
+  const kings = await sendableChannel(guild, settings.kingsChannelId);
+  if (!kings) return ["Krallık kanalı bulunamadı ya da bot yazamıyor."];
+  // Ayrı kanal ayarlı ama yazılamıyorsa uyarı verilir, görsel krallık kanalına düşer.
+  const channelFor = async (id: string | null, label: string): Promise<Sendable> => {
+    if (!id) return kings;
+    const ch = await sendableChannel(guild, id);
+    if (ch) return ch;
+    warnings.push(`${label} kanalı bulunamadı ya da bot yazamıyor; görsel krallık kanalına atıldı.`);
+    return kings;
+  };
 
-  // 1) İstatistik liderleri (sezon toplamı)
+  // 1) İstatistik liderleri (sezon toplamı) → krallık kanalı
   try {
     const files: AttachmentBuilder[] = [];
     const captions: string[] = [];
@@ -53,20 +69,21 @@ export async function postKings(ctx: AppContext, guild: Guild, league: League, p
       captions.push(`${LEADER_LABEL[kind]}: ${line(rows[0]!)} — ${rows[0]![kind]}`);
     }
     if (files.length > 0) {
-      await channel.send({ content: [`📊 **${league.name} — İstatistik Liderleri** · ${playedRound}. hafta sonrası${lateNote}`, ...captions].join("\n"), files });
+      await kings.send({ content: [`📊 **${league.name} — İstatistik Liderleri** · ${playedRound}. hafta sonrası${lateNote}`, ...captions].join("\n"), files });
     }
   } catch (err) {
     log.error("Krallık: liderler gönderilemedi", { err, leagueId: league.id });
     warnings.push("İstatistik liderleri görseli gönderilemedi.");
   }
 
-  // 2) Maçın adamı + haftanın takımı (biten haftanın istatistikleri)
+  // 2) Maçın adamı + haftanın takımı (biten haftanın istatistikleri) → ayrı kanal ayarlıysa oraya
   const week = roundTotals(ctx.db, league.id, playedRound);
   const mvp = playerOfWeek(week);
   if (mvp) {
     try {
       const png = await renderMvpImage({ seasonNumber, player: mvp, avatarPath: uploadAbsolutePath(ctx.config.dataDir, mvp.avatarPath) });
-      await channel.send({
+      const target = await channelFor(settings.potwChannelId, "Haftanın oyuncusu");
+      await target.send({
         content: `⭐ **${playedRound}. Haftanın Adamı:** ${line(mvp)} — ${mvp.goals} gol · ${mvp.assists} asist · ${mvp.cleanSheets} CS${lateNote}`,
         files: [new AttachmentBuilder(png, { name: "macin-adami.png" })],
       });
@@ -81,7 +98,8 @@ export async function postKings(ctx: AppContext, guild: Guild, league: League, p
       const png = await renderTeamOfWeekImage({ seasonNumber, team });
       const lines = POSITION_KEYS.map((p) => `${POSITIONS[p].short}: ${line(team.starters[p])} · yedek: ${line(team.subs[p])}`);
       const missing = week.filter((p) => p.position === null).length;
-      await channel.send({
+      const target = await channelFor(settings.totwChannelId, "Haftanın takımı");
+      await target.send({
         content: [`🏆 **${playedRound}. Haftanın Takımı**${lateNote}`, ...lines, ...(missing > 0 ? [`⚠️ Mevkisi kayıtlı olmayan ${missing} oyuncu değerlendirilemedi (yetkili paneli → Oyuncu Güncelle → Mevki).`] : [])].join("\n"),
         files: [new AttachmentBuilder(png, { name: "haftanin-takimi.png" })],
       });

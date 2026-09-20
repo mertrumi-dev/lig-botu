@@ -45,7 +45,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   sezonda tek takımda. Kapanışta toplu onay; onayda takım rolü (logo rol ikonu — sunucu Boost 2+ ise), rol kadroya, kaptan rolü C1/C2'ye.
 - Yetki: kişiye verilir. Ana yönetici = sunucu sahibi + `/ayar ana-yonetici`. Panelden Yetki Yönet (oyuncu-duzenle, takim-duzenle).
   Onay/red yetkisi = yetkili rolü veya Sunucuyu Yönet. Kanallar panelden Kanal Ayarla (form 5 alan sınırı → **Genel** / **Maç**
-  kanalları iki form); `/ayar` yalnızca roller.
+  kanalları iki form + **Krallık** kanalları); `/ayar` yalnızca roller. İsteğe bağlı kanallar (duyuru, haftanın oyuncusu/takımı) formda boş bırakılabilir.
 - Discord kişi seçici filtrelenemez (kayıtsızlar listede görünür, gönderimde reddedilir) — kullanıcı "olduğu gibi kalsın" dedi.
 - **Takım adı / logo (yetkili, 2026-09-20; TPL pl・duyuru pratiği):** yetkili paneli → Takım Adı / Logo → takım seç → form (ad, isteğe bağlı
   logo). Bekleyen ya da onaylı takımda (`updateTeamIdentity`); onaylıda rol adı/ikonu güncellenir, logo değiştiyse eski emoji silinir
@@ -126,6 +126,8 @@ bot aynı anda yalnızca bir makinede çalışır.
   (mevki başına 2: ilk 4 sahada, 4 yedek soldaki şeritlerde; kaleci CS → gol → asist, diğerleri gol+asist+CS → gol → asist; mevkisiz ya da
   istatistiksiz oyuncu giremez). Veri yoksa görsel atılmaz. Şablonlar `assets/brand/*-sablon.jpg`; koordinatlar `src/istatistik/image.ts`.
   Onay bekleyen bildirimlerin istatistikleri o günün görsellerine girmez (sonuç sistemiyle aynı mantık). 4v4: takım ilk 4 + yedekler.
+  **Kanallar (2026-09-20):** Kanal Ayarla → Krallık kanalları: krallık (zorunlu) + isteğe bağlı haftanın oyuncusu (`potw_channel_id`) ve
+  haftanın takımı (`totw_channel_id`) kanalları (TPL'deki ayrı kanallar); boşsa hepsi krallık kanalına.
 
 ## Sunucu (2026-09-18'den itibaren bot burada çalışır)
 
