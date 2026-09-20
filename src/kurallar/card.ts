@@ -1,5 +1,7 @@
 // Kural kartı: tüm süreler, haklar ve kurallar tek sabit mesajda. Sayılar kodun sabitlerinden gelir; kural değişince kart
 // "Kural Kartı" butonuyla yenilenir (kurallar kanalında aynı mesaj düzenlenir).
+// Oyun kuralları ve disiplin maddeleri TPL kural kitabından (lig kuralları kanalı, 2026-09-20); bot bunları uygulamaz, yetkili uygular.
+// Discord sınırı: bir mesajdaki tüm embed'ler toplam 6000 karakter (testte kontrol edilir).
 
 import { EmbedBuilder, type Guild } from "discord.js";
 import { getGuildSettings, setGuildSetting } from "../db/settings.ts";
@@ -45,9 +47,46 @@ export function buildRulesEmbeds(): EmbedBuilder[] {
         "**Kaptan görevleri:** saat ayarlamayı yürütmek, sonucu süresinde bildirmek, istatistikleri girmek, rakip teyidini yapmak.",
       ].join("\n\n"),
     )
-    .setFooter({ text: "TPL Lig Botu · Kural kartı bot tarafından üretilir; sayılar botun kurallarıyla aynıdır." })
+    .setFooter({ text: "TPL Lig Botu · Kural kartı bot tarafından üretilir; sayılar botun kurallarıyla aynıdır." });
+  const oyun = new EmbedBuilder()
+    .setColor(UI_COLORS.warning)
+    .setTitle("📜 TPL Kural Kartı — Oyun Kuralları")
+    .setDescription(
+      [
+        "**Maç:** 4v4 sahası, 2 devre **7+7 dk**; devre arası ve duraklatma **2 dk**; her yarıda takım başına toplam **3 P**. Odada takım başına en fazla 7 oyuncu; iki takım kaptanının da hakem yetkisi olur (odayı tarafsız hakem kurduysa taraflara hakemlik verilmez).",
+        "**Kadro:** takım listesinde olmayan (kaçak) oyuncu oynatan takım **3-0 hükmen** kaybeder; kaçak oyuncu ve kaptanı disiplin cezası alır. Rakip 3 kişiyse maç oynanır; 3'ün altına düşerse maçın bitmesi beklenir ve skor ekran görüntüsü alınır. Rakip 3 kişiyle oynuyorsa en fazla **5 gol** sayılır. Bir takım 2 kişi kalırsa otomatik P (2 dk).",
+        "**Oda düzeni:** sabote eden / rahatsızlık veren oyuncu önce uyarılır, sürerse odadan çıkarılabilir. \"4 kuralı\"nı ihlal eden oyuncuya kaptanlar kırmızı kart verebilir; yanlış kırmızı kart veren taraf hükmen mağlup sayılır. Fair-play zorunlu değildir; zorla yaptırılırsa taraf hükmen mağlup. FP dışı hareketle atılan gol geçersiz sayılabilir.",
+        "**Kanıt:** her iki yarının ekran görüntüsü zorunludur (sonuç formu ister). **KK** (kendi kalesine) golleri video paylaşılmadıkça geçersiz sayılabilir (yetkili kararı; Skoru Düzelt). Dini/ailevi hakarette ekran görüntüsü alınıp yetkiliye iletilir.",
+        "**Diğer:** Türk olmayan takımlarla ilk yarı rakibin inisiyatifiyle EU, ikinci yarı TR sunucusunda oynanır. Bir sorun olursa **İtiraz Et** ya da yetkiliye ulaş.",
+      ].join("\n\n"),
+    );
+  const disiplin = new EmbedBuilder()
+    .setColor(UI_COLORS.error)
+    .setTitle("📜 TPL Kural Kartı — Disiplin (yetkili uygular)")
+    .setDescription(
+      [
+        "Cezalar mevcut sezon programından **maç/sezon men** olarak verilir:",
+        "• Alaycı ifade: 1 maç · Tarafa hakaret/küfür: 1-2 maç · Değerlere hakaret: 2-3 maç · Dinî/millî değerlere hakaret: 6 maç",
+        "• Maç odasını sabote etme/girişimi: 2-6 maç · Belirtilmemiş ID ile oynamak: 5 maç",
+        "• Takım kapatmak: mevcut + sonraki sezon (2 sezon) · Takımında olmayan oyuncuyu oynatmak (kaptana): 1 sezon · Takımda olmadan oynamak: 1 sezon",
+        "• Maç bitmeden odayı resetlemek: 1 sezon · Fesih/ZF olmadan takımdan ayrılmak: 1 sezon · Fake (onaysız) hesapla oynamak: 1 sezon",
+        "-# TPL Yönetim Kurulu bu maddeleri düzenleme ve değiştirme hakkını saklı tutar.",
+      ].join("\n"),
+    )
+    .setFooter({ text: "TPL Lig Botu · Oyun kuralları ve disiplin: TPL kural kitabı" })
     .setTimestamp();
-  return [takvim, sonuc];
+  return [takvim, sonuc, oyun, disiplin];
+}
+
+/** Discord: bir mesajdaki embed'lerin toplam metni 6000 karakteri aşamaz. */
+export const EMBEDS_TOTAL_MAX = 6000;
+
+/** Embed'lerin Discord'un saydığı metin uzunluğu (başlık + açıklama + alanlar + altbilgi). (saf) */
+export function embedsLength(embeds: readonly EmbedBuilder[]): number {
+  return embeds.reduce((sum, e) => {
+    const d = e.toJSON();
+    return sum + (d.title?.length ?? 0) + (d.description?.length ?? 0) + (d.footer?.text.length ?? 0) + (d.fields ?? []).reduce((s, f) => s + f.name.length + f.value.length, 0);
+  }, 0);
 }
 
 /** Kurallar kanalına kartı atar ya da mevcut mesajı düzenler; sabitlemeyi dener. Uyarı metni döner (null → tamam). */

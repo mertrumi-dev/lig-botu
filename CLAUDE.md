@@ -47,6 +47,9 @@ bot aynı anda yalnızca bir makinede çalışır.
   Onay/red yetkisi = yetkili rolü veya Sunucuyu Yönet. Kanallar panelden Kanal Ayarla (form 5 alan sınırı → **Genel** / **Maç**
   kanalları iki form + **Krallık** kanalları); `/ayar` yalnızca roller. İsteğe bağlı kanallar (duyuru, haftanın oyuncusu/takımı) formda boş bırakılabilir.
 - Discord kişi seçici filtrelenemez (kayıtsızlar listede görünür, gönderimde reddedilir) — kullanıcı "olduğu gibi kalsın" dedi.
+- **Kural kartı (yetkili paneli → Kural Kartı; 2026-09-20):** kurallar kanalında sabit 4 embed: takvim/saat (sayılar koddan), sonuç/itiraz/
+  sıralama, **oyun kuralları** ve **disiplin** (TPL kural kitabı metni; bot uygulamaz, yetkili uygular). Toplam ≤ 6000 karakter (test).
+  Men cezası defteri yok (kullanıcı kararı "4 yapma"); KK videosu isteğe bağlı (kart: "geçersiz sayılabilir, yetkili kararı").
 - **Takım adı / logo (yetkili, 2026-09-20; TPL pl・duyuru pratiği):** yetkili paneli → Takım Adı / Logo → takım seç → form (ad, isteğe bağlı
   logo). Bekleyen ya da onaylı takımda (`updateTeamIdentity`); onaylıda rol adı/ikonu güncellenir, logo değiştiyse eski emoji silinir
   (yenisi ilk sonuçta oluşur), yetkili kanalındaki kart yenilenir ve **duyuru kanalına** "X takım adını ve logosunu Y olarak güncellemiştir"
