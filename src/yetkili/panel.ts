@@ -1,6 +1,6 @@
 // Yetkili panelinin görünümü (embed + butonlar) ve formları. Tek yerde üretilir.
 // customId'ler: yetkili:yetki | yetkili:yetkiform | yetkili:liste | yetkili:oyuncu | yetkili:oyuncuform
-//               yetkili:takim | yetkili:takimsec | yetkili:takimform:<id> | yetkili:kanal | yetkili:kanalform (genel kanallar)
+//               yetkili:takim | yetkili:takimsec | yetkili:takimform:<id> | yetkili:kanal | yetkili:kanal:<grup> | yetkili:kanalform:<grup>
 //               yetkili:takimad | yetkili:takimadsec | yetkili:takimadform:<id> (takım adı / logo değişikliği)
 
 import {
@@ -26,7 +26,8 @@ import { GAME_NAME_MAX } from "../kayit/validation.ts";
 import { LOGO_MAX_BYTES, PLAYERS_MAX, PLAYERS_MIN, TEAM_NAME_MAX, TEAM_NAME_MIN } from "../takim/validation.ts";
 import { LIG_IDS } from "../lig/panel.ts";
 import { TRANSFER_IDS } from "../transfer/view.ts";
-import { CHANNEL_SETTINGS } from "./channels.ts";
+import { ELO_IDS } from "../elo/view.ts";
+import { CHANNEL_GROUPS, channelSettingsOf, type ChannelGroup } from "./channels.ts";
 import { PERMISSIONS, PERMISSION_KEYS } from "./permissions.ts";
 
 export const YETKILI_IDS = {
@@ -42,7 +43,8 @@ export const YETKILI_IDS = {
   teamIdentitySelect: "yetkili:takimadsec",
   teamIdentityForm: (appId: number) => `yetkili:takimadform:${appId}`,
   channels: "yetkili:kanal",
-  channelsForm: "yetkili:kanalform",
+  channelsGroup: (group: ChannelGroup) => `yetkili:kanal:${group}`,
+  channelsForm: (group: ChannelGroup) => `yetkili:kanalform:${group}`,
   rules: "yetkili:kurallar",
 } as const;
 
@@ -78,10 +80,11 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         `🏷️ **Takım Adı / Logo** — takımın adını ve/veya logosunu değiştirir; rol adı/ikonu güncellenir, onaylı takımda duyuru kanalına duyurulur *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         "🔑 **Yetki Yönet** — bir kişiye bot yetkilerini verir/alır *(yalnızca ana yönetici)*",
         "📋 **Yetkili Listesi** — kimde hangi yetki var *(yalnızca ana yönetici)*",
-        "📡 **Kanal Ayarla** — sunucu geneli kanallar: yetkili, log, ID, kurallar *(yalnızca ana yönetici)*. Maç, krallık ve duyuru kanalları her ligin kendi kartında (**Kanallar**).",
+        "📡 **Kanal Ayarla** — sunucu geneli kanallar: genel (yetkili, log, ID, kurallar) ve ELO/Ranked (Rush kuyruk, Ranked lobi, maç, sonuç, liderlik) *(yalnızca ana yönetici)*. Maç, krallık, duyuru ve transfer kanalları her ligin kendi kartında (**Kanallar**).",
         "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, kanallarını ayarla, ligi başlat, kapat/arşivle *(yalnızca ana yönetici)*",
         "📜 **Kural Kartı** — kurallar kanalındaki sabit kural kartını atar/yeniler *(yalnızca ana yönetici)*",
         `🛠️ **Zorunlu Transfer / Zorunlu Fesih** — sezon içinde de: oyuncuyu bir takıma zorla geçirir (takımı varsa önce feshedilir) ya da takımından çıkarır; transfer/fesih kanalına yansır *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
+        "⚡ **ELO Panellerini Kur** — Rush kuyruk mesajı, Ranked lobi paneli ve liderlik tablosunu ayarlı kanallara atar/yeniler *(ana yönetici)* · **ELO Ceza** — puan/yasak *(yetkili)* · **ELO Sezonunu Sıfırla** *(ana yönetici)*",
         "",
         "Yetkisi olmayan kişi butona bastığında **Yetki yok** görür.",
       ].join("\n"),
@@ -104,7 +107,12 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
     new ButtonBuilder().setCustomId(TRANSFER_IDS.forced).setLabel("Zorunlu Transfer").setEmoji("🛠️").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(TRANSFER_IDS.forcedRelease).setLabel("Zorunlu Fesih").setEmoji("📤").setStyle(ButtonStyle.Secondary),
   );
-  return { embeds: [embed], components: [actions, admin, transfer] };
+  const elo = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(ELO_IDS.setup).setLabel("ELO Panellerini Kur").setEmoji("⚡").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(ELO_IDS.penalty).setLabel("ELO Ceza").setEmoji("⚠️").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(ELO_IDS.reset).setLabel("ELO Sezonunu Sıfırla").setEmoji("🔄").setStyle(ButtonStyle.Secondary),
+  );
+  return { embeds: [embed], components: [actions, admin, transfer, elo] };
 }
 
 /** Oyuncu isim/ID/mevki formu: oyuncu seç; alanlar isteğe bağlı (boş bırakılan değişmez, en az biri dolu olmalı). */
@@ -261,10 +269,24 @@ export function buildTeamIdentityModal(app: TeamApplication): ModalBuilder {
     );
 }
 
-/** Sunucu geneli kanal ayarları formu: her ayar için bir kanal seçici; mevcut kanal seçili gelir. (Lig kanalları: lig kartı → Kanallar.) */
-export function buildChannelsModal(settings: GuildSettings): ModalBuilder {
-  const modal = new ModalBuilder().setCustomId(YETKILI_IDS.channelsForm).setTitle("Kanal Ayarla — Genel kanallar");
-  for (const s of CHANNEL_SETTINGS) {
+/** Kanal Ayarla: önce grup seçilir (bir form en fazla 5 alan alır). */
+export function buildChannelGroupChooser(): { embeds: EmbedBuilder[]; components: ActionRowBuilder<ButtonBuilder>[] } {
+  const groups = Object.entries(CHANNEL_GROUPS) as Array<[ChannelGroup, { label: string; description: string }]>;
+  const embed = new EmbedBuilder()
+    .setColor(PANEL_COLOR)
+    .setTitle("📡 Kanal Ayarla")
+    .setDescription([...groups.map(([, g]) => `**${g.label}** — ${g.description}`), "", "Lige özel kanallar (maç, krallık, duyuru, transfer): lig kartı → **Kanallar**."].join("\n"))
+    .setFooter({ text: "TPL Lig Botu" });
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    ...groups.map(([key, g]) => new ButtonBuilder().setCustomId(YETKILI_IDS.channelsGroup(key)).setLabel(g.label).setStyle(ButtonStyle.Primary)),
+  );
+  return { embeds: [embed], components: [row] };
+}
+
+/** Sunucu geneli kanal ayarları formu (grup): her ayar için kanal seçici; mevcut kanal seçili gelir; isteğe bağlılar boş bırakılabilir. */
+export function buildChannelsModal(settings: GuildSettings, group: ChannelGroup): ModalBuilder {
+  const modal = new ModalBuilder().setCustomId(YETKILI_IDS.channelsForm(group)).setTitle(`Kanal Ayarla — ${CHANNEL_GROUPS[group].label}`.slice(0, 45));
+  for (const s of channelSettingsOf(group)) {
     const select = new ChannelSelectMenuBuilder()
       .setCustomId(s.key)
       .setChannelTypes(ChannelType.GuildText)
@@ -272,6 +294,7 @@ export function buildChannelsModal(settings: GuildSettings): ModalBuilder {
       .setMaxValues(1);
     const current = settings[s.key];
     if (current) select.setDefaultChannels(current);
+    if (s.optional) select.setRequired(false);
     modal.addLabelComponents(new LabelBuilder().setLabel(s.label).setDescription(s.description).setChannelSelectMenuComponent(select));
   }
   return modal;

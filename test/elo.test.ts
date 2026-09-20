@@ -1,0 +1,239 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, beforeEach, describe, it } from "node:test";
+import {
+  EloError,
+  acceptParty,
+  activePartyOf,
+  addPenalty,
+  banUntil,
+  cancelEloMatch,
+  closeParty,
+  createEloMatch,
+  createParty,
+  expireIdleQueue,
+  finalizeEloMatch,
+  findEloMatch,
+  findParty,
+  getRating,
+  joinRushQueue,
+  leaderboard,
+  leaveQueue,
+  listQueue,
+  matchPlayers,
+  matchesToday,
+  openMatchOf,
+  partyReady,
+  rankOf,
+  recentMatchesOf,
+  reportEloMatch,
+  resetEloSeason,
+  searchingParties,
+  startSearching,
+  stopSearching,
+  voteEloMatch,
+} from "../src/db/elo.ts";
+import { openDatabase, type Database } from "../src/db/index.ts";
+import { approve, insertPending } from "../src/db/players.ts";
+import { shouldAutoFinalize } from "../src/elo/flow.ts";
+import { K_FACTOR, K_PLACEMENT, balancedTeams, expectedScore, levelFor, matchRange, ratingDeltas } from "../src/elo/rating.ts";
+import { buildLeaderboardMessage, buildLobbyCard, buildMatchCard, buildRushQueueMessage } from "../src/elo/view.ts";
+import { setLevel } from "../src/logger.ts";
+
+const GUILD = "1000";
+
+describe("elo matematiği (saf)", () => {
+  it("beklenti, K faktörü ve takım ortalamasına göre değişim", () => {
+    assert.equal(expectedScore(1000, 1000), 0.5);
+    assert.ok(expectedScore(1200, 1000) > 0.75);
+    const red = [{ playerId: 1, rating: 1000, matches: 20 }, { playerId: 2, rating: 1000, matches: 20 }];
+    const blue = [{ playerId: 3, rating: 1000, matches: 0 }, { playerId: 4, rating: 1000, matches: 20 }];
+    const d = ratingDeltas(red, blue, "red");
+    assert.equal(d.get(1), K_FACTOR / 2, "eşit takımlar: kazanan +16");
+    assert.equal(d.get(3), -K_PLACEMENT / 2, "yerleşme K'sı: kaybeden −24");
+    assert.equal(d.get(4), -K_FACTOR / 2);
+    // Güçlü rakibi yenmek daha çok kazandırır.
+    const strong = ratingDeltas([{ playerId: 1, rating: 900, matches: 20 }], [{ playerId: 2, rating: 1200, matches: 20 }], "red");
+    assert.ok(strong.get(1)! > 25 && strong.get(2)! < -25);
+    assert.equal(ratingDeltas([{ playerId: 1, rating: 2000, matches: 20 }], [{ playerId: 2, rating: 1000, matches: 20 }], "red").get(1), 1, "en az ±1");
+  });
+  it("seviye eşikleri ve eşleşme aralığı", () => {
+    assert.equal(levelFor(1000), 4);
+    assert.equal(levelFor(700), 1);
+    assert.equal(levelFor(1600), 10);
+    assert.equal(matchRange(0), 150);
+    assert.equal(matchRange(3.5), 450);
+    assert.equal(matchRange(60), 1000);
+  });
+  it("dengeli takım: her takımda 1 kaleci, ELO toplamları en yakın", () => {
+    const players = [
+      { playerId: 1, rating: 1200, matches: 5, position: "gk" as const }, { playerId: 2, rating: 800, matches: 5, position: "gk" as const },
+      { playerId: 3, rating: 1300, matches: 5, position: "fw" as const }, { playerId: 4, rating: 1100, matches: 5, position: "fw" as const },
+      { playerId: 5, rating: 1000, matches: 5, position: "fw" as const }, { playerId: 6, rating: 900, matches: 5, position: "fw" as const },
+      { playerId: 7, rating: 1000, matches: 5, position: "fw" as const }, { playerId: 8, rating: 700, matches: 5, position: "fw" as const },
+    ];
+    const t = balancedTeams(players);
+    assert.equal(t.red.length, 4);
+    assert.equal(t.blue.length, 4);
+    const gk = (ids: number[]) => ids.filter((id) => players.find((p) => p.playerId === id)!.position === "gk").length;
+    assert.equal(gk(t.red), 1);
+    assert.equal(gk(t.blue), 1);
+    const sum = (ids: number[]) => ids.reduce((s, id) => s + players.find((p) => p.playerId === id)!.rating, 0);
+    assert.equal(Math.abs(sum(t.red) - sum(t.blue)), 0, "toplam 8000 → 4000/4000 mümkün");
+    assert.throws(() => balancedTeams(players.slice(0, 7)));
+  });
+});
+
+describe("elo deposu", () => {
+  let dir: string;
+  let db: Database;
+  const ids: number[] = [];
+  before(() => {
+    setLevel("error");
+    dir = mkdtempSync(join(tmpdir(), "lig-elo-test-"));
+    db = openDatabase(dir);
+    for (let i = 0; i < 12; i++) {
+      const p = insertPending(db, { guildId: GUILD, discordUserId: `u${i}`, gameName: `P${i}`, gameId: `#id${i}`, avatarPath: "x" });
+      approve(db, p.id, "s");
+      ids.push(p.id);
+    }
+  });
+  after(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  beforeEach(() => {
+    db.exec("DELETE FROM elo_match_players; DELETE FROM elo_matches; DELETE FROM elo_queue; DELETE FROM elo_party_members; DELETE FROM elo_parties; DELETE FROM elo_penalties; DELETE FROM elo_ratings;");
+  });
+
+  const rushMatch = () =>
+    createEloMatch(db, {
+      mode: "rush",
+      red: [{ playerId: ids[0]!, position: "gk" }, { playerId: ids[1]!, position: "fw" }, { playerId: ids[2]!, position: "fw" }, { playerId: ids[3]!, position: "fw" }],
+      blue: [{ playerId: ids[4]!, position: "gk" }, { playerId: ids[5]!, position: "fw" }, { playerId: ids[6]!, position: "fw" }, { playerId: ids[7]!, position: "fw" }],
+      hostPlayerId: ids[0]!,
+    });
+
+  it("kuyruk: tek kuyruk, mevki değişir, çıkış, hareketsiz düşme", () => {
+    joinRushQueue(db, ids[0]!, "gk");
+    joinRushQueue(db, ids[0]!, "fw");
+    assert.deepEqual(listQueue(db, "rush").map((q) => [q.playerId, q.position]), [[ids[0], "fw"]]);
+    assert.equal(leaveQueue(db, ids[0]!), true);
+    assert.equal(leaveQueue(db, ids[0]!), false);
+    joinRushQueue(db, ids[1]!, "gk", new Date("2026-01-01T00:00:00Z"));
+    joinRushQueue(db, ids[2]!, "fw");
+    assert.deepEqual(expireIdleQueue(db, new Date("2026-06-01T00:00:00Z")), [ids[1]]);
+    assert.equal(listQueue(db, "rush").length, 1);
+  });
+
+  it("maç: kuyruktan çıkar, açık maç engeller; bildirim + onay + kesinleşme puanları yazar; günlük sayaç ve son maçlar", () => {
+    joinRushQueue(db, ids[0]!, "gk");
+    const m = rushMatch();
+    assert.equal(listQueue(db, "rush").length, 0, "maça girenler kuyruktan düşer");
+    assert.equal(openMatchOf(db, ids[0]!)?.id, m.id);
+    assert.throws(() => joinRushQueue(db, ids[0]!, "gk"), (e: unknown) => e instanceof EloError && e.code === "in_match");
+    assert.throws(() => reportEloMatch(db, m.id, ids[0]!, 2, 2, "ss.png"), (e: unknown) => e instanceof EloError && e.code === "invalid");
+    assert.equal(reportEloMatch(db, m.id, ids[0]!, 3, 1, "ss.png"), true);
+    const reported = findEloMatch(db, m.id)!;
+    assert.equal(reported.status, "reported");
+    assert.equal(shouldAutoFinalize(reported, matchPlayers(db, m.id), new Date()), false, "rakip onayı yok, süre dolmadı");
+    assert.equal(voteEloMatch(db, m.id, ids[4]!, "confirm"), true);
+    assert.equal(voteEloMatch(db, ids[9]!, ids[9]!, "confirm"), false, "maçın oyuncusu değil");
+    assert.equal(shouldAutoFinalize(reported, matchPlayers(db, m.id), new Date()), false, "1 rakip onayı yetmez");
+    voteEloMatch(db, m.id, ids[5]!, "confirm");
+    assert.equal(shouldAutoFinalize(reported, matchPlayers(db, m.id), new Date()), true, "2 rakip onayı");
+    voteEloMatch(db, m.id, ids[6]!, "dispute");
+    assert.equal(shouldAutoFinalize(reported, matchPlayers(db, m.id), new Date(Date.now() + 3_600_000)), false, "itiraz varsa süre dolsa da otomatik kesinleşmez");
+    const r = finalizeEloMatch(db, m.id, "staff", "red")!;
+    assert.equal(r.match.status, "final");
+    assert.equal(r.match.winner, "red");
+    assert.equal(getRating(db, ids[0]!, "rush").rating, 1024, "yerleşme K=48: +24");
+    assert.equal(getRating(db, ids[4]!, "rush").rating, 976);
+    assert.deepEqual([getRating(db, ids[0]!, "rush").wins, getRating(db, ids[0]!, "rush").streak, getRating(db, ids[4]!, "rush").losses, getRating(db, ids[4]!, "rush").streak], [1, 1, 1, -1]);
+    assert.equal(finalizeEloMatch(db, m.id, "staff", "red"), null, "ikinci kesinleştirme");
+    assert.equal(matchesToday(db, ids[0]!), 1);
+    assert.equal(recentMatchesOf(db, ids[0]!)[0]!.delta, 24);
+    assert.equal(rankOf(db, ids[0]!, "rush"), 1);
+    assert.equal(rankOf(db, ids[9]!, "rush"), null);
+    assert.equal(leaderboard(db, "rush", 3).length, 3);
+    // İptal: puan yok.
+    const m2 = rushMatch();
+    assert.equal(cancelEloMatch(db, m2.id, "staff"), true);
+    assert.equal(getRating(db, ids[0]!, "rush").matches, 1);
+    assert.equal(matchesToday(db, ids[0]!), 1, "iptal sayılmaz");
+  });
+
+  it("ceza: puan düşer, yasak kuyruğu kapatır ve kuyruktan düşürür", () => {
+    joinRushQueue(db, ids[0]!, "gk");
+    const pen = addPenalty(db, { playerId: ids[0]!, points: -50, banDays: 1, reason: "odadan çıktı", issuedBy: "staff" });
+    assert.equal(getRating(db, ids[0]!, "rush").rating, 950);
+    assert.equal(listQueue(db, "rush").length, 0);
+    assert.ok(pen.banUntil && banUntil(db, ids[0]!) === pen.banUntil);
+    assert.throws(() => joinRushQueue(db, ids[0]!, "gk"), (e: unknown) => e instanceof EloError && e.code === "banned");
+    assert.throws(() => createParty(db, "r1v1", 1, ids[0]!, []), (e: unknown) => e instanceof EloError && e.code === "banned");
+  });
+
+  it("ranked lobi: davet, kabul, hazır, eşleşme arama, tek lobi kuralı, kapatma; 1v1 lobisi davetsiz", () => {
+    assert.throws(() => createParty(db, "r2v2", 2, ids[0]!, []), (e: unknown) => e instanceof EloError && e.code === "invalid");
+    const party = createParty(db, "r2v2", 2, ids[0]!, [ids[1]!]);
+    assert.equal(party.status, "open");
+    assert.equal(partyReady(db, party.id), false);
+    assert.throws(() => startSearching(db, party.id), (e: unknown) => e instanceof EloError && e.code === "invalid");
+    assert.throws(() => createParty(db, "r2v2", 2, ids[2]!, [ids[1]!]), (e: unknown) => e instanceof EloError && e.code === "in_party", "davetli zaten bir lobide");
+    assert.equal(activePartyOf(db, ids[1]!)?.id, party.id);
+    assert.equal(acceptParty(db, party.id, ids[1]!), true);
+    assert.equal(acceptParty(db, party.id, ids[1]!), false);
+    assert.equal(partyReady(db, party.id), true);
+    startSearching(db, party.id);
+    assert.equal(findParty(db, party.id)!.status, "searching");
+    assert.equal(listQueue(db, "r2v2").length, 2);
+    assert.throws(() => joinRushQueue(db, ids[0]!, "gk"), (e: unknown) => e instanceof EloError && e.code === "in_queue");
+    assert.equal(stopSearching(db, party.id), true);
+    assert.equal(listQueue(db, "r2v2").length, 0);
+    startSearching(db, party.id);
+    assert.equal(searchingParties(db, "r2v2").length, 1);
+    assert.equal(closeParty(db, party.id), true);
+    assert.equal(findParty(db, party.id)!.status, "closed");
+    assert.equal(listQueue(db, "r2v2").length, 0);
+    assert.equal(activePartyOf(db, ids[0]!), null);
+    const solo = createParty(db, "r1v1", 1, ids[3]!, []);
+    assert.equal(partyReady(db, solo.id), true);
+  });
+
+  it("ranked maç: iki lobi eşleşince kuyruktan çıkar, kesinleşince lobiler kapanır; puan modu ayrı", () => {
+    const a = createParty(db, "r1v1", 1, ids[0]!, []);
+    const b = createParty(db, "r1v1", 1, ids[1]!, []);
+    startSearching(db, a.id);
+    startSearching(db, b.id);
+    const m = createEloMatch(db, { mode: "r1v1", red: [{ playerId: ids[0]!, position: null }], blue: [{ playerId: ids[1]!, position: null }], hostPlayerId: ids[0]!, redPartyId: a.id, bluePartyId: b.id });
+    assert.equal(findParty(db, a.id)!.status, "matched");
+    assert.equal(listQueue(db, "r1v1").length, 0);
+    reportEloMatch(db, m.id, ids[1]!, 1, 3, "ss.png");
+    const r = finalizeEloMatch(db, m.id, "auto")!;
+    assert.equal(r.match.winner, "blue");
+    assert.equal(getRating(db, ids[1]!, "r1v1").rating, 1024);
+    assert.equal(getRating(db, ids[1]!, "rush").rating, 1000, "rush puanı ayrı");
+    assert.equal(findParty(db, a.id)!.status, "closed");
+    assert.equal(activePartyOf(db, ids[0]!), null);
+    // Sezon sıfırlama.
+    assert.equal(resetEloSeason(db, "test", "staff"), 2);
+    assert.equal(getRating(db, ids[1]!, "r1v1").rating, 1000);
+  });
+
+  it("kartlar Discord sınırlarına sığar", () => {
+    const q = buildRushQueueMessage([{ playerId: 1, discordUserId: "u", gameName: "Paz", rating: 1000, position: "gk" }]);
+    assert.equal(q.components[0]!.toJSON().components.length, 3);
+    const m = rushMatch();
+    const lite = (id: number, team: "red" | "blue") => ({ playerId: id, discordUserId: `u${id}`, gameName: `P${id}`, rating: 1000, position: team === "red" ? ("gk" as const) : ("fw" as const) });
+    const card = buildMatchCard({ match: m, red: [ids[0]!, ids[1]!].map((id) => lite(id, "red")), blue: [ids[4]!, ids[5]!].map((id) => lite(id, "blue")), host: lite(ids[0]!, "red") });
+    assert.match(card.embeds[0]!.toJSON().description ?? "", /TPL RUSH/);
+    const lb = buildLeaderboardMessage(new Map([["rush", leaderboard(db, "rush", 10)]]));
+    assert.equal(lb.embeds[0]!.toJSON().fields?.length, 5);
+    const party = createParty(db, "r3v3", 3, ids[8]!, [ids[9]!, ids[10]!]);
+    const lobby = buildLobbyCard({ party, members: [ids[8]!, ids[9]!, ids[10]!].map((id, i) => ({ partyId: party.id, playerId: id, accepted: i === 0, discordUserId: `u${id}`, gameName: `P${id}`, rating: 1000 })) });
+    assert.match(lobby.embeds[0]!.toJSON().description ?? "", /kabulü bekleniyor/);
+    assert.equal((lobby.components[0]!.toJSON().components[1] as { disabled?: boolean }).disabled, true, "hazır değilken Eşleşme Ara pasif");
+  });
+});

@@ -15,6 +15,7 @@ import { DISPUTE_EVIDENCE_MAX } from "../mac/dispute.ts";
 import { SCREENSHOTS_REQUIRED } from "../mac/validation.ts";
 import { INTERRUPTION_RULE } from "../mac/view.ts";
 import { VALUE_RULE } from "../deger/value.ts";
+import { DAILY_MATCH_LIMIT, K_FACTOR, K_PLACEMENT, LOBBY_WAIT_MIN, PLACEMENT_MATCHES, REPORT_AUTO_FINAL_MS, RUSH_GOALKEEPERS, RUSH_SIZE, START_RATING } from "../elo/rating.ts";
 import { DEADLINE_HOUR_TR, EXTEND_BY_MS, EXTEND_WITHIN_MS, NOSHOW_WAIT_MS, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM } from "../saat/time.ts";
 
 const min = (ms: number) => Math.round(ms / 60_000);
@@ -45,6 +46,7 @@ export function buildRulesEmbeds(): EmbedBuilder[] {
         `**Puan:** galibiyet 3, beraberlik 1. ${TIEBREAK_NOTE}.`,
         "**Krallık:** her gün gol/asist/CS kralı (sezon), maçın adamı (haftanın en çok gol+asist+CS yapanı) ve haftanın takımı (mevki başına 2) krallık kanalına düşer; yalnızca onaylı sonuçlar sayılır.",
         `**Piyasa değeri (M €):** ${VALUE_RULE} \`/profil\`, \`/takim\`, \`/degerler\`.`,
+        `**Rush / Ranked (ELO):** Rush kuyruğu ${RUSH_SIZE} kişi (tam ${RUSH_GOALKEEPERS} kaleci), bot ELO'ya göre dengeli takım kurar; Ranked'de 1v1–4v4 lobi kurup eşleşme aranır. Oda **TPL RUSH** / şifre **TPL**; lobide en fazla ${LOBBY_WAIT_MIN} dk; 7 dk tek yarı, beraberlikte altın gol. Skor **ekran görüntüsüyle** bildirilir; rakipten 2 onay ya da ${min(REPORT_AUTO_FINAL_MS)} dk itirazsız → kesinleşir. Herkes ${START_RATING} puan, K=${K_FACTOR} (ilk ${PLACEMENT_MATCHES} maç ${K_PLACEMENT}), günlük ${DAILY_MATCH_LIMIT} maç. Odadan çıkan / gelmeyen / sabote eden −50 puan ve 1-2 gün yasak (yetkili). \`/elo\`.`,
         "**Kimlik:** oyun içi isim ve #ID kayıttakiyle aynı olmalı; sezonda **1 kez** isim/ID değişikliği talep edilebilir (yetkili onaylı). Kayıtsız/kadro dışı oyuncu oynatmak itiraz konusudur.",
         "**Kaptan görevleri:** saat ayarlamayı yürütmek, sonucu süresinde bildirmek, istatistikleri girmek, rakip teyidini yapmak.",
       ].join("\n\n"),

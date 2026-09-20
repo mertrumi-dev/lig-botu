@@ -14,6 +14,7 @@ import { postKings } from "../istatistik/post.ts";
 import { checkForfeitAlerts } from "./alerts.ts";
 import { refreshLiveStandings } from "./live.ts";
 import { postScheduleStart, settleDueScheduling, settleOpenForRound } from "../saat/flow.ts";
+import { runEloTicks } from "../elo/flow.ts";
 import { archiveRoundThreads, openMatchThreads } from "../saat/thread.ts";
 import { scheduleDeadline } from "../saat/time.ts";
 import { postResultMessage } from "../mac/post.ts";
@@ -90,6 +91,9 @@ export async function runDuePosts(ctx: AppContext, now = new Date()): Promise<vo
     for (const league of listLeaguesDueForPost(ctx.db, now)) {
       await postDue(ctx, league, now);
     }
+    // ELO: itirazsız bildirimler kesinleşir, hareketsiz kuyruk düşer, ranked lobileri eşleşir.
+    const guild = ctx.client.guilds.cache.get(ctx.config.discordGuildId) ?? (await ctx.client.guilds.fetch(ctx.config.discordGuildId).catch(() => null));
+    if (guild) await runEloTicks(ctx, guild, now).catch((err: unknown) => log.error("ELO döngüsü hatası", { err }));
   } catch (err) {
     log.error("Paylaşım döngüsü hatası", { err });
   } finally {

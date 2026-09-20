@@ -144,6 +144,7 @@ describe("guild ayarları", () => {
         csEmoji: null,
         rulesChannelId: null,
         rulesMessageId: null,
+        eloQueueChannelId: null, rankedChannelId: null, eloMatchChannelId: null, eloResultsChannelId: null, eloLeaderboardChannelId: null, eloQueueMessageId: null, rankedMessageId: null, eloLeaderboardMessageId: null,
       });
       setGuildSetting(db, GUILD, "staffChannelId", "c1");
       setGuildSetting(db, GUILD, "registeredRoleId", "r1");
@@ -165,6 +166,7 @@ describe("guild ayarları", () => {
         csEmoji: null,
         rulesChannelId: "c8",
         rulesMessageId: null,
+        eloQueueChannelId: null, rankedChannelId: null, eloMatchChannelId: null, eloResultsChannelId: null, eloLeaderboardChannelId: null, eloQueueMessageId: null, rankedMessageId: null, eloLeaderboardMessageId: null,
       });
     } finally {
       db.close();

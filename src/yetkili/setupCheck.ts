@@ -43,7 +43,7 @@ export async function runSetupCheck(ctx: AppContext, guild: Guild): Promise<stri
     const missing = me ? needs.filter((p) => !channel.permissionsFor(me).has(p)) : [];
     lines.push(missing.length === 0 ? `✅ ${label}: ${channelMention(id)}` : `⚠️ ${label}: ${channelMention(id)} — eksik izin: ${missing.map(permName).join(", ")}`);
   };
-  for (const s of CHANNEL_SETTINGS) await checkChannel(s.label, settings[s.key], s.needs, false);
+  for (const s of CHANNEL_SETTINGS) await checkChannel(s.label, settings[s.key], s.needs, Boolean(s.optional));
   // Lige özel kanallar: bitmemiş her lig için (lig kartı → Kanallar).
   for (const league of listOpenLeagues(ctx.db, guild.id)) {
     await checkChannel(`${league.name} · Fikstür`, league.fixtureChannelId, [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.AttachFiles], false);

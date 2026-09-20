@@ -604,4 +604,114 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX releases_player ON releases (player_id, id);
     `,
   },
+  {
+    id: 27,
+    name: "elo_rush_ranked",
+    sql: `
+      -- ELO / Rush / Ranked (2026-09-21): rush = solo kuyruk 4v4 (bot dengeli takım kurar), r1v1..r4v4 = lobi eşleşmesi (FACEIT usulü).
+      ALTER TABLE guild_settings ADD COLUMN elo_queue_channel_id TEXT;        -- Rush kuyruk mesajı
+      ALTER TABLE guild_settings ADD COLUMN ranked_channel_id TEXT;           -- Ranked lobi paneli ve lobi kartları
+      ALTER TABLE guild_settings ADD COLUMN elo_match_channel_id TEXT;        -- maç konuları (thread)
+      ALTER TABLE guild_settings ADD COLUMN elo_results_channel_id TEXT;      -- sonuçlar + cezalar
+      ALTER TABLE guild_settings ADD COLUMN elo_leaderboard_channel_id TEXT;  -- sabit liderlik tablosu
+      ALTER TABLE guild_settings ADD COLUMN elo_queue_message_id TEXT;
+      ALTER TABLE guild_settings ADD COLUMN ranked_message_id TEXT;
+      ALTER TABLE guild_settings ADD COLUMN elo_leaderboard_message_id TEXT;
+
+      CREATE TABLE elo_ratings (
+        player_id  INTEGER NOT NULL REFERENCES players (id) ON DELETE CASCADE,
+        mode       TEXT NOT NULL CHECK (mode IN ('rush', 'r1v1', 'r2v2', 'r3v3', 'r4v4')),
+        rating     INTEGER NOT NULL DEFAULT 1000,
+        matches    INTEGER NOT NULL DEFAULT 0,
+        wins       INTEGER NOT NULL DEFAULT 0,
+        losses     INTEGER NOT NULL DEFAULT 0,
+        streak     INTEGER NOT NULL DEFAULT 0,
+        best       INTEGER NOT NULL DEFAULT 1000,
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        PRIMARY KEY (player_id, mode)
+      );
+      CREATE INDEX elo_ratings_mode ON elo_ratings (mode, rating DESC);
+
+      -- Kuyruk: oyuncu aynı anda tek kuyrukta (PRIMARY KEY). Rush'ta position, ranked'de party_id dolu.
+      CREATE TABLE elo_queue (
+        player_id INTEGER PRIMARY KEY REFERENCES players (id) ON DELETE CASCADE,
+        mode      TEXT NOT NULL CHECK (mode IN ('rush', 'r1v1', 'r2v2', 'r3v3', 'r4v4')),
+        position  TEXT CHECK (position IN ('gk', 'fw')),
+        party_id  INTEGER,
+        joined_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+
+      -- Ranked lobileri: lider kurar, davetliler kabul eder, lider "Eşleşme Ara" der → searching → eşleşince matched → maç bitince closed.
+      CREATE TABLE elo_parties (
+        id               INTEGER PRIMARY KEY,
+        mode             TEXT NOT NULL CHECK (mode IN ('r1v1', 'r2v2', 'r3v3', 'r4v4')),
+        leader_player_id INTEGER NOT NULL REFERENCES players (id),
+        size             INTEGER NOT NULL CHECK (size BETWEEN 1 AND 4),
+        status           TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'searching', 'matched', 'closed')),
+        message_id       TEXT,
+        searching_since  TEXT,
+        created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE TABLE elo_party_members (
+        party_id  INTEGER NOT NULL REFERENCES elo_parties (id) ON DELETE CASCADE,
+        player_id INTEGER NOT NULL REFERENCES players (id),
+        accepted  INTEGER NOT NULL DEFAULT 0 CHECK (accepted IN (0, 1)),
+        PRIMARY KEY (party_id, player_id)
+      );
+
+      CREATE TABLE elo_matches (
+        id                INTEGER PRIMARY KEY,
+        mode              TEXT NOT NULL CHECK (mode IN ('rush', 'r1v1', 'r2v2', 'r3v3', 'r4v4')),
+        status            TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reported', 'final', 'cancelled')),
+        host_player_id    INTEGER,
+        thread_id         TEXT,
+        card_message_id   TEXT,
+        red_score         INTEGER,
+        blue_score        INTEGER,
+        reported_by       INTEGER,
+        reported_at       TEXT,
+        screenshot_path   TEXT,
+        report_message_id TEXT,
+        winner            TEXT CHECK (winner IN ('red', 'blue')),
+        decided_by        TEXT,
+        finalized_at      TEXT,
+        result_message_id TEXT,
+        red_party_id      INTEGER,
+        blue_party_id     INTEGER,
+        created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX elo_matches_status ON elo_matches (status, reported_at);
+      CREATE TABLE elo_match_players (
+        match_id      INTEGER NOT NULL REFERENCES elo_matches (id) ON DELETE CASCADE,
+        player_id     INTEGER NOT NULL REFERENCES players (id),
+        team          TEXT NOT NULL CHECK (team IN ('red', 'blue')),
+        position      TEXT CHECK (position IN ('gk', 'fw')),
+        rating_before INTEGER NOT NULL,
+        rating_after  INTEGER,
+        vote          TEXT CHECK (vote IN ('confirm', 'dispute')),
+        PRIMARY KEY (match_id, player_id)
+      );
+      CREATE INDEX elo_match_players_player ON elo_match_players (player_id, match_id);
+
+      -- Cezalar (yetkili): puan (rush puanından düşer) ve/veya yasak (tüm kuyruklar).
+      CREATE TABLE elo_penalties (
+        id         INTEGER PRIMARY KEY,
+        player_id  INTEGER NOT NULL REFERENCES players (id),
+        points     INTEGER NOT NULL,
+        ban_until  TEXT,
+        reason     TEXT NOT NULL,
+        issued_by  TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX elo_penalties_player ON elo_penalties (player_id, ban_until);
+
+      CREATE TABLE elo_season_archive (
+        id           INTEGER PRIMARY KEY,
+        name         TEXT NOT NULL,
+        ratings_json TEXT NOT NULL,
+        created_by   TEXT NOT NULL,
+        created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+    `,
+  },
 ];

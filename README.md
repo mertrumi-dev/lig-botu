@@ -33,6 +33,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - `/profil [oyuncu:@kişi | isim:<ara>]` — oyuncu profili (Maçkolik düzeni): sezon istatistikleri, sezon bazında tablo, son
   maçlar, transferler, kariyer, ödüller. Herkes kullanabilir; `isim` otomatik tamamlar.
 - `/takim [ad:<ara>]` — takım profili: puan durumu ve form, maçlar, istatistik (içerde/dışarda oranları), kadro (değerli), transfer, tarihçe.
+- `/elo [oyuncu:@kişi]` — ELO kartı: Rush ve Ranked (1v1–4v4) puanları, seviye (Lv1–10), sıra, G-M, seri, son maçlar.
 - `/degerler` — sezonun en değerli 25 oyuncusu. **Piyasa değeri** (Transfermarkt usulü, sezonluk, M €): taban 1,00 + maç 0,10 +
   galibiyet 0,15 / beraberlik 0,05 + mevkiye göre gol/asist/CS + maçın adamı 0,50 + haftanın takımı 0,25 + sezon sonu şampiyonluk ve
   krallık 1,00. Profilde sezon sezon değer ve hesap, takım profilinde kadro toplamı (P.Değeri).
@@ -112,6 +113,14 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   kadro en fazla 7 (bekleyen transferler dahil). **Transfer Dönemini Kapat**: bekleyen transfer varsa kapanmaz. Yetkili panelinde
   **Zorunlu Transfer / Zorunlu Fesih** (kadro düzenleme yetkisi): sezon içinde de kullanılır; oyuncu takımı varsa önce oradan
   feshedilir, hedef takıma girer; mesajlar ilgili ligin transfer/fesih kanalına yansır.
+- **Rush / Ranked (ELO):** yetkili paneli → **Kanal Ayarla → ELO / Ranked** kanalları, sonra **ELO Panellerini Kur**. **Rush:**
+  kuyruk mesajından Kaleci / Hücum olarak gir; 8 kişi ve tam 2 kaleci olunca bot ELO'ya göre dengeli iki takım kurar ve maç konusu
+  açılır (oda TPL RUSH / şifre TPL, 10 dk lobi, 7 dk tek yarı, altın gol). Maç bitince **Sonuç Bildir** (skor + ekran görüntüsü);
+  rakip takımdan 2 onay ya da 10 dk itirazsız → kesinleşir, puanlar işlenir, sonuç kanalına ve liderlik tablosuna düşer; itirazda
+  yetkili Kesinleştir / İptal. **Ranked (FACEIT usulü):** 1v1–4v4 lobi kur (arkadaşlarını seç), herkes kabul edince **Eşleşme Ara**;
+  aynı modda en yakın ELO'lu lobiyle eşleşir (aralık bekledikçe genişler); her modun kendi ELO'su ve seviyesi var. Herkes 1000
+  puan, K=32 (ilk 10 maç 48); günlük 50 maç; 60 dk hareketsiz kuyruktan düşer. Yetkili: **ELO Ceza** (puan/yasak), **ELO Sezonunu
+  Sıfırla** (arşiv + herkes 1000).
 - **Krallık (istatistik):** her gün fikstürle birlikte ligin **krallık kanalına** (lig kartı → Kanallar; isteğe bağlı ayrı
   "haftanın oyuncusu" ve "haftanın takımı" kanalları ayarlanırsa maçın adamı / haftanın takımı oraya düşer) biten haftanın onaylı
   sonuçlarından üç görsel grubu: Gol / Asist / CS Kralı (sezon toplamı, ilk 3), **Maçın Adamı** (haftanın en çok gol+asist+CS yapanı,
