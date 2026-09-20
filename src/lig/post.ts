@@ -13,7 +13,7 @@ import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { byeTeams, totalRounds } from "./fixture.ts";
 import { renderStandingsImage, renderWeekImage, type ImageTeamMap } from "./image.ts";
 import { standingsText, weekText, type TeamMap } from "./render.ts";
-import { computeStandings } from "./standings.ts";
+import { TIEBREAK_NOTE, computeStandings } from "./standings.ts";
 import { reportButtonRow } from "../mac/view.ts";
 
 export function leagueTeamMap(ctx: AppContext, leagueId: number, teamIds: readonly number[]): TeamMap {
@@ -87,7 +87,7 @@ export async function postStandings(guild: Guild, ctx: AppContext, league: Leagu
   const owner = (id: number) => alias.get(id) ?? id;
   const rows = computeStandings(
     teamIds,
-    listMatches(ctx.db, league.id).map((m) => ({ home: owner(m.homeTeamId), away: owner(m.awayTeamId), homeScore: m.homeScore, awayScore: m.awayScore, status: m.status })),
+    listMatches(ctx.db, league.id).map((m) => ({ home: owner(m.homeTeamId), away: owner(m.awayTeamId), homeScore: m.homeScore, awayScore: m.awayScore, status: m.status, unreported: m.unreported })),
     names,
   );
   const rounds = totalRounds(teamIds.length);
@@ -100,5 +100,5 @@ export async function postStandings(guild: Guild, ctx: AppContext, league: Leagu
     teams: imageTeams(teams),
   });
   const file = new AttachmentBuilder(png, { name: "puan-tablosu.png" });
-  return send(guild, league.standingsChannelId, standingsText(league, playedRounds, rounds), [file], "Puan tablosu");
+  return send(guild, league.standingsChannelId, `${standingsText(league, playedRounds, rounds)}\n-# ${TIEBREAK_NOTE}`, [file], "Puan tablosu");
 }

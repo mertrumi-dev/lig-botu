@@ -55,6 +55,9 @@ bot aynı anda yalnızca bir makinede çalışır.
   her haftanın paylaşımında **hükmen 3-0** (iki taraf da kapalıysa skorsuz, sayılmaz). **Takım Geçir** → havuzdan (onaylı, ligde
   olmayan) takım kapalı slota geçer; kalan maçları, puanı ve geçmiş hükmenleri **devralır** (tabloda tek satır). Kapalı/devredilmiş
   takım başka lige alınamaz. Fikstür görselinde skor yok; metinde hükmen maç "⚖️ hükmen", kapalı takım "(kapandı)".
+- **Puan tablosu sıralaması (2026-09-20):** puan → ikili averaj (eşit puanlı küme içi maçlar: puan/averaj/atılan gol) → genel averaj →
+  atılan gol → en az hükmen kaybı → en az yenilen gol → ad; puan mesajının altında dipnot. **Bildirilmeyen maç** (02:00) 0-0 kapanır,
+  , oynanmış sayılır ama iki takıma da puan/gol yazılmaz.
 - Fikstür/puan tablosu görselleri kullanıcının el şablonları (assets/brand) üzerine çizilir; fikstür yalnızca hafta hafta atılır.
 - **Maç sonucu:** yalnızca kaptan (C1/C2) bildirir — panel/fikstür mesajındaki buton, o haftaki kendi maçı otomatik. Tek form: skor +
   iki yarının ekran görüntüsü (zorunlu) + KK videoları (0-10). Bildirim hemen **maç sonuç onay kanalına** düşer (kaptanlar + yetkililer);

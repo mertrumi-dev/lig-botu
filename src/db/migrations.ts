@@ -370,4 +370,12 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE match_reports ADD COLUMN result_message_id TEXT;
     `,
   },
+  {
+    id: 17,
+    name: "unreported_matches",
+    sql: `
+      -- Süre sonunda sonucu bildirilmeyen maç: 0-0 'played' ama iki takıma da puan yok (kullanıcı kararı 2026-09-20).
+      ALTER TABLE matches ADD COLUMN unreported INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];

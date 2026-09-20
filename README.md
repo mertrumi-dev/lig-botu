@@ -60,7 +60,8 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - **Ligi başlat:** lig kartında **Ligi Başlat** → onay sorusu → çift devreli fikstür üretilir (Berger tablosu, ev/deplasman dengeli;
   tek sayıda takımda haftalık "bay"), tüm program fikstür kanalına, başlangıç puan durumu (0) puan durumu kanalına atılır.
   Mamoball'da **1 hafta = 1 gün**: 1. hafta, başlatmadan sonraki ilk **02:00 (TR)**; sonra her gün aynı saatte sıradaki hafta +
-  güncel puan durumu. Puan 3/1/0; sıralama puan → averaj → atılan gol → isim. Başladıktan sonra takımlar değiştirilemez.
+  güncel puan durumu. Puan 3/1/0; sıralama puan → ikili averaj → averaj → atılan gol → en az hükmen → isim. Bildirilmeyen maç 0-0 ve
+  puansız. Başladıktan sonra takımlar değiştirilemez.
 - **Günlük paylaşım:** bot her dakika sırası gelen ligleri kontrol eder; her gün 02:00 (TR) sıradaki haftanın fikstürünü (o günün
   tarihiyle) fikstür kanalına, güncel puan durumunu puan durumu kanalına atar. Bot o saatte kapalıysa açılınca hemen telafi eder
   (kaçan haftalar sırayla). Kanal yazılamıyorsa hafta atlanmaz, 1 saat sonra yeniden denenir. Son haftadan bir gün sonra son puan

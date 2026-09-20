@@ -16,6 +16,8 @@ export interface Match {
   readonly status: MatchStatus;
   /** Oynanacağı hafta: normalde round; ertelenen maçta sonraki hafta. */
   readonly playRound: number;
+  /** Süre sonunda bildirilmediği için 0-0 kapandı (puansız). */
+  readonly unreported: boolean;
 }
 
 interface Row {
@@ -29,6 +31,7 @@ interface Row {
   away_score: number | null;
   status: MatchStatus;
   play_round: number | null;
+  unreported: number;
 }
 
 export const INSERT_MATCH = "INSERT INTO matches (league_id, round, half, home_team_id, away_team_id) VALUES (?, ?, ?, ?, ?)";
@@ -45,7 +48,18 @@ function toMatch(row: Row): Match {
     awayScore: row.away_score,
     status: row.status,
     playRound: row.play_round ?? row.round,
+    unreported: row.unreported === 1,
   };
+}
+
+/** Takımın devrede (ya da tüm sezonda) bildirmediği için puansız kapanan maç sayısı. */
+export function unreportedCount(db: Database, leagueId: number, teamId: number, half: 1 | 2 | null): number {
+  const row = (
+    half === null
+      ? db.prepare("SELECT COUNT(*) AS n FROM matches WHERE league_id = ? AND unreported = 1 AND (home_team_id = ? OR away_team_id = ?)").get(leagueId, teamId, teamId)
+      : db.prepare("SELECT COUNT(*) AS n FROM matches WHERE league_id = ? AND unreported = 1 AND half = ? AND (home_team_id = ? OR away_team_id = ?)").get(leagueId, half, teamId, teamId)
+  ) as { n: number };
+  return row.n;
 }
 
 export function findMatchById(db: Database, id: number): Match | null {

@@ -86,7 +86,7 @@ describe("sıra kuralı (görünüm)", () => {
   const rights = { proposalsUsed: 0, forfeitUsed: 0, postponeUsed: 0 };
   const view = (proposals: Array<{ teamId: number; timeMin: number }>): MatchView => ({
     leagueName: "L",
-    match: { id: 1, leagueId: 1, round: 1, half: 1, homeTeamId: 1, awayTeamId: 2, homeScore: null, awayScore: null, status: "scheduled", playRound: 1 },
+    match: { id: 1, leagueId: 1, round: 1, half: 1, homeTeamId: 1, awayTeamId: 2, homeScore: null, awayScore: null, status: "scheduled", playRound: 1, unreported: false },
     scheduling: { matchId: 1, leagueId: 1, playRound: 1, status: "open", deadlineAt: "2026-09-20T17:00:00.000Z", timeMin: null, resolvedTeamId: null, resolvedBy: null, resolvedAt: null, messageChannelId: null, messageId: null },
     proposals: proposals.map((p, i) => ({ id: i + 1, matchId: 1, teamId: p.teamId, timeMin: p.timeMin, proposedBy: "u", createdAt: "x" })),
     home: ref(1),

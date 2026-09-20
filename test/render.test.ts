@@ -14,7 +14,7 @@ const league: League = {
 const ids = [1, 2, 3, 4, 5];
 const teams = new Map(ids.map((id) => [id, { name: id === 1 ? "Çok Uzun Bir Takım Adı Burada Gerçekten Uzun" : `Takım ${id}`, roleId: id === 2 ? "r2" : null, logoPath: null }]));
 const matches: Match[] = generateDoubleRoundRobin(ids).map((m, i) => ({
-  id: i + 1, leagueId: 1, round: m.round, half: m.half, homeTeamId: m.home, awayTeamId: m.away, homeScore: null, awayScore: null, status: "scheduled", playRound: m.round,
+  id: i + 1, leagueId: 1, round: m.round, half: m.half, homeTeamId: m.home, awayTeamId: m.away, homeScore: null, awayScore: null, status: "scheduled", playRound: m.round, unreported: false,
 }));
 
 function pngSize(buf: Buffer): { w: number; h: number } {
