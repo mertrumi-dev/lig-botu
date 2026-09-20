@@ -27,6 +27,8 @@ export interface MatchScheduling {
   readonly postponeRequestedBy: number | null;
   readonly postponeRequestedAt: string | null;
   readonly postponeRequestedUser: string | null;
+  /** Saat yetkili tarafından atandı ('agreed' ile birlikte; TPL kural 2.1) */
+  readonly staffSet: boolean;
 }
 
 export interface Proposal {
@@ -55,6 +57,7 @@ interface Row {
   postpone_requested_by: number | null;
   postpone_requested_at: string | null;
   postpone_requested_user: string | null;
+  staff_set: number;
 }
 
 interface ProposalRow {
@@ -67,7 +70,7 @@ interface ProposalRow {
 }
 
 const COLUMNS =
-  "match_id, league_id, play_round, status, deadline_at, time_min, resolved_team_id, resolved_by, resolved_at, message_channel_id, message_id, thread_id, result_message_id, postpone_requested_by, postpone_requested_at, postpone_requested_user";
+  "match_id, league_id, play_round, status, deadline_at, time_min, resolved_team_id, resolved_by, resolved_at, message_channel_id, message_id, thread_id, result_message_id, postpone_requested_by, postpone_requested_at, postpone_requested_user, staff_set";
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
 function toScheduling(r: Row): MatchScheduling {
@@ -88,6 +91,7 @@ function toScheduling(r: Row): MatchScheduling {
     postponeRequestedBy: r.postpone_requested_by,
     postponeRequestedAt: r.postpone_requested_at,
     postponeRequestedUser: r.postpone_requested_user,
+    staffSet: r.staff_set === 1,
   };
 }
 
@@ -124,27 +128,50 @@ export function openScheduling(db: Database, leagueId: number, playRound: number
   const matches = db
     .prepare("SELECT id FROM matches WHERE league_id = ? AND COALESCE(play_round, round) = ? AND status = 'scheduled' ORDER BY round, id")
     .all(leagueId, playRound) as Array<{ id: number }>;
+  const ids = matches.map((m) => m.id);
+  openSchedulingFor(db, ids, leagueId, playRound, deadline);
+  return ids;
+}
+
+/** Verilen maçlar için saat ayarlamayı sıfırdan açar (teklifler silinir, durum 'open'). Hafta açılışı ve telafi günü kullanır. */
+export function openSchedulingFor(db: Database, matchIds: readonly number[], leagueId: number, playRound: number, deadline: Date): void {
   const upsert = db.prepare(
     `INSERT INTO match_scheduling (match_id, league_id, play_round, status, deadline_at)
      VALUES (?, ?, ?, 'open', ?)
      ON CONFLICT (match_id) DO UPDATE SET play_round = excluded.play_round, status = 'open', deadline_at = excluded.deadline_at,
        time_min = NULL, resolved_team_id = NULL, resolved_by = NULL, resolved_at = NULL, message_channel_id = NULL, message_id = NULL,
        thread_id = NULL, result_message_id = NULL, postpone_requested_by = NULL, postpone_requested_at = NULL, postpone_requested_user = NULL,
-       opened_at = ${NOW}`,
+       staff_set = 0, opened_at = ${NOW}`,
   );
   const clear = db.prepare("DELETE FROM match_proposals WHERE match_id = ?");
   db.exec("BEGIN");
   try {
-    for (const m of matches) {
-      clear.run(m.id);
-      upsert.run(m.id, leagueId, playRound, deadline.toISOString());
+    for (const id of matchIds) {
+      clear.run(id);
+      upsert.run(id, leagueId, playRound, deadline.toISOString());
     }
     db.exec("COMMIT");
   } catch (err) {
     db.exec("ROLLBACK");
     throw err;
   }
-  return matches.map((m) => m.id);
+}
+
+/**
+ * Yetkili saat atar (TPL kural 2.1: taraflar anlaşamazsa saat yönetim belirler). Açık, anlaşılmış, otomatik ya da süresi dolmuş
+ * (teklifsiz) ve henüz oynanmamış maçta; bekleyen erteleme talebi düşer. Hükmen/ertelenmiş maçta olmaz → false.
+ */
+export function setStaffTime(db: Database, matchId: number, timeMin: number, by: string): boolean {
+  const r = db
+    .prepare(
+      `UPDATE match_scheduling
+       SET status = 'agreed', time_min = ?, resolved_team_id = NULL, resolved_by = ?, resolved_at = ${NOW}, staff_set = 1,
+           postpone_requested_by = NULL, postpone_requested_at = NULL, postpone_requested_user = NULL
+       WHERE match_id = ? AND status IN ('open', 'agreed', 'auto', 'expired')
+         AND EXISTS (SELECT 1 FROM matches WHERE id = match_scheduling.match_id AND status = 'scheduled')`,
+    )
+    .run(timeMin, by, matchId);
+  return r.changes > 0;
 }
 
 export function listProposals(db: Database, matchId: number): Proposal[] {
@@ -397,7 +424,7 @@ export function undoForfeit(db: Database, matchId: number, weekStillOpen: boolea
       return false;
     }
     db.prepare(
-      `UPDATE match_scheduling SET status = ?, resolved_team_id = NULL, resolved_by = NULL, resolved_at = NULL, result_message_id = NULL
+      `UPDATE match_scheduling SET status = ?, resolved_team_id = NULL, resolved_by = NULL, resolved_at = NULL, result_message_id = NULL, staff_set = 0
        WHERE match_id = ? AND status = 'forfeit'`,
     ).run(weekStillOpen ? "open" : "expired", matchId);
     db.prepare("DELETE FROM team_rights_used WHERE match_id = ? AND kind = 'hukmen'").run(matchId);

@@ -16,6 +16,7 @@ import {
   resolvePostpone,
   setForfeitResultMessage,
   setSchedulingMessage,
+  setStaffTime,
   type Proposal,
 } from "../db/scheduling.ts";
 import { closeMatchThread, matchChannel } from "./thread.ts";
@@ -178,6 +179,19 @@ export async function applyAuto(ctx: AppContext, guild: Guild, matchId: number, 
   if (w) log.warn("Günün maçları yazılamadı", { matchId, warning: w });
   await closeProposalMessage(guild, v);
   await finishMatchThread(ctx, guild, matchId);
+}
+
+/** Yetkili saat atadı: durum 'agreed' (staff_set), günün maçlarına düşer, teklif mesajı kapanır, konu açık kalır (rakip gelmedi için). */
+export async function applyStaffTime(ctx: AppContext, guild: Guild, matchId: number, timeMin: number, by: string): Promise<{ ok: boolean; warning: string | null }> {
+  if (!setStaffTime(ctx.db, matchId, timeMin, by)) return { ok: false, warning: null };
+  const v = loadMatchView(ctx, matchId);
+  if (!v) return { ok: true, warning: null };
+  log.info("Maç saati yetkili tarafından atandı", { matchId, timeMin, by });
+  const w = await postDailyMatch(ctx, guild, v, { kind: "time", timeMin, auto: false, staff: true });
+  if (w) log.warn("Günün maçları yazılamadı", { matchId, warning: w });
+  await closeProposalMessage(guild, v);
+  await closeMatchThread(ctx, guild, v, false);
+  return { ok: true, warning: w };
 }
 
 /** Süre dolan tek bir maç için karar. */

@@ -25,6 +25,7 @@ import {
   resolvePostpone,
   requestPostpone,
   rightsUsed,
+  setStaffTime,
   undoForfeit,
   undoPostpone,
 } from "../src/db/scheduling.ts";
@@ -33,7 +34,7 @@ import { approveApplication, createApplication } from "../src/db/teams.ts";
 import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
 import { FORFEIT_SCORE } from "../src/lig/validation.ts";
 import { setLevel } from "../src/logger.ts";
-import { buildCaptainPanel, canAct, noShowAvailable, turnTeamId, type MatchView } from "../src/saat/view.ts";
+import { buildCaptainPanel, buildThreadClosing, canAct, noShowAvailable, statusLine, turnTeamId, type MatchView } from "../src/saat/view.ts";
 import {
   EXTEND_BY_MS,
   EXTEND_WITHIN_MS,
@@ -98,7 +99,7 @@ describe("sıra kuralı (görünüm)", () => {
   const view = (proposals: Array<{ teamId: number; timeMin: number }>): MatchView => ({
     leagueName: "L",
     match: { id: 1, leagueId: 1, round: 1, half: 1, homeTeamId: 1, awayTeamId: 2, homeScore: null, awayScore: null, status: "scheduled", playRound: 1, unreported: false },
-    scheduling: { matchId: 1, leagueId: 1, playRound: 1, status: "open", deadlineAt: "2026-09-20T17:00:00.000Z", timeMin: null, resolvedTeamId: null, resolvedBy: null, resolvedAt: null, messageChannelId: null, messageId: null, threadId: null, resultMessageId: null, postponeRequestedBy: null, postponeRequestedAt: null, postponeRequestedUser: null },
+    scheduling: { matchId: 1, leagueId: 1, playRound: 1, status: "open", deadlineAt: "2026-09-20T17:00:00.000Z", timeMin: null, resolvedTeamId: null, resolvedBy: null, resolvedAt: null, messageChannelId: null, messageId: null, threadId: null, resultMessageId: null, postponeRequestedBy: null, postponeRequestedAt: null, postponeRequestedUser: null, staffSet: false },
     proposals: proposals.map((p, i) => ({ id: i + 1, matchId: 1, teamId: p.teamId, timeMin: p.timeMin, proposedBy: "u", createdAt: "x" })),
     home: ref(1),
     away: ref(2),
@@ -132,6 +133,19 @@ describe("sıra kuralı (görünüm)", () => {
     // Panel şu an gerçek zamana bakar; kesin saat geçmişte olduğu için buton gelir.
     assert.equal(panel.components.length, 1);
   });
+  it("konu kapanış mesajı: anlaşılmış/otomatik/süresi dolmuş maçta 'Saat Ata (yetkili)' butonu; hükmende geri al", () => {
+    const base = view([]);
+    for (const status of ["agreed", "auto", "expired"] as const) {
+      const closing = buildThreadClosing({ ...base, scheduling: { ...base.scheduling, status, timeMin: status === "expired" ? null : 120 } });
+      assert.equal(closing.components.length, 1, status);
+      assert.match(JSON.stringify(closing.components[0]!.toJSON()), /saat:saatata:1/, status);
+    }
+    const forfeit = buildThreadClosing({ ...base, scheduling: { ...base.scheduling, status: "forfeit", resolvedTeamId: 1 }, match: { ...base.match, status: "forfeit" } });
+    assert.match(JSON.stringify(forfeit.components[0]!.toJSON()), /saat:hukmengeri:1/);
+    const played = buildThreadClosing({ ...base, scheduling: { ...base.scheduling, status: "agreed", timeMin: 60 }, match: { ...base.match, status: "played" } });
+    assert.equal(played.components.length, 0, "oynanmış maçta Saat Ata yok");
+  });
+
   it("kaptan panelinde sıra rakipteyken buton yok, uyarı var; sıra bendeyken Kabul Et + 3 buton", () => {
     const waiting = buildCaptainPanel(1, [view([{ teamId: 1, timeMin: 180 }])], 1);
     assert.equal(waiting.components.length, 0);
@@ -345,6 +359,47 @@ describe("saat ayarlama deposu", () => {
     assert.deepEqual(addMakeupDay(db, leagueId, 1), [], "ertelenmiş maç kalmadı");
     assert.equal(postNow(db, leagueId), true);
     assert.ok(new Date(findLeagueById(db, leagueId)!.nextPostAt!).getTime() <= Date.now());
+  });
+
+  it("yetkili saat atar: açık/anlaşılmış/otomatik/süresi dolmuş maçta 'agreed' + staffSet; bekleyen erteleme talebi düşer; hükmen/ertelenmişte olmaz", () => {
+    const m = match();
+    assert.equal(requestPostpone(db, m.id, m.homeTeamId, "capA", NOW), true);
+    assert.equal(setStaffTime(db, m.id, 180, "staff"), true, "açık maç + bekleyen talep");
+    let s = findScheduling(db, m.id)!;
+    assert.equal(s.status, "agreed");
+    assert.equal(s.staffSet, true);
+    assert.equal(s.timeMin, 180);
+    assert.equal(s.resolvedTeamId, null);
+    assert.equal(s.resolvedBy, "staff");
+    assert.equal(s.postponeRequestedBy, null, "erteleme talebi düştü");
+    assert.match(statusLine(view(s)), /yetkili tarafından/);
+    assert.equal(setStaffTime(db, m.id, 240, "staff2"), true, "anlaşılmış saat yeniden atanabilir");
+    assert.equal(findScheduling(db, m.id)!.timeMin, 240);
+    // Süresi dolmuş (teklifsiz) maça da atanır.
+    const m2 = listMatches(db, leagueId, 1)[1]!;
+    assert.equal(resolveExpired(db, m2.id), true);
+    assert.equal(setStaffTime(db, m2.id, 0, "staff"), true);
+    assert.equal(findScheduling(db, m2.id)!.status, "agreed");
+    // Hükmenle biten maça atanmaz.
+    db.exec("DELETE FROM match_scheduling; DELETE FROM match_proposals; DELETE FROM team_rights_used");
+    openScheduling(db, leagueId, 1, DEADLINE);
+    assert.equal(resolveForfeit(db, m.id, m.homeTeamId, "capA", FORFEIT_SCORE), true);
+    assert.equal(setStaffTime(db, m.id, 60, "staff"), false, "hükmen: maç scheduled değil");
+    assert.equal(resolvePostpone(db, m2.id, m2.homeTeamId, "capB"), true);
+    assert.equal(setStaffTime(db, m2.id, 60, "staff"), false, "ertelenmiş");
+    // Sıradaki hafta açılınca (ertelenen maç) staff_set sıfırlanır.
+    openScheduling(db, leagueId, 2, new Date(DEADLINE.getTime() + 86_400_000));
+    s = findScheduling(db, m2.id)!;
+    assert.equal(s.status, "open");
+    assert.equal(s.staffSet, false);
+    function view(sch: typeof s): MatchView {
+      return {
+        leagueName: "L", match: findMatchById(db, sch.matchId)!, scheduling: sch, proposals: [],
+        home: { id: m.homeTeamId, name: "A", roleId: null, captainIds: [] }, away: { id: m.awayTeamId, name: "B", roleId: null, captainIds: [] },
+        rights: { home: { proposalsUsed: 0, forfeitUsed: 0, postponeUsed: 0 }, away: { proposalsUsed: 0, forfeitUsed: 0, postponeUsed: 0 } },
+        isPostponed: false, canPostpone: true, reportExists: false, noShowClaimOpen: false,
+      };
+    }
   });
 
   it("süre doldu, teklif yok → expired; açık olmayan maçta işlem yapılamaz", () => {

@@ -108,6 +108,10 @@ bot aynı anda yalnızca bir makinede çalışır.
   "Rakip Gelmedi" + oda ekran görüntüsü (zorunlu) → konuya kart (rakip "Geldik / İtiraz", yetkili "Hükmen Onayla / Reddet") →
   onayda rakip hükmen 3-0 (hak düşmez, `noshow_claims`). **Yetkili geri alma:** konunun kapanış mesajında "Hükmeni Geri Al" /
   "Ertelemeyi Geri Al" (hak iade, sonuç mesajı silinir; erteleme geri alma yalnızca asıl hafta açıkken).
+  **Saat Ata (yetkili, TPL kural 2.1; 2026-09-20):** konunun açılış/kapanış mesajındaki "Saat Ata (yetkili)" → saat seçilir → durum
+  `agreed` + `match_scheduling.staff_set=1` (kaptan teklifleri yerine geçer, bekleyen erteleme talebi düşer), günün maçlarına "(saat
+  yetkili tarafından belirlendi)". Yalnızca bu haftanın açık/anlaşılmış/otomatik/teklifsiz-süresi-dolmuş, oynanmamış ve sonucu
+  bildirilmemiş maçında; hükmen/ertelenmiş maçta önce Geri Al.
   **Telafi günü** (lig kartı, ana yönetici): sıradaki haftaya ertelenmiş maçlar bugüne geri alınır, saat ayarlaması ve konular yeniden
   açılır, sıradaki paylaşım +1 gün (`addMakeupDay`). **Yetkili araçları** (lig kartı): Saat Sürelerini Şimdi İşlet, Sıradaki Haftayı
   Şimdi At (onaylı), Krallığı Yeniden Hesapla.

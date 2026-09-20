@@ -4,6 +4,7 @@
 //               saat:hukmen:<maç> | saat:hukmenonay:<maç> | saat:ertele:<maç> | saat:erteleonay:<maç>
 //               saat:ertelekabul:<maç> | saat:ertelered:<maç> (karşılıklı erteleme cevabı) | saat:gelmedi:<maç> | saat:gelmediform:<maç>
 //               saat:geldik:<talep> | saat:gelmedionay:<talep> | saat:gelmedired:<talep> (rakip gelmedi) | saat:hukmengeri:<maç> | saat:ertelegeri:<maç> (yetkili geri alma)
+//               saat:saatata:<maç> | saat:saatataform:<maç> (yetkili saat atar)
 
 import {
   ActionRowBuilder,
@@ -47,6 +48,8 @@ export const SAAT_IDS = {
   noShowReject: (claimId: number) => `saat:gelmedired:${claimId}`,
   undoForfeit: (matchId: number) => `saat:hukmengeri:${matchId}`,
   undoPostpone: (matchId: number) => `saat:ertelegeri:${matchId}`,
+  staffTime: (matchId: number) => `saat:saatata:${matchId}`,
+  staffTimeForm: (matchId: number) => `saat:saatataform:${matchId}`,
 } as const;
 
 export const SAAT_FIELDS = { time: "saat", screenshot: "goruntu", note: "not" } as const;
@@ -132,7 +135,7 @@ export function statusLine(v: MatchView): string {
   const resolved = s.resolvedTeamId === null ? null : teamOf(v, s.resolvedTeamId).name;
   switch (s.status) {
     case "agreed":
-      return `✅ Anlaşıldı — maç saati **${formatTime(s.timeMin ?? 0)}**`;
+      return s.staffSet ? `🛠️ Saat yetkili tarafından belirlendi — maç saati **${formatTime(s.timeMin ?? 0)}**` : `✅ Anlaşıldı — maç saati **${formatTime(s.timeMin ?? 0)}**`;
     case "auto":
       return `🤝 Anlaşma olmadı — ilk tekliflerin ortası: **${formatTime(s.timeMin ?? 0)}**`;
     case "forfeit":
@@ -300,16 +303,34 @@ export function buildSupersededProposalMessage(v: MatchView, proposal: Proposal)
 
 // ---------------------------------------------------------------- Saat formu
 
-export function buildTimeModal(v: MatchView): ModalBuilder {
-  const select = new StringSelectMenuBuilder()
+function timeSelect(): StringSelectMenuBuilder {
+  return new StringSelectMenuBuilder()
     .setCustomId(SAAT_FIELDS.time)
     .setMinValues(1)
     .setMaxValues(1)
     .addOptions(TIME_OPTIONS.map((min) => new StringSelectMenuOptionBuilder().setValue(String(min)).setLabel(formatTime(min))));
+}
+
+export function buildTimeModal(v: MatchView): ModalBuilder {
   return new ModalBuilder()
     .setCustomId(SAAT_IDS.proposeForm(v.match.id))
     .setTitle(`Saat Teklifi — ${v.home.name} vs ${v.away.name}`.slice(0, 45))
-    .addLabelComponents(new LabelBuilder().setLabel("Maç saati").setDescription("20:00 – 02:00 arası (Türkiye saati). Rakip kabul ederse kesinleşir.").setStringSelectMenuComponent(select));
+    .addLabelComponents(new LabelBuilder().setLabel("Maç saati").setDescription("20:00 – 02:00 arası (Türkiye saati). Rakip kabul ederse kesinleşir.").setStringSelectMenuComponent(timeSelect()));
+}
+
+/** Yetkili "Saat Ata" formu: taraflar anlaşamadıysa (ya da saat değişmeliyse) yönetim saati doğrudan yazar. */
+export function buildStaffTimeModal(v: MatchView): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId(SAAT_IDS.staffTimeForm(v.match.id))
+    .setTitle(`Saat Ata — ${v.home.name} vs ${v.away.name}`.slice(0, 45))
+    .addLabelComponents(new LabelBuilder().setLabel("Maç saati (yetkili kararı)").setDescription("Kaptanların teklifleri yerine geçer; günün maçlarına düşer, iki takım da uyar.").setStringSelectMenuComponent(timeSelect()));
+}
+
+/** Konu mesajlarındaki yetkili satırı: Saat Ata. */
+export function staffTimeRow(v: MatchView): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(SAAT_IDS.staffTime(v.match.id)).setLabel("Saat Ata (yetkili)").setEmoji("🛠️").setStyle(ButtonStyle.Secondary),
+  );
 }
 
 // ---------------------------------------------------------------- Onay soruları (Hükmen Ver / Ertele)
@@ -443,16 +464,16 @@ export function buildThreadOpening(v: MatchView) {
     .setDescription(
       [
         `**${v.leagueName}** · ${weekLabel(v)}`,
-        "Saat teklifleri, kabul, erteleme talebi ve 'rakip gelmedi' bu konuda konuşulur. Butonlar iki takımın kaptanları içindir.",
+        "Saat teklifleri, kabul, erteleme talebi ve 'rakip gelmedi' bu konuda konuşulur. Butonlar iki takımın kaptanları içindir; taraflar anlaşamazsa yetkili **Saat Ata** ile saati belirler.",
         statusLine(v),
         `-# ${THREAD_RULE}`,
       ].join("\n"),
     )
     .setFooter({ text: FOOTER });
-  return { content: captains, embeds: [embed], components: [actionRow(v, null)] };
+  return { content: captains, embeds: [embed], components: [actionRow(v, null), staffTimeRow(v)] };
 }
 
-/** Konunun kapanış mesajı: son durum + (hükmen / erteleme ise) yetkili geri alma butonu. */
+/** Konunun kapanış mesajı: son durum + yetkili butonu (hükmen/erteleme → geri al; saatli ya da teklifsiz kapanmış maç → Saat Ata). */
 export function buildThreadClosing(v: MatchView) {
   const s = v.scheduling;
   const embed = new EmbedBuilder().setColor(UI_COLORS.neutral).setTitle("Maç durumu").setDescription(statusLine(v)).setFooter({ text: FOOTER }).setTimestamp();
@@ -461,18 +482,21 @@ export function buildThreadClosing(v: MatchView) {
     components.push(new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(SAAT_IDS.undoForfeit(v.match.id)).setLabel("Hükmeni Geri Al (yetkili)").setEmoji("↩️").setStyle(ButtonStyle.Secondary)));
   } else if (s.status === "postponed") {
     components.push(new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(SAAT_IDS.undoPostpone(v.match.id)).setLabel("Ertelemeyi Geri Al (yetkili)").setEmoji("↩️").setStyle(ButtonStyle.Secondary)));
+  } else if ((s.status === "agreed" || s.status === "auto" || s.status === "expired") && v.match.status === "scheduled") {
+    components.push(staffTimeRow(v));
   }
   return { embeds: [embed], components };
 }
 
 // ---------------------------------------------------------------- Günün maçları kartı
 
-export type DailyKind = { kind: "time"; timeMin: number; auto: boolean } | { kind: "postponed"; byTeamName: string };
+export type DailyKind = { kind: "time"; timeMin: number; auto: boolean; staff?: boolean } | { kind: "postponed"; byTeamName: string };
 
 export function buildDailyMatchMessage(leagueName: string, round: number, homeName: string, awayName: string, info: DailyKind) {
   const embed = new EmbedBuilder().setTitle(`${homeName} - ${awayName}`).setFooter({ text: `${leagueName} · ${round}. Hafta` }).setTimestamp();
   if (info.kind === "time") {
-    embed.setColor(UI_COLORS.success).setDescription(`Maç saati : **${formatTime(info.timeMin)}**${info.auto ? "\n*(anlaşma olmadı; ilk tekliflerin ortası)*" : ""}`);
+    const note = info.staff ? "\n*(saat yetkili tarafından belirlendi)*" : info.auto ? "\n*(anlaşma olmadı; ilk tekliflerin ortası)*" : "";
+    embed.setColor(UI_COLORS.success).setDescription(`Maç saati : **${formatTime(info.timeMin)}**${note}`);
   } else {
     embed.setColor(UI_COLORS.warning).setDescription(`⏸️ **Ertelendi** — ${info.byTeamName} tarafından. Sıradaki hafta oynanır.`);
   }

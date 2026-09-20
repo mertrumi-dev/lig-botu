@@ -508,4 +508,13 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 22,
+    name: "scheduling_staff_set",
+    sql: `
+      -- Yetkili "Saat Ata": taraflar anlaşamazsa saat yönetim tarafından belirlenir (TPL kural kitabı 2.1).
+      -- status 'agreed' + staff_set = 1 → saat yetkili tarafından yazıldı (resolved_by = yetkili, resolved_team_id boş).
+      ALTER TABLE match_scheduling ADD COLUMN staff_set INTEGER NOT NULL DEFAULT 0 CHECK (staff_set IN (0, 1));
+    `,
+  },
 ];

@@ -5,6 +5,7 @@
 // Yalnızca iki takımın C1/C2 kaptanları işlem yapar; süre dolunca (20:00 / 20:30) butonlar kapanır, karar scheduler'da verilir.
 // Ek akışlar (2026-09-20): karşılıklı erteleme (rakibe sor; kabul → hak düşmez, red/1 saat → tek taraflı), rakip gelmedi (kesin saat + bekleme süresi,
 // oda ekran görüntüsü, yetkili onayı → hükmen, hak düşmez), yetkili hükmen/erteleme geri alma. Mesajlar maçın konusuna (thread) düşer.
+// Yetkili "Saat Ata" (TPL kural 2.1): taraflar anlaşamazsa saat yönetim tarafından belirlenir; bu haftanın açık/anlaşılmış/teklifsiz maçında.
 
 import { TimestampStyles, time, type ActionRowBuilder, type ButtonBuilder, type ButtonInteraction, type EmbedBuilder, type MessageComponentInteraction, type ModalSubmitInteraction } from "discord.js";
 import { findActiveLeagueForTeam, findLeagueById } from "../../db/leagues.ts";
@@ -18,7 +19,7 @@ import { getGuildSettings } from "../../db/settings.ts";
 import { closeMatchThread } from "../../saat/thread.ts";
 import { FORFEIT_RIGHTS_PER_HALF, FORFEIT_SCORE, POSTPONE_RIGHTS_PER_HALF } from "../../lig/validation.ts";
 import { log } from "../../logger.ts";
-import { afterForfeit, applyAuto, applyUnilateralPostpone, closeProposalMessage, deleteForfeitResult, finishMatchThread, postDailyMatch, postForfeitResult, sendProposalMessage, sendToMatch } from "../../saat/flow.ts";
+import { afterForfeit, applyAuto, applyStaffTime, applyUnilateralPostpone, closeProposalMessage, deleteForfeitResult, finishMatchThread, postDailyMatch, postForfeitResult, sendProposalMessage, sendToMatch } from "../../saat/flow.ts";
 import { loadMatchView, loadTeamViews } from "../../saat/state.ts";
 import { EXTEND_BY_MS, EXTEND_WITHIN_MS, NOSHOW_WAIT_MIN, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, formatTime, middleTime, parseTimeOption } from "../../saat/time.ts";
 import { AttachmentBuilder } from "discord.js";
@@ -31,6 +32,7 @@ import {
   buildNoShowModal,
   buildPostponeConfirm,
   buildPostponeRequestMessage,
+  buildStaffTimeModal,
   buildTimeModal,
   noShowAvailable,
   opponentOf,
@@ -81,6 +83,8 @@ export const saatHandler: ComponentHandler = {
     if (action === "gelmedired" && interaction.isButton() && Number.isInteger(n1)) return handleNoShowDecision(interaction, ctx, n1, false);
     if (action === "hukmengeri" && interaction.isButton() && Number.isInteger(n1)) return handleUndoForfeit(interaction, ctx, n1);
     if (action === "ertelegeri" && interaction.isButton() && Number.isInteger(n1)) return handleUndoPostpone(interaction, ctx, n1);
+    if (action === "saatata" && interaction.isButton() && Number.isInteger(n1)) return handleStaffTimeButton(interaction, ctx, n1);
+    if (action === "saatataform" && interaction.isModalSubmit() && Number.isInteger(n1)) return handleStaffTimeForm(interaction, ctx, n1);
 
     log.warn("Geçersiz saat customId", { customId: interaction.customId, userId: interaction.user.id });
     await respond(interaction, msg.error("Bu buton geçerli değil."));
@@ -471,4 +475,49 @@ async function handleUndoPostpone(interaction: ButtonInteraction<"cached">, ctx:
   await closeMatchThread(ctx, interaction.guild, fresh, false);
   await interaction.followUp({ ...msg.success("Erteleme geri alındı", weekOpen ? "Maç bu haftaya döndü; saat ayarlaması yeniden açık, hak iade edildi." : "Maç bu haftaya döndü (saat süresi dolmuş); hak iade edildi."), ...EPHEMERAL });
   await audit(ctx, interaction.guild, { action: "Erteleme geri alındı", actorId: interaction.user.id, kind: "warning", lines: [`**Lig:** ${league.name} · ${view.match.round}. hafta`, `**Maç:** ${view.home.name} - ${view.away.name}`] });
+}
+
+// ---------------------------------------------------------------- Yetkili: Saat Ata (TPL kural 2.1)
+
+/** Yetkili saat atayabilir mi: bu haftanın (ligin son paylaşılan haftası) oynanmamış, hükmen/ertelenmiş olmayan ve sonucu bildirilmemiş maçı. */
+async function requireStaffTimeMatch(interaction: Replyable, ctx: AppContext, matchId: number): Promise<MatchView | null> {
+  const settings = getGuildSettings(ctx.db, interaction.guildId);
+  const view = loadMatchView(ctx, matchId);
+  const league = view ? findLeagueById(ctx.db, view.match.leagueId) : null;
+  let reject: Payload | null = null;
+  if (!isStaff(interaction.member, settings)) reject = msg.error("Bu işlem yetkililer içindir.", "Yetki yok");
+  else if (!view || !league) reject = msg.error("Maç bulunamadı.");
+  else if (league.status !== "active" || league.lastPostedRound !== view.scheduling.playRound) reject = msg.error("Bu maçın haftası kapalı; saat atanamaz.", "Hafta kapalı");
+  else if (view.match.status !== "scheduled") reject = msg.info("Bu maç sonuçlanmış", statusLine(view));
+  else if (view.scheduling.status === "forfeit" || view.scheduling.status === "postponed") reject = msg.info("Bu maça saat atanamaz", `${statusLine(view)}\nÖnce konudaki **Geri Al** butonunu kullan.`);
+  else if (view.reportExists) reject = msg.info("Sonuç bildirilmiş", "Bu maç için sonuç bildirimi var; saat atamak gerekmiyor.");
+  if (reject || !view) {
+    await respond(interaction, reject ?? msg.error("Maç bulunamadı."));
+    return null;
+  }
+  return view;
+}
+
+async function handleStaffTimeButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, matchId: number): Promise<void> {
+  const view = await requireStaffTimeMatch(interaction, ctx, matchId);
+  if (!view) return;
+  await interaction.showModal(buildStaffTimeModal(view));
+}
+
+async function handleStaffTimeForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, matchId: number): Promise<void> {
+  const timeMin = parseTimeOption(interaction.fields.getStringSelectValues(SAAT_FIELDS.time)[0]);
+  if (timeMin === null) return void (await respond(interaction, msg.error("Saat seçilmedi.")));
+  await interaction.deferReply(EPHEMERAL);
+  const view = await requireStaffTimeMatch(interaction, ctx, matchId);
+  if (!view) return;
+  const r = await applyStaffTime(ctx, interaction.guild, matchId, timeMin, interaction.user.id);
+  if (!r.ok) return void (await respond(interaction, msg.info("Saat atanamadı", "Maçın durumu az önce değişti; konuyu yenile.")));
+  const league = findLeagueById(ctx.db, view.match.leagueId);
+  await respond(interaction, { embeds: [withWarnings(ui.success("Saat atandı", `**${view.home.name} - ${view.away.name}** maç saati **${formatTime(timeMin)}** olarak belirlendi; günün maçlarına yazıldı, iki takım da bu saate uyar.`), r.warning ? [r.warning] : [])] });
+  await audit(ctx, interaction.guild, {
+    action: "Maç saati yetkili tarafından atandı",
+    actorId: interaction.user.id,
+    kind: "warning",
+    lines: [`**Lig:** ${league?.name ?? "?"} · ${view.match.playRound}. hafta`, `**Maç:** ${view.home.name} - ${view.away.name}`, `**Saat:** ${formatTime(timeMin)} (önceki durum: ${statusLine(view)})`],
+  });
 }

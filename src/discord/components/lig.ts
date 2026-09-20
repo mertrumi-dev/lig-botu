@@ -62,7 +62,7 @@ import { audit } from "../audit.ts";
 import { isMainAdmin } from "../permissions.ts";
 import { refreshLiveStandings } from "../../lig/live.ts";
 import { postKings } from "../../istatistik/post.ts";
-import { openScheduling } from "../../db/scheduling.ts";
+import { openSchedulingFor } from "../../db/scheduling.ts";
 import { listMatchesPlayedIn } from "../../db/matches.ts";
 import { postScheduleStart, settleOpenForRound } from "../../saat/flow.ts";
 import { openMatchThreads } from "../../saat/thread.ts";
@@ -491,17 +491,7 @@ async function handleMakeup(interaction: ButtonInteraction<"cached">, ctx: AppCo
   const fresh = findLeagueById(ctx.db, league.id)!;
   const deadline = scheduleDeadline(new Date(), fresh.nextPostAt ? new Date(fresh.nextPostAt) : null);
   // Yalnızca geri alınan maçlar için saat ayarlaması yeniden açılır (haftanın diğer maçlarına dokunulmaz).
-  for (const id of ids) {
-    ctx.db.prepare("DELETE FROM match_proposals WHERE match_id = ?").run(id);
-    ctx.db
-      .prepare(
-        `INSERT INTO match_scheduling (match_id, league_id, play_round, status, deadline_at) VALUES (?, ?, ?, 'open', ?)
-         ON CONFLICT (match_id) DO UPDATE SET play_round = excluded.play_round, status = 'open', deadline_at = excluded.deadline_at, time_min = NULL,
-           resolved_team_id = NULL, resolved_by = NULL, resolved_at = NULL, message_channel_id = NULL, message_id = NULL, thread_id = NULL,
-           result_message_id = NULL, postpone_requested_by = NULL, postpone_requested_at = NULL, postpone_requested_user = NULL`,
-      )
-      .run(id, league.id, league.lastPostedRound, deadline.toISOString());
-  }
+  openSchedulingFor(ctx.db, ids, league.id, league.lastPostedRound, deadline);
   log.info("Telafi günü eklendi", { leagueId: league.id, round: league.lastPostedRound, matches: ids.length, nextPostAt: fresh.nextPostAt, by: interaction.user.id });
   const w = await postScheduleStart(ctx, interaction.guild, fresh, league.lastPostedRound, deadline);
   await openMatchThreads(ctx, interaction.guild, league.id, league.lastPostedRound);
