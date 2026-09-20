@@ -158,6 +158,13 @@ bot aynı anda yalnızca bir makinede çalışır.
   (Gelen/Giden), Tarihçe (aynı `name_key` ile geçmiş sezon arşivleri, tüm zamanlar gol kralları). **"Maç" sayısı**: kadro listesi
   tutulmadığından oyuncu kadrodayken takımının oynadığı (played/forfeit) maçlar — kadro aralığı transfer/fesih tarihleriyle,
   maç tarihi `match_scheduling.deadline_at` (yoksa bildirim tarihi); kart altbilgisinde yazar. Kod: `src/profil/{data,view}.ts`.
+- **Piyasa değeri (Transfermarkt usulü; kullanıcı isteği 2026-09-20):** SEZONLUK, istatistik bazlı, milyon € (`src/deger/value.ts`,
+  saf formül; saklanmaz, her seferinde hesaplanır): taban 1,00 + maç 0,10 + galibiyet 0,15 / beraberlik 0,05 + mevkiye göre
+  gol/asist/CS (FW 0,5/0,3/0,1 · OS 0,4/0,4/0,1 · DEF 0,4/0,3/0,3 · GK 0,5/0,4/0,6 · mevkisiz 0,4/0,3/0,3) + maçın adamı 0,50 +
+  haftanın takımı 0,25 + sezon sonu (arşiv) şampiyonluk 1,00 ve her krallık 1,00; 0,05'e yuvarlanır, "12,50 M €". Gösterim:
+  /profil başlığı ("Piyasa Değeri", en yüksek) + "Piyasa Değeri (sezonluk)" alanı (sezon → değer + güncel sezonun kalem kalem hesabı),
+  /takim başlığı "P.Değeri" (kadro toplamı) + kadro tablosunda Değer sütunu, `/degerler` (sezonun en değerli 25 oyuncusu; bu sezon
+  takımı olanlar), kural kartında formül satırı. Değer sezon içinde düşmez (ceza yok).
 
 ## Sunucu (2026-09-18'den itibaren bot burada çalışır)
 

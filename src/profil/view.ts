@@ -7,6 +7,7 @@
 // Discord sınırları: embed başına 4096 açıklama, 1024 alan, mesaj başına toplam 6000 karakter (testte kontrol edilir).
 
 import { EmbedBuilder, TimestampStyles, roleMention, time, userMention } from "discord.js";
+import { formatValue, valueBreakdown } from "../deger/value.ts";
 import { UI_COLORS } from "../discord/ui.ts";
 import { POSITIONS } from "../kayit/positions.ts";
 import { formatTime } from "../saat/time.ts";
@@ -55,6 +56,7 @@ export function buildPlayerProfileEmbeds(p: PlayerProfile, avatarAttachment: str
         `${pos} : ${teamLine}`,
         `Discord : ${userMention(p.player.discordUserId)}${cur?.team?.roleId ? ` · ${roleMention(cur.team.roleId)}` : ""}`,
         `Kayıt : ${when(p.player.decidedAt ?? p.player.createdAt)}`,
+        `Piyasa Değeri : **${formatValue(p.values.current)}**${p.values.peak > p.values.current ? ` · en yüksek ${formatValue(p.values.peak)}` : ""}`,
         "",
         `# ${p.career.matches}`,
         "-# KARİYER MAÇI",
@@ -104,10 +106,24 @@ export function buildPlayerProfileEmbeds(p: PlayerProfile, avatarAttachment: str
         name: "Kupalar / Ödüller",
         value: `🏆 Şampiyonluk **${p.honours.champion}** · ⚽ Gol Kralı **${p.honours.goals}** · 🅰️ Asist Kralı **${p.honours.assists}** · 🧤 CS Kralı **${p.honours.cleanSheets}**\n⭐ Maçın Adamı **${p.honours.potw}** · 🏅 Haftanın Takımı **${p.honours.totw}**`,
       },
+      {
+        name: "Piyasa Değeri (sezonluk)",
+        value: valueHistory(p).slice(0, FIELD_MAX),
+      },
     )
     .setFooter({ text: `${FOOTER} · Maç: kadrodayken takımın oynadığı maçlar · yalnızca onaylı sonuçlar` })
     .setTimestamp();
   return [header, stats, career];
+}
+
+/** "15. Sezon 12,50 M €" satırları + güncel sezonun kalem kalem hesabı. */
+function valueHistory(p: PlayerProfile): string {
+  const seasons = p.values.seasons;
+  if (seasons.length === 0) return `${formatValue(p.values.current)} (taban; henüz maç yok)`;
+  const lines = seasons.map((s) => `${s.seasonNumber}. Sezon · **${formatValue(s.value)}**`);
+  const latest = seasons[0]!;
+  const parts = valueBreakdown(latest.input).map((l) => `${l.label} ${l.amount.toFixed(2)}`).join(" + ");
+  return [...lines, `-# ${latest.seasonNumber}. Sezon hesabı: ${parts}`].join("\n");
 }
 
 function transferLabel(kind: PlayerProfile["transfers"][number]["kind"]): string {
@@ -149,6 +165,7 @@ export function buildTeamProfileEmbeds(t: TeamProfile, logoAttachment: string | 
         `Lig : **${t.league?.name ?? "—"}**${t.season ? ` · ${t.season.number}. Sezon` : ""}${t.league?.status === "finished" ? " (tamamlandı)" : ""}`,
         `Kaptanlar : ${t.captains.length > 0 ? t.captains.map((c) => `${userMention(c.discordUserId)} (${c.role.toUpperCase()})`).join(" · ") : "—"}`,
         `Kuruluş : ${when(t.team.decidedAt ?? t.team.createdAt)} · Kadro : **${t.roster.length}** oyuncu${t.team.roleId ? ` · ${roleMention(t.team.roleId)}` : ""}`,
+        `P.Değeri : **${formatValue(t.squadValue)}**`,
       ].join("\n"),
     )
     .setFooter({ text: FOOTER });
@@ -193,12 +210,12 @@ export function buildTeamProfileEmbeds(t: TeamProfile, logoAttachment: string | 
     );
 
   // Kadro
-  const rosterRows = t.roster.map((r) => `${pad(r.position ? POSITIONS[r.position].short : "—", 3)} ${pad(`${r.player.gameName}${r.player.role !== "player" ? ` (${r.player.role.toUpperCase()})` : ""}`, 20)} ${num(r.matches)} ${num(r.goals)} ${num(r.assists)} ${num(r.cleanSheets)}`);
+  const rosterRows = t.roster.map((r) => `${pad(r.position ? POSITIONS[r.position].short : "—", 3)} ${pad(`${r.player.gameName}${r.player.role !== "player" ? ` (${r.player.role.toUpperCase()})` : ""}`, 18)} ${r.value.toFixed(2).replace(".", ",").padStart(6)} ${num(r.matches)} ${num(r.goals)} ${num(r.assists)} ${num(r.cleanSheets)}`);
   const squad = new EmbedBuilder()
     .setColor(UI_COLORS.neutral)
     .setTitle(`Kadro — ${t.season ? `${t.season.number}. Sezon` : ""}`)
     .addFields(
-      { name: "Poz · Ad · Maç · Gol · Asist · CS", value: code(rosterRows.length > 0 ? rosterRows : ["Kadro boş."]) },
+      { name: "Poz · Ad · Değer (M €) · Maç · Gol · Asist · CS", value: code(rosterRows.length > 0 ? rosterRows : ["Kadro boş."]) },
       {
         name: "Transfer",
         value: [

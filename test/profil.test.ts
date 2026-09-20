@@ -172,6 +172,7 @@ describe("profiller (veritabanı)", () => {
     const t = loadTeamProfile(db, teamIds[0]!)!;
     const te = buildTeamProfileEmbeds(t, null);
     assert.equal(te.length, 4);
+    assert.match(te[0]!.toJSON().description ?? "", /P\.Değeri : \*\*[0-9]+,[0-9][0-9] M €\*\*/);
     assert.ok(embedsLength(te) <= 6000, `takım ${embedsLength(te)}`);
     assert.match(te[0]!.toJSON().fields?.[0]?.value ?? "", /\*\*1\.\*\* \/ 2/);
     // Büyük lig: 10 takım (18 maç), 7 kişilik kadro → yine sınır içinde.

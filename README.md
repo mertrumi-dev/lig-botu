@@ -32,7 +32,10 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - `/ayar ana-yonetici ekle|cikar kullanici:@...` — bot yetkisi dağıtabilen kişiler; yalnızca sunucu sahibi kullanır.
 - `/profil [oyuncu:@kişi | isim:<ara>]` — oyuncu profili (Maçkolik düzeni): sezon istatistikleri, sezon bazında tablo, son
   maçlar, transferler, kariyer, ödüller. Herkes kullanabilir; `isim` otomatik tamamlar.
-- `/takim [ad:<ara>]` — takım profili: puan durumu ve form, maçlar, istatistik (içerde/dışarda oranları), kadro, transfer, tarihçe.
+- `/takim [ad:<ara>]` — takım profili: puan durumu ve form, maçlar, istatistik (içerde/dışarda oranları), kadro (değerli), transfer, tarihçe.
+- `/degerler` — sezonun en değerli 25 oyuncusu. **Piyasa değeri** (Transfermarkt usulü, sezonluk, M €): taban 1,00 + maç 0,10 +
+  galibiyet 0,15 / beraberlik 0,05 + mevkiye göre gol/asist/CS + maçın adamı 0,50 + haftanın takımı 0,25 + sezon sonu şampiyonluk ve
+  krallık 1,00. Profilde sezon sezon değer ve hesap, takım profilinde kadro toplamı (P.Değeri).
 - `/basvuru ac sezon:<n>` — sezonu (yoksa) oluşturur ve takım başvurularını açar.
 - `/basvuru kapat` — başvuruları kapatır; bekleyenlerin tümü yetkili kanalına Onayla/Reddet ile düşer.
 - `/basvuru durum` — açık/kapalı durumu ve takım listesi.

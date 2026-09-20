@@ -14,6 +14,7 @@ import { log } from "../logger.ts";
 import { DISPUTE_EVIDENCE_MAX } from "../mac/dispute.ts";
 import { SCREENSHOTS_REQUIRED } from "../mac/validation.ts";
 import { INTERRUPTION_RULE } from "../mac/view.ts";
+import { VALUE_RULE } from "../deger/value.ts";
 import { DEADLINE_HOUR_TR, EXTEND_BY_MS, EXTEND_WITHIN_MS, NOSHOW_WAIT_MS, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM } from "../saat/time.ts";
 
 const min = (ms: number) => Math.round(ms / 60_000);
@@ -43,6 +44,7 @@ export function buildRulesEmbeds(): EmbedBuilder[] {
         `**İtiraz:** onaylı sonuca, haftası kapanana (02:00) kadar kaptan **İtiraz Et** ile 1-${DISPUTE_EVIDENCE_MAX} kanıtla başvurur; itiraz konusu açılır, yetkili kabul (onay geri alınır, skor düzeltilir) ya da reddeder. Karar kesindir.`,
         `**Puan:** galibiyet 3, beraberlik 1. ${TIEBREAK_NOTE}.`,
         "**Krallık:** her gün gol/asist/CS kralı (sezon), maçın adamı (haftanın en çok gol+asist+CS yapanı) ve haftanın takımı (mevki başına 2) krallık kanalına düşer; yalnızca onaylı sonuçlar sayılır.",
+        `**Piyasa değeri (M €):** ${VALUE_RULE} \`/profil\`, \`/takim\`, \`/degerler\`.`,
         "**Kimlik:** oyun içi isim ve #ID kayıttakiyle aynı olmalı; sezonda **1 kez** isim/ID değişikliği talep edilebilir (yetkili onaylı). Kayıtsız/kadro dışı oyuncu oynatmak itiraz konusudur.",
         "**Kaptan görevleri:** saat ayarlamayı yürütmek, sonucu süresinde bildirmek, istatistikleri girmek, rakip teyidini yapmak.",
       ].join("\n\n"),

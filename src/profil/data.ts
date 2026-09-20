@@ -2,6 +2,7 @@
 // Oyuncu "Maç" sayısı: kadro listesi tutulmadığı için, oyuncu kadrodayken takımının oynadığı (played/forfeit) maçlar sayılır.
 // Kadro aralığı = (takıma katılış: transfer onayı ya da takım onayı) → (ayrılış: fesih ya da hâlâ kadroda); maç tarihi = saat
 // ayarlama süresi (deadline_at), yoksa sonuç bildirimi tarihi. Gol/asist/CS yalnızca ONAYLI bildirimlerden.
+// Piyasa değeri (src/deger/value.ts): sezon bazında maç/sonuç/istatistik/ödül girdilerinden hesaplanır; profil ve kadroda gösterilir.
 
 import type { Database } from "../db/index.ts";
 import { findLeagueById, findLeagueForTeam, getLeagueTeamIds, slotAliases, type League } from "../db/leagues.ts";
@@ -14,6 +15,7 @@ import { playerOfWeek, teamOfWeek } from "../istatistik/rank.ts";
 import { leagueTotals, roundTotals } from "../istatistik/stats.ts";
 import { listArchives } from "../lig/archive.ts";
 import { computeStandings, type StandingRow } from "../lig/standings.ts";
+import { computeValue, type ValueInput } from "../deger/value.ts";
 
 export type ResultLetter = "G" | "B" | "M";
 
@@ -151,6 +153,80 @@ export interface PlayerProfile {
   readonly teams: Array<{ readonly seasonNumber: number; readonly teamName: string; readonly role: MemberRole | null; readonly current: boolean }>;
   readonly transfers: PlayerTransferLine[];
   readonly honours: { readonly champion: number; readonly goals: number; readonly assists: number; readonly cleanSheets: number; readonly potw: number; readonly totw: number };
+  /** Sezonluk piyasa değerleri (yeni sezon önce); `current` = güncel sezon (yoksa taban), `peak` = en yüksek */
+  readonly values: { readonly current: number; readonly peak: number; readonly seasons: Array<{ readonly seasonNumber: number; readonly value: number; readonly input: ValueInput }> };
+}
+
+/** Bir ligin haftalık ödülleri: oyuncu → {maçın adamı, haftanın takımı} (onaylı haftalar; bir kez hesaplanır). */
+export function leagueWeeklyHonours(db: Database, leagueId: number): Map<number, { potw: number; totw: number }> {
+  const out = new Map<number, { potw: number; totw: number }>();
+  const bump = (playerId: number, key: "potw" | "totw") => {
+    const cur = out.get(playerId) ?? { potw: 0, totw: 0 };
+    out.set(playerId, { ...cur, [key]: cur[key] + 1 });
+  };
+  const rounds = db.prepare("SELECT DISTINCT round FROM match_reports WHERE league_id = ? AND status = 'approved' ORDER BY round").all(leagueId) as Array<{ round: number }>;
+  for (const { round } of rounds) {
+    const week = roundTotals(db, leagueId, round);
+    const mvp = playerOfWeek(week);
+    if (mvp) bump(mvp.playerId, "potw");
+    const team = teamOfWeek(week);
+    for (const p of [...Object.values(team.starters), ...Object.values(team.subs)]) if (p) bump(p.playerId, "totw");
+  }
+  return out;
+}
+
+type HonourCache = Map<number, Map<number, { potw: number; totw: number }>>;
+function honoursFor(db: Database, cache: HonourCache, leagueId: number, playerId: number): { potw: number; totw: number } {
+  let m = cache.get(leagueId);
+  if (!m) {
+    m = leagueWeeklyHonours(db, leagueId);
+    cache.set(leagueId, m);
+  }
+  return m.get(playerId) ?? { potw: 0, totw: 0 };
+}
+
+type MatchLine = PlayerMatchLine & { teamId: number; leagueId: number; matchId: number };
+
+/** Sezon bazında değer girdileri ve değerler (tüm ligler/takımlar toplanır). */
+export function seasonValues(
+  db: Database,
+  player: Player,
+  lines: readonly MatchLine[],
+  memberships: readonly Membership[],
+  cache: HonourCache,
+): Array<{ seasonNumber: number; value: number; input: ValueInput }> {
+  const archives = listArchives(db, player.guildId);
+  const teamIdsBySeason = new Map<number, Set<number>>();
+  for (const m of memberships) teamIdsBySeason.set(m.seasonNumber, new Set([...(teamIdsBySeason.get(m.seasonNumber) ?? []), m.teamId]));
+  const isLeader = (rows: Array<{ name: string; value: number }>) => rows.length > 0 && rows.some((r) => r.name === player.gameName && r.value === rows[0]!.value);
+  const seasonsSet = new Set<number>([...lines.map((l) => l.seasonNumber), ...memberships.map((m) => m.seasonNumber)]);
+  const out: Array<{ seasonNumber: number; value: number; input: ValueInput }> = [];
+  for (const seasonNumber of seasonsSet) {
+    const mine = lines.filter((l) => l.seasonNumber === seasonNumber);
+    let potw = 0;
+    let totw = 0;
+    for (const leagueId of new Set(mine.map((l) => l.leagueId))) {
+      const h = honoursFor(db, cache, leagueId, player.id);
+      potw += h.potw;
+      totw += h.totw;
+    }
+    const seasonArchives = archives.filter((a) => a.seasonNumber === seasonNumber);
+    const input: ValueInput = {
+      position: player.position,
+      matches: mine.length,
+      won: mine.filter((l) => l.result === "G").length,
+      drawn: mine.filter((l) => l.result === "B").length,
+      goals: mine.reduce((s, l) => s + l.goals, 0),
+      assists: mine.reduce((s, l) => s + l.assists, 0),
+      cleanSheets: mine.reduce((s, l) => s + l.cleanSheets, 0),
+      potw,
+      totw,
+      champion: seasonArchives.filter((a) => a.championTeamId !== null && (teamIdsBySeason.get(seasonNumber)?.has(a.championTeamId) ?? false)).length,
+      leader: seasonArchives.reduce((s, a) => s + [a.leaders.goals, a.leaders.assists, a.leaders.cleanSheets].filter(isLeader).length, 0),
+    };
+    out.push({ seasonNumber, value: computeValue(input), input });
+  }
+  return out.sort((a, b) => b.seasonNumber - a.seasonNumber);
 }
 
 /** Oyuncunun onaylı istatistikleri: maç → {gol, asist, cs}. */
@@ -165,32 +241,23 @@ function statsByMatch(db: Database, playerId: number): Map<number, { goals: numb
   return new Map(rows.map((r) => [r.match_id, { goals: r.goals, assists: r.assists, cleanSheets: r.clean_sheets, leagueId: r.league_id, teamId: r.team_id }]));
 }
 
-/** Haftanın adamı / haftanın takımı sayıları (ligdeki onaylı haftalar üzerinden canlı hesap). */
-function weeklyHonours(db: Database, playerId: number, leagueIds: readonly number[]): { potw: number; totw: number } {
+/** Haftanın adamı / haftanın takımı sayıları (verilen liglerde; önbellekli). */
+function weeklyHonours(db: Database, cache: HonourCache, playerId: number, leagueIds: readonly number[]): { potw: number; totw: number } {
   let potw = 0;
   let totw = 0;
   for (const leagueId of leagueIds) {
-    const rounds = db.prepare("SELECT DISTINCT round FROM match_reports WHERE league_id = ? AND status = 'approved' ORDER BY round").all(leagueId) as Array<{ round: number }>;
-    for (const { round } of rounds) {
-      const week = roundTotals(db, leagueId, round);
-      if (playerOfWeek(week)?.playerId === playerId) potw += 1;
-      const team = teamOfWeek(week);
-      const all = [...Object.values(team.starters), ...Object.values(team.subs)];
-      if (all.some((p) => p?.playerId === playerId)) totw += 1;
-    }
+    const h = honoursFor(db, cache, leagueId, playerId);
+    potw += h.potw;
+    totw += h.totw;
   }
   return { potw, totw };
 }
 
-export function loadPlayerProfile(db: Database, playerId: number, currentSeason: Season | null): PlayerProfile | null {
-  const player = findById(db, playerId);
-  if (!player) return null;
-  const memberships = membershipsOf(db, playerId);
+/** Oyuncunun kadrodayken oynanan maçları (+ istatistik girilmiş eski maçlar), tarihe göre sıralı. */
+export function playerMatchLines(db: Database, playerId: number, memberships: readonly Membership[]): MatchLine[] {
   const stats = statsByMatch(db, playerId);
   const name = (id: number) => findApplicationById(db, id)?.name ?? `#${id}`;
-
-  // Kadrodayken oynanan maçlar (takım bazında bir kez).
-  const lines: Array<PlayerMatchLine & { teamId: number; leagueId: number; matchId: number }> = [];
+  const lines: MatchLine[] = [];
   const seen = new Set<number>();
   for (const m of memberships) {
     for (const row of decidedMatchesOfTeam(db, m.teamId)) {
@@ -225,6 +292,16 @@ export function loadPlayerProfile(db: Database, playerId: number, currentSeason:
     });
   }
   lines.sort((a, b) => a.seasonNumber - b.seasonNumber || a.playRound - b.playRound || a.round - b.round || a.matchId - b.matchId);
+  return lines;
+}
+
+export function loadPlayerProfile(db: Database, playerId: number, currentSeason: Season | null): PlayerProfile | null {
+  const player = findById(db, playerId);
+  if (!player) return null;
+  const memberships = membershipsOf(db, playerId);
+  const lines = playerMatchLines(db, playerId, memberships);
+  const name = (id: number) => findApplicationById(db, id)?.name ?? `#${id}`;
+  const cache: HonourCache = new Map();
 
   // Sezon bazında (sezon · lig · takım).
   const groups = new Map<string, PlayerSeasonLine>();
@@ -243,7 +320,7 @@ export function loadPlayerProfile(db: Database, playerId: number, currentSeason:
     const league = membership ? findLeagueForTeam(db, currentSeason.id, membership.application.id) : null;
     const mine = lines.filter((l) => l.seasonNumber === currentSeason.number);
     const leagueIds = [...new Set(mine.map((l) => l.leagueId))];
-    const wk = weeklyHonours(db, playerId, leagueIds);
+    const wk = weeklyHonours(db, cache, playerId, leagueIds);
     current = {
       seasonNumber: currentSeason.number,
       team: membership ? { id: membership.application.id, name: membership.application.name, roleId: membership.application.roleId, role: membership.role } : null,
@@ -281,10 +358,36 @@ export function loadPlayerProfile(db: Database, playerId: number, currentSeason:
     goals: archives.filter((a) => isLeader(a.leaders.goals)).length,
     assists: archives.filter((a) => isLeader(a.leaders.assists)).length,
     cleanSheets: archives.filter((a) => isLeader(a.leaders.cleanSheets)).length,
-    ...weeklyHonours(db, playerId, [...new Set(lines.map((l) => l.leagueId))]),
+    ...weeklyHonours(db, cache, playerId, [...new Set(lines.map((l) => l.leagueId))]),
   };
 
-  return { player, current, career, seasons, recentMatches: lines.slice(-8).reverse(), teams, transfers, honours };
+  // Piyasa değerleri (sezonluk).
+  const valueSeasons = seasonValues(db, player, lines, memberships, cache);
+  const currentValue = currentSeason ? (valueSeasons.find((v) => v.seasonNumber === currentSeason.number)?.value ?? computeValue({ position: player.position, matches: 0, won: 0, drawn: 0, goals: 0, assists: 0, cleanSheets: 0, potw: 0, totw: 0 })) : (valueSeasons[0]?.value ?? 0);
+  const values = { current: currentValue, peak: Math.max(currentValue, ...valueSeasons.map((v) => v.value)), seasons: valueSeasons };
+
+  return { player, current, career, seasons, recentMatches: lines.slice(-8).reverse(), teams, transfers, honours, values };
+}
+
+/** Sezonun oyuncu değer sıralaması: bu sezon bir takımda olan onaylı oyuncular (Transfermarkt "en değerli oyuncular"). */
+export function seasonValueRanking(db: Database, guildId: string, season: Season, limit = 25): Array<{ playerId: number; gameName: string; gameId: string; position: Player["position"]; teamName: string; value: number }> {
+  const rows = db
+    .prepare(
+      `SELECT p.id, a.name AS team_name FROM team_members m
+       JOIN players p ON p.id = m.player_id JOIN team_applications a ON a.id = m.team_application_id
+       WHERE m.season_id = ? AND p.guild_id = ? AND p.status = 'approved' AND a.status != 'rejected'`,
+    )
+    .all(season.id, guildId) as Array<{ id: number; team_name: string }>;
+  const cache: HonourCache = new Map();
+  const out = rows.flatMap((r) => {
+    const player = findById(db, r.id);
+    if (!player) return [];
+    const memberships = membershipsOf(db, player.id);
+    const lines = playerMatchLines(db, player.id, memberships);
+    const v = seasonValues(db, player, lines, memberships, cache).find((x) => x.seasonNumber === season.number);
+    return [{ playerId: player.id, gameName: player.gameName, gameId: player.gameId, position: player.position, teamName: r.team_name, value: v?.value ?? computeValue({ position: player.position, matches: 0, won: 0, drawn: 0, goals: 0, assists: 0, cleanSheets: 0, potw: 0, totw: 0 }) }];
+  });
+  return out.sort((a, b) => b.value - a.value || a.gameName.localeCompare(b.gameName)).slice(0, limit);
 }
 
 // ---------------------------------------------------------------- Takım profili
@@ -319,6 +422,8 @@ export interface TeamRosterLine {
   readonly goals: number;
   readonly assists: number;
   readonly cleanSheets: number;
+  /** Bu sezonki piyasa değeri (M €) */
+  readonly value: number;
 }
 
 export interface TeamProfile {
@@ -346,6 +451,8 @@ export interface TeamProfile {
   readonly transfers: { readonly in: Array<{ at: string; playerName: string; kind: "transfer" | "forced" }>; readonly out: Array<{ at: string; playerName: string; kind: "captain" | "self" | "forced" }> };
   readonly history: Array<{ readonly seasonNumber: number; readonly leagueName: string; readonly rank: number; readonly total: number; readonly champion: boolean }>;
   readonly allTimeScorers: Array<{ readonly name: string; readonly goals: number; readonly assists: number }>;
+  /** Kadro toplam piyasa değeri (M €) */
+  readonly squadValue: number;
 }
 
 function split(lines: readonly TeamMatchLine[]): TeamResultSplit {
@@ -425,10 +532,17 @@ export function loadTeamProfile(db: Database, teamId: number): TeamProfile | nul
     const ms = membershipsOf(db, playerId).filter((m) => m.teamId === teamId);
     return decidedMatchesOfTeam(db, teamId).filter((row) => ms.some((m) => inInterval(row.played_at, m))).length;
   };
+  const cache: HonourCache = new Map();
   const rosterLines: TeamRosterLine[] = roster.map((m) => {
     const p = findById(db, m.playerId);
     const t = byPlayer.get(m.playerId);
-    return { player: m, position: p?.position ?? null, matches: seasonMatches(m.playerId), goals: t?.goals ?? 0, assists: t?.assists ?? 0, cleanSheets: t?.cleanSheets ?? 0 };
+    let value = 0;
+    if (p) {
+      const ms = membershipsOf(db, p.id);
+      const v = seasonValues(db, p, playerMatchLines(db, p.id, ms), ms, cache).find((x) => season && x.seasonNumber === season.number);
+      value = v?.value ?? computeValue({ position: p.position, matches: 0, won: 0, drawn: 0, goals: 0, assists: 0, cleanSheets: 0, potw: 0, totw: 0 });
+    }
+    return { player: m, position: p?.position ?? null, matches: seasonMatches(m.playerId), goals: t?.goals ?? 0, assists: t?.assists ?? 0, cleanSheets: t?.cleanSheets ?? 0, value };
   });
   const order: Record<string, number> = { gk: 0, def: 1, os: 2, fw: 3 };
   rosterLines.sort((a, b) => (order[a.position ?? "zz"] ?? 9) - (order[b.position ?? "zz"] ?? 9) || (a.player.role === "player" ? 1 : 0) - (b.player.role === "player" ? 1 : 0) || a.player.gameName.localeCompare(b.player.gameName));
@@ -464,6 +578,7 @@ export function loadTeamProfile(db: Database, teamId: number): TeamProfile | nul
     team, season, league, captains, roster: rosterLines, standing,
     form: withResult.slice(-5).map((m) => m.result!),
     matches, stats, transfers, history, allTimeScorers,
+    squadValue: Math.round(rosterLines.reduce((s, r) => s + r.value, 0) * 100) / 100,
   };
 }
 
