@@ -398,4 +398,41 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE players ADD COLUMN captain_ban_until_season INTEGER;
     `,
   },
+  {
+    id: 19,
+    name: "opponent_confirm_interruption_disputes",
+    sql: `
+      -- Rakip kaptan skor teyidi: 'confirmed' (Skoru Onayla) / 'disputed' (Skor Yanlış + kendi skoru).
+      ALTER TABLE match_reports ADD COLUMN opponent_confirm TEXT CHECK (opponent_confirm IN ('confirmed', 'disputed'));
+      ALTER TABLE match_reports ADD COLUMN confirmed_by TEXT;
+      ALTER TABLE match_reports ADD COLUMN disputed_home_score INTEGER;
+      ALTER TABLE match_reports ADD COLUMN disputed_away_score INTEGER;
+      -- Kopma: 'none' kesintisiz, 'replayed' yeni odada devam (goller korundu), 'unfinished' tamamlanamadı (yetkili tekrar kararı).
+      ALTER TABLE match_reports ADD COLUMN interruption TEXT NOT NULL DEFAULT 'none' CHECK (interruption IN ('none', 'replayed', 'unfinished'));
+
+      -- Resmi itiraz: onaylı sonuca kaptan, haftası kapanana kadar kanıtla itiraz açar; onay kanalında thread; yetkili karar verir.
+      CREATE TABLE disputes (
+        id          INTEGER PRIMARY KEY,
+        report_id   INTEGER NOT NULL REFERENCES match_reports (id) ON DELETE CASCADE,
+        match_id    INTEGER NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+        league_id   INTEGER NOT NULL REFERENCES leagues (id) ON DELETE CASCADE,
+        team_id     INTEGER NOT NULL,
+        opened_by   TEXT NOT NULL,
+        kind        TEXT NOT NULL,
+        description TEXT NOT NULL,
+        status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'rejected', 'resolved')),
+        thread_id   TEXT,
+        decided_by  TEXT,
+        decided_at  TEXT,
+        decision    TEXT,
+        created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX disputes_league_status ON disputes (league_id, status);
+      CREATE TABLE dispute_media (
+        id         INTEGER PRIMARY KEY,
+        dispute_id INTEGER NOT NULL REFERENCES disputes (id) ON DELETE CASCADE,
+        path       TEXT NOT NULL
+      );
+    `,
+  },
 ];

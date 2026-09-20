@@ -3,8 +3,9 @@
 // Gönderim başarısızlığı işlemi durdurmaz; uyarı metni döner, dosya loguna yazılır.
 
 import { AttachmentBuilder, type ActionRowBuilder, type ButtonBuilder, type Guild } from "discord.js";
+import { listOpenDisputes } from "../db/disputes.ts";
 import { closedTeamIds, getLeagueTeamIds, slotAliases, type League } from "../db/leagues.ts";
-import { listMatches, type Match } from "../db/matches.ts";
+import { findMatchById, listMatches, type Match } from "../db/matches.ts";
 import { getSeasonById } from "../db/seasons.ts";
 import { findApplicationById } from "../db/teams.ts";
 import type { AppContext } from "../discord/types.ts";
@@ -101,8 +102,18 @@ export async function standingsAttachment(ctx: AppContext, league: League, playe
   });
 }
 
+/** Açık itirazı olan maçlar: "⚖️ İtirazlı: A – B" satırları (yoksa boş). */
+export function disputeLines(ctx: AppContext, leagueId: number): string[] {
+  const name = (id: number) => findApplicationById(ctx.db, id)?.name ?? `#${id}`;
+  return listOpenDisputes(ctx.db, leagueId).map((d) => {
+    const m = findMatchById(ctx.db, d.matchId);
+    return m ? `⚖️ İtirazlı maç: ${name(m.homeTeamId)} – ${name(m.awayTeamId)} (itiraz #${d.id}, yetkili kararı bekliyor)` : `⚖️ İtiraz #${d.id} bekliyor`;
+  });
+}
+
 export async function postStandings(guild: Guild, ctx: AppContext, league: League, playedRounds: number): Promise<string | null> {
   const rounds = totalRounds(getLeagueTeamIds(ctx.db, league.id).length);
   const file = new AttachmentBuilder(await standingsAttachment(ctx, league, playedRounds), { name: "puan-tablosu.png" });
-  return send(guild, league.standingsChannelId, `${standingsText(league, playedRounds, rounds)}\n-# ${TIEBREAK_NOTE}`, [file], "Puan tablosu");
+  const text = [standingsText(league, playedRounds, rounds), ...disputeLines(ctx, league.id), `-# ${TIEBREAK_NOTE}`].join("\n");
+  return send(guild, league.standingsChannelId, text, [file], "Puan tablosu");
 }

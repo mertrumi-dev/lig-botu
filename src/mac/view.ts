@@ -2,7 +2,8 @@
 // customId'ler: mac:bildir | mac:skorform:<maç> | mac:istatistik:<bildirim> | mac:oyuncu:<bildirim>:<takım>
 //               mac:oyuncuform:<bildirim>:<takım> | mac:tamam:<bildirim>:<takım> | mac:onay:<bildirim>
 //               mac:duzelt:<bildirim> | mac:duzeltform:<bildirim> | mac:video:<bildirim>:<takım> | mac:videoform:<bildirim>:<takım>
-//               mac:geri:<bildirim> (onayı geri al — yetkili)
+//               mac:geri:<bildirim> (onayı geri al — yetkili) | mac:teyit:<bildirim> | mac:yanlis:<bildirim> | mac:yanlisform:<bildirim>
+//               (rakip kaptan skor teyidi) | mac:tekrar:<bildirim> (kopma: yetkili "tekrar oynatılsın")
 
 import {
   ActionRowBuilder,
@@ -18,7 +19,8 @@ import {
   TextInputStyle,
   userMention,
 } from "discord.js";
-import type { MatchReport, ReportTeamState, StatRow } from "../db/reports.ts";
+import type { Interruption, MatchReport, ReportTeamState, StatRow } from "../db/reports.ts";
+import { ITIRAZ_IDS } from "./dispute.ts";
 import type { RosterEntry } from "../db/teams.ts";
 import type { TeamRef } from "../discord/captain.ts";
 import { UI_COLORS } from "../discord/ui.ts";
@@ -37,9 +39,21 @@ export const MAC_IDS = {
   fix: (reportId: number) => `mac:duzelt:${reportId}`,
   fixForm: (reportId: number) => `mac:duzeltform:${reportId}`,
   revoke: (reportId: number) => `mac:geri:${reportId}`,
+  confirm: (reportId: number) => `mac:teyit:${reportId}`,
+  wrong: (reportId: number) => `mac:yanlis:${reportId}`,
+  wrongForm: (reportId: number) => `mac:yanlisform:${reportId}`,
+  replay: (reportId: number) => `mac:tekrar:${reportId}`,
 } as const;
 
-export const MAC_FIELDS = { score: "skor", screenshots: "goruntu", videos: "video", player: "oyuncu", goals: "gol", assists: "asist", cs: "cs" } as const;
+export const MAC_FIELDS = { score: "skor", screenshots: "goruntu", videos: "video", player: "oyuncu", goals: "gol", assists: "asist", cs: "cs", interruption: "kopma" } as const;
+
+export const INTERRUPTION_LABEL: Record<Interruption, string> = {
+  none: "Kesintisiz oynandı",
+  replayed: "Kopma oldu, yeni odada devam edildi (goller korundu)",
+  unfinished: "Kopma oldu, maç tamamlanamadı",
+};
+/** Kopma kuralı (kullanıcı kararı 2026-09-20). */
+export const INTERRUPTION_RULE = "Kopma kuralı: ilk 2 dakikada ve 0-0'da kopma → maç baştan; sonrasında kalan süre yeni odada oynanır, goller korunur. Odayı bilerek terk eden hükmen kaybeder. Tamamlanamayan maçta yetkili 'tekrar oynatılsın' diyebilir (erteleme hakkı düşmez).";
 
 const FOOTER = "TPL Lig Botu";
 export const DEADLINE_TEXT = "Sonuç ve istatistikler o gün **01:59**'a kadar girilmeli; girilmeyen maç 0-0 biter.";
@@ -56,11 +70,13 @@ export function buildMatchPanel(): { embeds: EmbedBuilder[]; components: ActionR
       [
         "Maç bitince **kaptanlardan biri** butona basar; bot o haftaki maçını bulur.",
         "",
-        "1️⃣ Skor + iki yarının ekran görüntüsü — tek form",
+        "1️⃣ Skor + iki yarının ekran görüntüsü + kopma durumu — tek form",
         "2️⃣ Takımının oyuncu istatistikleri (gol / asist / CS) — istediğin kadar oyuncu, isteğe bağlı; KK videosu isteğe bağlı",
-        "3️⃣ Rakip kaptan onay kanalından kendi istatistiklerini girer; yetkili onaylar",
+        "3️⃣ Rakip kaptan onay kanalından skoru teyit eder (Skoru Onayla / Skor Yanlış) ve kendi istatistiklerini girer; yetkili onaylar",
+        "4️⃣ Onaylı sonuca haftası kapanana kadar kanıtla **İtiraz Et** açılabilir; yetkili karar verir",
         "",
         DEADLINE_TEXT,
+        INTERRUPTION_RULE,
       ].join("\n"),
     )
     .setFooter({ text: FOOTER });
@@ -91,6 +107,31 @@ export function buildScoreModal(matchId: number, home: TeamRef, away: TeamRef): 
         .setDescription("İki yarının da görüntüsü zorunlu (2 dosya). Elinde yoksa oyundaki maç geçmişinden al.")
         .setFileUploadComponent(
           new FileUploadBuilder().setCustomId(MAC_FIELDS.screenshots).setMinValues(SCREENSHOTS_REQUIRED).setMaxValues(SCREENSHOTS_REQUIRED).setRequired(true),
+        ),
+      new LabelBuilder()
+        .setLabel("Kopma oldu mu?")
+        .setDescription("Bağlantı kopması / oda değişimi varsa belirt; yetkili görür.")
+        .setStringSelectMenuComponent(
+          new StringSelectMenuBuilder()
+            .setCustomId(MAC_FIELDS.interruption)
+            .setMinValues(1)
+            .setMaxValues(1)
+            .addOptions((Object.keys(INTERRUPTION_LABEL) as Interruption[]).map((k) => new StringSelectMenuOptionBuilder().setValue(k).setLabel(INTERRUPTION_LABEL[k]))),
+        ),
+    );
+}
+
+/** Rakip kaptan "Skor Yanlış": kendi gördüğü skoru girer. */
+export function buildWrongScoreModal(report: MatchReport, home: TeamRef, away: TeamRef): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId(MAC_IDS.wrongForm(report.id))
+    .setTitle("Skor Yanlış — doğru skor")
+    .addLabelComponents(
+      new LabelBuilder()
+        .setLabel("Sence doğru skor")
+        .setDescription(`${home.name} - ${away.name} (ev sahibi - deplasman). Bildirilen: ${report.homeScore}-${report.awayScore}`.slice(0, 100))
+        .setTextInputComponent(
+          new TextInputBuilder().setCustomId(MAC_FIELDS.score).setStyle(TextInputStyle.Short).setPlaceholder("5-2").setMinLength(3).setMaxLength(7).setRequired(true),
         ),
     );
 }
@@ -201,6 +242,10 @@ export interface ReviewView {
   readonly teamStates: readonly ReportTeamState[];
   readonly mediaNames: { screenshots: readonly string[]; videos: readonly string[] };
   readonly decidedBy?: string;
+  /** Açık itiraz varsa ID'si */
+  readonly openDisputeId?: number;
+  /** Onaylı sonuca hâlâ itiraz açılabilir mi (haftası kapanmadı) */
+  readonly canDispute?: boolean;
 }
 
 export function buildReviewEmbed(v: ReviewView): EmbedBuilder {
@@ -208,6 +253,14 @@ export function buildReviewEmbed(v: ReviewView): EmbedBuilder {
   const approved = report.status === "approved";
   const homeState = v.teamStates.find((t) => t.teamId === v.home.id);
   const awayState = v.teamStates.find((t) => t.teamId === v.away.id);
+  const opponent = report.reporterTeamId === v.home.id ? v.away : v.home;
+  const confirmLine =
+    report.opponentConfirm === "confirmed"
+      ? `✅ Rakip teyidi: **${opponent.name}** skoru onayladı`
+      : report.opponentConfirm === "disputed"
+        ? `❌ Rakip teyidi: **${opponent.name}** farklı skor bildirdi: **${report.disputedHomeScore}-${report.disputedAwayScore}** — yetkili kanıtlara bakıp Skoru Düzelt ile karar verir`
+        : `⏳ Rakip teyidi bekleniyor (**${opponent.name}** kaptanları: Skoru Onayla / Skor Yanlış)`;
+  const interruptionLine = report.interruption === "none" ? null : `⚡ Kopma: ${INTERRUPTION_LABEL[report.interruption]}${report.interruption === "unfinished" && !approved ? " — yetkili **Tekrar Oynatılsın** diyebilir" : ""}`;
   const embed = new EmbedBuilder()
     .setColor(approved ? UI_COLORS.success : UI_COLORS.warning)
     .setTitle(`⚽ ${v.home.name} ${report.homeScore} - ${report.awayScore} ${v.away.name}`)
@@ -215,6 +268,9 @@ export function buildReviewEmbed(v: ReviewView): EmbedBuilder {
       [
         `**${v.leagueName}** · ${report.round}. Hafta · bildiren: ${userMention(report.reportedBy)}`,
         approved ? `✅ **Onaylandı** — ${v.decidedBy ? userMention(v.decidedBy) : ""}` : "⏳ Yetkili onayı bekliyor",
+        confirmLine,
+        ...(interruptionLine ? [interruptionLine] : []),
+        ...(v.openDisputeId ? [`⚖️ **İtirazlı** — itiraz #${v.openDisputeId} yetkili kararı bekliyor`] : []),
       ].join("\n"),
     )
     .addFields(
@@ -230,27 +286,35 @@ export function buildReviewEmbed(v: ReviewView): EmbedBuilder {
   return embed;
 }
 
-export function buildReviewButtons(report: MatchReport): ActionRowBuilder<ButtonBuilder>[] {
+export function buildReviewButtons(report: MatchReport, opts: { canDispute?: boolean; openDispute?: boolean } = {}): ActionRowBuilder<ButtonBuilder>[] {
   if (report.status !== "pending") {
-    // Onaylı: yetkili yanlış onayı geri alıp skoru düzeltebilir; yeniden onayda sonuç mesajı düzenlenir.
-    return [
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(MAC_IDS.revoke(report.id)).setLabel("Onayı Geri Al").setEmoji("↩️").setStyle(ButtonStyle.Danger),
-      ),
-    ];
+    // Onaylı: yetkili yanlış onayı geri alıp skoru düzeltebilir; kaptan haftası kapanana kadar itiraz açabilir.
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId(MAC_IDS.revoke(report.id)).setLabel("Onayı Geri Al").setEmoji("↩️").setStyle(ButtonStyle.Danger),
+    );
+    if (opts.canDispute && !opts.openDispute) {
+      row.addComponents(new ButtonBuilder().setCustomId(ITIRAZ_IDS.open(report.id)).setLabel("İtiraz Et").setEmoji("⚖️").setStyle(ButtonStyle.Secondary));
+    }
+    return [row];
   }
-  return [
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(MAC_IDS.stats(report.id)).setLabel("İstatistik Gir").setEmoji("📊").setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId(MAC_IDS.approve(report.id)).setLabel("Onayla").setEmoji("✅").setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(MAC_IDS.fix(report.id)).setLabel("Skoru Düzelt").setEmoji("✏️").setStyle(ButtonStyle.Secondary),
-    ),
-  ];
+  const staff = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(MAC_IDS.stats(report.id)).setLabel("İstatistik Gir").setEmoji("📊").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(MAC_IDS.approve(report.id)).setLabel("Onayla").setEmoji("✅").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(MAC_IDS.fix(report.id)).setLabel("Skoru Düzelt").setEmoji("✏️").setStyle(ButtonStyle.Secondary),
+  );
+  if (report.interruption === "unfinished") {
+    staff.addComponents(new ButtonBuilder().setCustomId(MAC_IDS.replay(report.id)).setLabel("Tekrar Oynatılsın").setEmoji("🔁").setStyle(ButtonStyle.Secondary));
+  }
+  const opponent = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(MAC_IDS.confirm(report.id)).setLabel("Skoru Onayla (rakip)").setEmoji("👍").setStyle(ButtonStyle.Success).setDisabled(report.opponentConfirm === "confirmed"),
+    new ButtonBuilder().setCustomId(MAC_IDS.wrong(report.id)).setLabel("Skor Yanlış (rakip)").setEmoji("👎").setStyle(ButtonStyle.Danger),
+  );
+  return [staff, opponent];
 }
 
 /** Onay kanalı mesaj metni: rakip kaptanları etiketler. */
 export function reviewContent(v: ReviewView): string {
   const opponent = v.report.reporterTeamId === v.home.id ? v.away : v.home;
   const mentions = opponent.captainIds.map(userMention).join(" ");
-  return `${mentions ? `${mentions} ` : ""}**${opponent.name}** kaptanları: **İstatistik Gir** ile takımınızın istatistiklerini girin. ${DEADLINE_TEXT}`.slice(0, 1900);
+  return `${mentions ? `${mentions} ` : ""}**${opponent.name}** kaptanları: skoru **Skoru Onayla** ile teyit edin (yanlışsa **Skor Yanlış**), sonra **İstatistik Gir** ile takımınızın istatistiklerini girin. ${DEADLINE_TEXT}`.slice(0, 1900);
 }

@@ -17,11 +17,15 @@ import {
   listReportTeams,
   listStats,
   markStatsSubmitted,
+  rescheduleForReplay,
   revokeApproval,
+  setOpponentConfirm,
   teamGoalsEntered,
   updateReportScore,
   upsertStat,
 } from "../src/db/reports.ts";
+import { createDispute, decideDispute, DisputeExistsError, findOpenDisputeByReport, listDisputeMedia, listOpenDisputes } from "../src/db/disputes.ts";
+import { findMatchById } from "../src/db/matches.ts";
 import { getOrCreateSeason } from "../src/db/seasons.ts";
 import { approveApplication, createApplication, getRoster } from "../src/db/teams.ts";
 import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
@@ -96,7 +100,7 @@ describe("maç sonucu bildirimleri", () => {
     rmSync(dir, { recursive: true, force: true });
   });
   beforeEach(() => {
-    db.exec("DELETE FROM match_reports; DELETE FROM matches; DELETE FROM league_teams; DELETE FROM leagues;");
+    db.exec("DELETE FROM disputes; DELETE FROM match_reports; DELETE FROM matches; DELETE FROM league_teams; DELETE FROM leagues;");
     const l = createLeague(db, {
       guildId: GUILD, seasonId, name: "Süper Lig", nameKey: "süper lig", teamCount: 4,
       fixtureChannelId: "cf", standingsChannelId: "cs", createdBy: "o", teamIds,
@@ -134,6 +138,46 @@ describe("maç sonucu bildirimleri", () => {
     const again = listMatches(db, leagueId, 1).find((x) => x.id === m.id)!;
     assert.deepEqual([again.status, again.homeScore, again.awayScore], ["played", 2, 2]);
     assert.equal(applyResultDeadline(db, leagueId, 1), 1, "bildirimi olan maç 0-0 yazılmaz, diğeri yazılır");
+  });
+
+  it("rakip teyidi: onayla / farklı skor; yalnızca bekleyen bildirimde", () => {
+    const r = report();
+    assert.equal(setOpponentConfirm(db, r.id, "capB", "confirmed", null), true);
+    assert.equal(findReportByMatch(db, r.matchId)?.opponentConfirm, "confirmed");
+    assert.equal(setOpponentConfirm(db, r.id, "capB", "disputed", [2, 2]), true);
+    const d = findReportByMatch(db, r.matchId)!;
+    assert.deepEqual([d.opponentConfirm, d.disputedHomeScore, d.disputedAwayScore, d.confirmedBy], ["disputed", 2, 2, "capB"]);
+    approveReport(db, r.id, "staff");
+    assert.equal(setOpponentConfirm(db, r.id, "capB", "confirmed", null), false, "onaylı bildirimde değişmez");
+  });
+
+  it("kopma: tekrar oynatılsın → bildirim silinir, maç sıradaki haftaya kayar; onaylı bildirimde olmaz", () => {
+    const m = round1Match();
+    const r = createReport(db, { matchId: m.id, leagueId, round: 1, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: 1, awayScore: 0, reportedBy: "c", reporterTeamId: m.homeTeamId, media: [], interruption: "unfinished" });
+    assert.equal(findReportByMatch(db, m.id)?.interruption, "unfinished");
+    assert.equal(rescheduleForReplay(db, r.id), 2);
+    assert.equal(findReportByMatch(db, m.id), null);
+    const fresh = findMatchById(db, m.id)!;
+    assert.deepEqual([fresh.status, fresh.playRound, fresh.round], ["scheduled", 2, 1]);
+    assert.equal(rescheduleForReplay(db, r.id), null, "silinmiş bildirim");
+    const r2 = createReport(db, { matchId: m.id, leagueId, round: 2, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: 1, awayScore: 0, reportedBy: "c", reporterTeamId: m.homeTeamId, media: [] });
+    approveReport(db, r2.id, "staff");
+    assert.equal(rescheduleForReplay(db, r2.id), null, "onaylı bildirimde tekrar yok");
+  });
+
+  it("itiraz: bildirim başına tek açık itiraz; karar bir kez; açık itirazlar lig bazında listelenir", () => {
+    const r = report();
+    approveReport(db, r.id, "staff");
+    const d = createDispute(db, { reportId: r.id, matchId: r.matchId, leagueId, teamId: r.awayTeamId, openedBy: "capB", kind: "skor", description: "skor 5-2 değil 4-2", mediaPaths: ["disputes/1/k1.png", "disputes/1/k2.png"] });
+    assert.equal(d.status, "open");
+    assert.deepEqual(listDisputeMedia(db, d.id), ["disputes/1/k1.png", "disputes/1/k2.png"]);
+    assert.equal(findOpenDisputeByReport(db, r.id)?.id, d.id);
+    assert.throws(() => createDispute(db, { reportId: r.id, matchId: r.matchId, leagueId, teamId: r.homeTeamId, openedBy: "capA", kind: "skor", description: "x", mediaPaths: [] }), DisputeExistsError);
+    assert.equal(listOpenDisputes(db, leagueId).length, 1);
+    assert.equal(decideDispute(db, d.id, "staff", "rejected", "kanıt yetersiz"), true);
+    assert.equal(decideDispute(db, d.id, "staff", "resolved", "x"), false, "ikinci karar yok");
+    assert.equal(listOpenDisputes(db, leagueId).length, 0);
+    assert.equal(findOpenDisputeByReport(db, r.id), null);
   });
 
   it("takımın aktif ligi bulunur", () => {

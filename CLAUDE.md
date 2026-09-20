@@ -28,7 +28,7 @@ bot aynı anda yalnızca bir makinede çalışır.
 - SQLite `node:sqlite`, tek dosya `data/lig.sqlite`; sıralı migration'lar `src/db/migrations.ts` (uygulanmış migration değiştirilmez,
   yenisi eklenir). Resimler `data/uploads/`.
 - Discord: yalnızca `Guilds` intent; tek `interactionCreate` dispatcher (`src/discord/interactions.ts`); komutlar isme, buton/form'lar
-  customId önekine göre (`kayit`, `takim`, `yetkili`, `lig`, `mac`, `saat`). Tüm mesajlar `src/discord/ui.ts` embed kartları. Yetkili komut cevapları
+  customId önekine göre (`kayit`, `takim`, `yetkili`, `lig`, `mac`, `saat`, `itiraz`). Tüm mesajlar `src/discord/ui.ts` embed kartları. Yetkili komut cevapları
   herkese açık; oyuncuya dönenler ve panel/buton cevapları kişiye özel; asıl kayıt log kanalına (`src/discord/audit.ts`).
 - Komut kaydı: sunucuda deploy scripti komut dosyaları değişince otomatik yapar; yerelde `npm run deploy`. Çalıştırma `npm start` (yalnız sunucuda). Test `npm test`, tip `npm run check`.
   Test verisi: `npm run seed:test` / `-- --temizle`.
@@ -78,6 +78,15 @@ bot aynı anda yalnızca bir makinede çalışır.
   **Onayı Geri Al** (onaylı kartta, yetkili): bildirim yeniden bekler, maç puan tablosundan düşer; Skoru Düzelt + Onayla ile sonuç
   kanalındaki **aynı mesaj düzenlenir** (`match_reports.result_message_id`). **Geç onay:** haftası kapanmış (sıradaki hafta atılmış ya da
   lig bitmiş) bir sonuç onaylanınca o haftanın krallık görselleri (liderler + maçın adamı + haftanın takımı) "geç onay" notuyla yeniden atılır.
+  **Rakip teyidi (2026-09-20):** bekleyen kartta rakip kaptana "Skoru Onayla / Skor Yanlış" (Skor Yanlış → kendi skorunu girer;
+  `match_reports.opponent_confirm`); kart "iki kaptan hemfikir" ya da "farklı skor" gösterir, yetkili Skoru Düzelt ile karar verir (otomatik onay yok).
+  **Kopma:** skor formunda "Kopma oldu mu?" (kesintisiz / yeni odada devam / tamamlanamadı; `interruption`). Kural: ilk 2 dk & 0-0 → baştan,
+  sonrası kalan süre yeni odada, goller korunur; odayı terk eden hükmen. Tamamlanamayan maçta yetkili **Tekrar Oynatılsın** → bildirim
+  silinir, `play_round+1` (erteleme hakkı düşmez); son haftada yok.
+  **İtiraz:** onaylı sonuca C1/C2, haftası kapanana kadar (`lastPostedRound === report.round`) **İtiraz Et** (onay kartı ya da Maç Sonucu
+  Bildir butonu) → form (tür, açıklama, 1-3 kanıt zorunlu) → onay kanalında "İtiraz #N · A vs B" thread'i (kaptanlar + yetkili rolü
+  etiketli) → yetkili **Kabul: Onayı Geri Al** ya da **İtirazı Reddet**; bildirim başına tek açık itiraz (`disputes`); açık itiraz puan
+  mesajlarında "⚖️ İtirazlı maç" satırı olarak görünür.
 - **Saat ayarlama:** hafta paylaşılınca **saat ayarlama kanalına** "N. Hafta Saat Ayarlama Başladı" + Saat Ayarla butonu. Kaptan (C1/C2)
   bu hafta oynanacak maçlarını görür (önce ertelenen, sonra haftanın maçı). Saat Teklifi Gönder (20:00–02:00, 15 dk adım, 25 seçenek) →
   teklif kanala düşer, rakip kaptanlar etiketlenir → Kabul Et / Saat Teklifi Gönder / Hükmen Ver / Ertele (ertelenen maçta ve son haftada

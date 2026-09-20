@@ -5,12 +5,12 @@ import { AttachmentBuilder, TimestampStyles, time, type Guild } from "discord.js
 import { findLeagueById, setLiveStandingsMessageId, type League } from "../db/leagues.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
-import { standingsAttachment } from "./post.ts";
+import { disputeLines, standingsAttachment } from "./post.ts";
 import { TIEBREAK_NOTE } from "./standings.ts";
 
-function liveText(league: League, now: Date): string {
+function liveText(ctx: AppContext, league: League, now: Date): string {
   const week = league.lastPostedRound > 0 ? `${league.lastPostedRound}. hafta devam ediyor` : "lig henüz başlamadı";
-  return `📊 **${league.name} — CANLI PUAN DURUMU** · ${week} · son güncelleme ${time(now, TimestampStyles.RelativeTime)}\n-# ${TIEBREAK_NOTE}`;
+  return [`📊 **${league.name} — CANLI PUAN DURUMU** · ${week} · son güncelleme ${time(now, TimestampStyles.RelativeTime)}`, ...disputeLines(ctx, league.id), `-# ${TIEBREAK_NOTE}`].join("\n");
 }
 
 /** Canlı tabloyu günceller (yoksa gönderip sabitler). Hata paylaşımı durdurmaz; dosya loguna yazılır. */
@@ -22,7 +22,7 @@ export async function refreshLiveStandings(ctx: AppContext, guild: Guild, league
     if (!channel || !channel.isTextBased() || !channel.isSendable()) return;
     const png = await standingsAttachment(ctx, league, league.lastPostedRound);
     const file = new AttachmentBuilder(png, { name: "canli-puan-tablosu.png" });
-    const content = liveText(league, new Date());
+    const content = liveText(ctx, league, new Date());
     if (league.liveStandingsMessageId) {
       const existing = await channel.messages.fetch(league.liveStandingsMessageId).catch(() => null);
       if (existing) {

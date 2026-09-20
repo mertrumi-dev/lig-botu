@@ -77,6 +77,10 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   bildiriminde seçim çıkar), tekrar ertelenemez. Hükmen Ver / Ertele devre başına 3 hak; cevapsızlık hükmeni hak saymaz.
 - **Hükmen birikimi & canlı tablo:** bir devrede 3 / sezonda 4 hükmen+bildirmeme → yetkili kanalına "Takımı Kapat / Yok Say" kartı;
   kapatılan takımın kaptanları sonraki sezon kaptan olamaz. Puan kanalında sabit "Canlı puan durumu" mesajı her sonuçta güncellenir.
+- **Rakip teyidi, kopma, itiraz:** rakip kaptan bekleyen sonuçta **Skoru Onayla / Skor Yanlış** der (yanlışsa kendi skorunu girer,
+  yetkili karar verir). Skor formunda kopma durumu seçilir; tamamlanamayan maçta yetkili **Tekrar Oynatılsın** diyebilir (maç sıradaki
+  haftaya, hak düşmez). Onaylı sonuca haftası kapanana kadar kaptan kanıtla **İtiraz Et** açar → onay kanalında itiraz konusu →
+  yetkili kabul (onayı geri alır) / red. Açık itirazlı maç puan tablosu mesajında dipnotla görünür.
 - **Onayı geri al / geç onay:** yetkili onaylı sonuç kartındaki **Onayı Geri Al** ile bildirimi yeniden bekletir (maç puan tablosundan
   düşer), skoru düzeltip yeniden onaylar; sonuç kanalındaki mesaj düzenlenir. Haftası kapanmış bir sonuç sonradan onaylanırsa o
   haftanın krallık görselleri yeniden atılır.

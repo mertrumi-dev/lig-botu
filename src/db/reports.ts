@@ -5,6 +5,8 @@ import type { Database } from "./index.ts";
 
 export type ReportStatus = "pending" | "approved";
 export type MediaKind = "half1" | "half2" | "video";
+export type OpponentConfirm = "confirmed" | "disputed";
+export type Interruption = "none" | "replayed" | "unfinished";
 
 export interface MatchReport {
   readonly id: number;
@@ -21,6 +23,13 @@ export interface MatchReport {
   readonly reviewMessageId: string | null;
   /** Sonuç kanalındaki mesaj (onaydan sonra); yeniden onayda düzenlenir */
   readonly resultMessageId: string | null;
+  /** Rakip kaptanın skor teyidi */
+  readonly opponentConfirm: OpponentConfirm | null;
+  readonly confirmedBy: string | null;
+  readonly disputedHomeScore: number | null;
+  readonly disputedAwayScore: number | null;
+  /** Kopma durumu */
+  readonly interruption: Interruption;
   readonly decidedBy: string | null;
   readonly decidedAt: string | null;
   readonly createdAt: string;
@@ -64,13 +73,18 @@ interface Row {
   status: ReportStatus;
   review_message_id: string | null;
   result_message_id: string | null;
+  opponent_confirm: OpponentConfirm | null;
+  confirmed_by: string | null;
+  disputed_home_score: number | null;
+  disputed_away_score: number | null;
+  interruption: Interruption;
   decided_by: string | null;
   decided_at: string | null;
   created_at: string;
 }
 
 const COLUMNS =
-  "id, match_id, league_id, round, home_team_id, away_team_id, home_score, away_score, reported_by, reporter_team_id, status, review_message_id, result_message_id, decided_by, decided_at, created_at";
+  "id, match_id, league_id, round, home_team_id, away_team_id, home_score, away_score, reported_by, reporter_team_id, status, review_message_id, result_message_id, opponent_confirm, confirmed_by, disputed_home_score, disputed_away_score, interruption, decided_by, decided_at, created_at";
 
 function toReport(r: Row): MatchReport {
   return {
@@ -87,6 +101,11 @@ function toReport(r: Row): MatchReport {
     status: r.status,
     reviewMessageId: r.review_message_id,
     resultMessageId: r.result_message_id,
+    opponentConfirm: r.opponent_confirm,
+    confirmedBy: r.confirmed_by,
+    disputedHomeScore: r.disputed_home_score,
+    disputedAwayScore: r.disputed_away_score,
+    interruption: r.interruption,
     decidedBy: r.decided_by,
     decidedAt: r.decided_at,
     createdAt: r.created_at,
@@ -118,6 +137,7 @@ export interface NewReport {
   readonly reportedBy: string;
   readonly reporterTeamId: number;
   readonly media: ReadonlyArray<{ kind: MediaKind; path: string }>;
+  readonly interruption?: Interruption;
 }
 
 /** Bildirimi ve kanıt dosyalarını tek işlemde yazar; maç için bildirim varsa ReportExistsError. */
@@ -126,10 +146,10 @@ export function createReport(db: Database, input: NewReport): MatchReport {
   try {
     const result = db
       .prepare(
-        `INSERT INTO match_reports (match_id, league_id, round, home_team_id, away_team_id, home_score, away_score, reported_by, reporter_team_id, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+        `INSERT INTO match_reports (match_id, league_id, round, home_team_id, away_team_id, home_score, away_score, reported_by, reporter_team_id, status, interruption)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
       )
-      .run(input.matchId, input.leagueId, input.round, input.homeTeamId, input.awayTeamId, input.homeScore, input.awayScore, input.reportedBy, input.reporterTeamId);
+      .run(input.matchId, input.leagueId, input.round, input.homeTeamId, input.awayTeamId, input.homeScore, input.awayScore, input.reportedBy, input.reporterTeamId, input.interruption ?? "none");
     const id = Number(result.lastInsertRowid);
     const teamRow = db.prepare("INSERT INTO match_report_teams (report_id, team_id) VALUES (?, ?)");
     teamRow.run(id, input.homeTeamId);
@@ -143,6 +163,42 @@ export function createReport(db: Database, input: NewReport): MatchReport {
     if ((err as Error).message.includes("UNIQUE constraint failed") && (err as Error).message.includes("match_reports.match_id")) {
       throw new ReportExistsError("Bu maç için sonuç zaten bildirilmiş.");
     }
+    throw err;
+  }
+}
+
+/** Rakip kaptanın teyidi: onaylıyor ya da kendi skorunu bildiriyor (yalnızca bekleyen bildirim). */
+export function setOpponentConfirm(db: Database, id: number, by: string, confirm: OpponentConfirm, disputedScore: readonly [number, number] | null): boolean {
+  const r = db
+    .prepare(
+      `UPDATE match_reports SET opponent_confirm = ?, confirmed_by = ?, disputed_home_score = ?, disputed_away_score = ?,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       WHERE id = ? AND status = 'pending'`,
+    )
+    .run(confirm, by, disputedScore?.[0] ?? null, disputedScore?.[1] ?? null, id);
+  return r.changes === 1;
+}
+
+/**
+ * Yetkili "tekrar oynatılsın" kararı (kopma): bekleyen bildirim silinir, maç sıradaki haftaya kayar (erteleme hakkı düşmez).
+ * Yeni oynanacak haftayı döner; bildirim bekleyen değilse ya da maç oynanmış sayılıyorsa null.
+ */
+export function rescheduleForReplay(db: Database, reportId: number): number | null {
+  const report = findReportById(db, reportId);
+  if (!report || report.status !== "pending") return null;
+  db.exec("BEGIN");
+  try {
+    const m = db.prepare("SELECT COALESCE(play_round, round) AS play_round FROM matches WHERE id = ? AND status = 'scheduled'").get(report.matchId) as { play_round: number } | undefined;
+    if (!m) {
+      db.exec("ROLLBACK");
+      return null;
+    }
+    db.prepare("DELETE FROM match_reports WHERE id = ?").run(reportId);
+    db.prepare("UPDATE matches SET play_round = ? WHERE id = ?").run(m.play_round + 1, report.matchId);
+    db.exec("COMMIT");
+    return m.play_round + 1;
+  } catch (err) {
+    db.exec("ROLLBACK");
     throw err;
   }
 }

@@ -2,6 +2,8 @@
 // customId'ler: mac:bildir | mac:bildir:<maç> (haftada iki maç varsa seçim) | mac:skorform:<maç> | mac:istatistik:<bildirim> | mac:oyuncu:<bildirim>:<takım>
 //               mac:oyuncuform:<bildirim>:<takım> | mac:tamam:<bildirim>:<takım> | mac:onay:<bildirim> | mac:duzelt:<bildirim> | mac:duzeltform:<bildirim>
 //               mac:geri:<bildirim> (yetkili onayı geri alır → bildirim yeniden bekler, maç puan tablosundan düşer)
+//               mac:teyit:<bildirim> | mac:yanlis:<bildirim> | mac:yanlisform:<bildirim> (rakip kaptan skor teyidi)
+//               mac:tekrar:<bildirim> (kopma: yetkili "tekrar oynatılsın" → bildirim silinir, maç sıradaki haftaya, hak düşmez)
 // Geç onay: haftası kapanmış (krallık görselleri atılmış) bir sonuç onaylanınca o haftanın ödülleri yeniden hesaplanıp atılır.
 // Süre: bir haftanın sonucu/istatistiği yalnızca o hafta "son paylaşılan hafta" iken girilir; 02:00'de sıradaki hafta atılınca kapanır.
 // Ertelenen maç sıradaki haftada oynanır (play_round); "bu haftanın maçı" ona göre bulunur.
@@ -20,6 +22,7 @@ import {
   type ModalSubmitInteraction,
 } from "discord.js";
 import { findActiveLeagueForTeam, findLeagueById, type League } from "../../db/leagues.ts";
+import { maxRound } from "../../db/matches.ts";
 import { listMatchesPlayedIn, type Match } from "../../db/matches.ts";
 import {
   ReportExistsError,
@@ -32,7 +35,9 @@ import {
   listReportTeams,
   listStats,
   markStatsSubmitted,
+  rescheduleForReplay,
   revokeApproval,
+  setOpponentConfirm,
   setResultMessageId,
   setReviewMessageId,
   teamGoalsEntered,
@@ -54,6 +59,8 @@ import {
   buildScoreModal,
   buildStatModal,
   buildVideoModal,
+  buildWrongScoreModal,
+  INTERRUPTION_LABEL,
   reviewContent,
   type ReviewView,
 } from "../../mac/view.ts";
@@ -62,6 +69,9 @@ import { postResultMessage } from "../../mac/post.ts";
 import { postKings } from "../../istatistik/post.ts";
 import { refreshLiveStandings } from "../../lig/live.ts";
 import { findMatchById } from "../../db/matches.ts";
+import { findOpenDisputeByReport } from "../../db/disputes.ts";
+import { ITIRAZ_IDS } from "../../mac/dispute.ts";
+import type { Interruption } from "../../db/reports.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { audit } from "../audit.ts";
 import { captainContext, teamRef } from "../captain.ts";
@@ -104,6 +114,10 @@ export const macHandler: ComponentHandler = {
     if (action === "duzelt" && interaction.isButton() && Number.isInteger(n1)) return handleFixButton(interaction, ctx, n1);
     if (action === "duzeltform" && interaction.isModalSubmit() && Number.isInteger(n1)) return handleFixForm(interaction, ctx, n1);
     if (action === "geri" && interaction.isButton() && Number.isInteger(n1)) return handleRevoke(interaction, ctx, n1);
+    if (action === "teyit" && interaction.isButton() && Number.isInteger(n1)) return handleConfirm(interaction, ctx, n1);
+    if (action === "yanlis" && interaction.isButton() && Number.isInteger(n1)) return handleWrongButton(interaction, ctx, n1);
+    if (action === "yanlisform" && interaction.isModalSubmit() && Number.isInteger(n1)) return handleWrongForm(interaction, ctx, n1);
+    if (action === "tekrar" && interaction.isButton() && Number.isInteger(n1)) return handleReplay(interaction, ctx, n1);
 
     log.warn("Geçersiz maç customId", { customId: interaction.customId, userId: interaction.user.id });
     await respond(interaction, msg.error("Bu buton geçerli değil."));
@@ -121,7 +135,10 @@ function reportOpen(ctx: AppContext, report: MatchReport): League | null {
 
 function reviewView(ctx: AppContext, report: MatchReport, league: League): ReviewView {
   const media = listMedia(ctx.db, report.id);
+  const openDispute = findOpenDisputeByReport(ctx.db, report.id);
   return {
+    ...(openDispute ? { openDisputeId: openDispute.id } : {}),
+    canDispute: report.status === "approved" && league.status === "active" && league.lastPostedRound === report.round,
     leagueName: league.name,
     report,
     home: teamRef(ctx, report.homeTeamId),
@@ -147,7 +164,11 @@ async function fetchReviewMessage(guild: Guild, settings: GuildSettings, report:
   }
 }
 
-/** Onay kanalındaki kartı güncel duruma getirir (dosyalar değişmez). */
+/** Onay kanalındaki kartı güncel duruma getirir (dosyalar değişmez). İtiraz akışı da kullanır. */
+export async function refreshReviewCard(ctx: AppContext, guild: Guild, reportId: number): Promise<void> {
+  return refreshReview(ctx, guild, reportId);
+}
+
 async function refreshReview(ctx: AppContext, guild: Guild, reportId: number): Promise<void> {
   const report = findReportById(ctx.db, reportId);
   const league = report ? findLeagueById(ctx.db, report.leagueId) : null;
@@ -157,7 +178,11 @@ async function refreshReview(ctx: AppContext, guild: Guild, reportId: number): P
   if (!message) return;
   const view = reviewView(ctx, report, league);
   try {
-    await message.edit({ content: report.status === "pending" ? reviewContent(view) : "", embeds: [buildReviewEmbed(view)], components: buildReviewButtons(report) });
+    await message.edit({
+      content: report.status === "pending" ? reviewContent(view) : "",
+      embeds: [buildReviewEmbed(view)],
+      components: buildReviewButtons(report, { canDispute: view.canDispute ?? false, openDispute: view.openDisputeId !== undefined }),
+    });
   } catch (err) {
     log.warn("Onay kartı güncellenemedi", { err, reportId });
   }
@@ -197,7 +222,17 @@ async function handleReportButton(interaction: ButtonInteraction<"cached">, ctx:
   const match = chosenMatchId === null ? (open[0] ?? mine[0]) : mine.find((m) => m.id === chosenMatchId);
   if (!match) return void (await respond(interaction, msg.error("Bu maç bu haftanın maçı değil.", "Maç bulunamadı")));
   if (match.status === "forfeit") return void (await respond(interaction, msg.info("Bu maç hükmen sonuçlandı", "Sonuç girişi gerekmiyor.")));
-  if (match.status === "played") return void (await respond(interaction, msg.info("Bu maçın sonucu işlenmiş", "Maç sonucu zaten kesinleşti.")));
+  if (match.status === "played") {
+    // Onaylı sonuç: haftası kapanana kadar itiraz açılabilir.
+    const approved = findReportByMatch(ctx.db, match.id);
+    if (approved?.status === "approved" && !findOpenDisputeByReport(ctx.db, approved.id)) {
+      const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(ITIRAZ_IDS.open(approved.id)).setLabel("İtiraz Et").setEmoji("⚖️").setStyle(ButtonStyle.Secondary),
+      );
+      return void (await interaction.reply({ ...msg.info("Bu maçın sonucu onaylanmış", `**${approved.homeScore} - ${approved.awayScore}** puan tablosuna işlendi. Sonuca itirazın varsa kanıtla **İtiraz Et** (bu hafta 01:59'a kadar).`), components: [row], ...EPHEMERAL }));
+    }
+    return void (await respond(interaction, msg.info("Bu maçın sonucu işlenmiş", "Maç sonucu zaten kesinleşti.")));
+  }
 
   const existing = findReportByMatch(ctx.db, match.id);
   if (existing) {
@@ -256,6 +291,8 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
   const score = parseScore(interaction.fields.getTextInputValue(MAC_FIELDS.score));
   if (!score.ok) return void (await fail(score.error));
 
+  const interruption = (interaction.fields.getStringSelectValues(MAC_FIELDS.interruption)[0] ?? "none") as Interruption;
+  if (!(interruption in INTERRUPTION_LABEL)) return void (await fail("Kopma seçimi geçersiz."));
   const screenshots = [...(interaction.fields.getUploadedFiles(MAC_FIELDS.screenshots)?.values() ?? [])];
   if (screenshots.length !== 2) return void (await fail("İlk yarı ve ikinci yarı için iki ekran görüntüsü gerekli."));
   if (!screenshots.every((a) => isImageType(a.contentType))) return void (await fail("Ekran görüntüleri resim olmalı (PNG/JPG)."));
@@ -281,6 +318,7 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
       reportedBy: interaction.user.id,
       reporterTeamId: cap.teamId,
       media,
+      interruption,
     });
   } catch (err) {
     if (err instanceof ReportExistsError) return void (await fail("Bu maç için sonuç az önce bildirildi; **İstatistik Gir** ile devam et."));
@@ -508,6 +546,90 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
       ...(missing.length > 0 ? [`ℹ️ İstatistik girmeyen: ${missing.join(", ")}`] : []),
       ...(warning ? [`⚠️ ${warning}`] : []),
     ],
+  });
+}
+
+// ---------------------------------------------------------------- Rakip kaptan skor teyidi
+
+/** Basan kişi bildirimin RAKİP takımının kaptanı mı? Değilse cevap verilmiş, null döner. */
+async function requireOpponentCaptain(interaction: Replyable, ctx: AppContext, reportId: number): Promise<{ report: MatchReport; league: League; teamId: number } | null> {
+  const cap = captainContext(ctx, interaction.guildId, interaction.user.id);
+  const report = findReportById(ctx.db, reportId);
+  const league = report ? findLeagueById(ctx.db, report.leagueId) : null;
+  let reject: Payload | null = null;
+  if (!cap) reject = NOT_CAPTAIN;
+  else if (!report || !league) reject = msg.error("Bildirim bulunamadı.");
+  else if (report.status !== "pending") reject = msg.info("Bu sonuç zaten onaylanmış.");
+  else if (cap.teamId === report.reporterTeamId) reject = msg.error("Skor teyidi rakip takımın kaptanları içindir; bildiren takım kendi skorunu Skoru Düzelt ile değil yetkili aracılığıyla değiştirir.", "Rakip kaptan değilsin");
+  else if (cap.teamId !== report.homeTeamId && cap.teamId !== report.awayTeamId) reject = msg.error("Bu maç senin takımının maçı değil.", "Yetki yok");
+  if (reject || !cap || !report || !league) {
+    await respond(interaction, reject ?? NOT_CAPTAIN);
+    return null;
+  }
+  return { report, league, teamId: cap.teamId };
+}
+
+async function handleConfirm(interaction: ButtonInteraction<"cached">, ctx: AppContext, reportId: number): Promise<void> {
+  const r = await requireOpponentCaptain(interaction, ctx, reportId);
+  if (!r) return;
+  await interaction.deferUpdate();
+  if (!setOpponentConfirm(ctx.db, reportId, interaction.user.id, "confirmed", null)) return void (await interaction.followUp({ ...msg.info("Bu sonuç az önce onaylandı."), ...EPHEMERAL }));
+  log.info("Rakip kaptan skoru teyit etti", { reportId, teamId: r.teamId, by: interaction.user.id });
+  await refreshReview(ctx, interaction.guild, reportId);
+  await interaction.followUp({ ...msg.success("Skor teyit edildi", `**${r.report.homeScore} - ${r.report.awayScore}** için iki kaptan hemfikir; yetkili tek tıkla onaylayabilir. Şimdi **İstatistik Gir** ile takımının istatistiklerini gir.`), ...EPHEMERAL });
+}
+
+async function handleWrongButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, reportId: number): Promise<void> {
+  const r = await requireOpponentCaptain(interaction, ctx, reportId);
+  if (!r) return;
+  await interaction.showModal(buildWrongScoreModal(r.report, teamRef(ctx, r.report.homeTeamId), teamRef(ctx, r.report.awayTeamId)));
+}
+
+async function handleWrongForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, reportId: number): Promise<void> {
+  const r = await requireOpponentCaptain(interaction, ctx, reportId);
+  if (!r) return;
+  const score = parseScore(interaction.fields.getTextInputValue(MAC_FIELDS.score));
+  if (!score.ok) return void (await respond(interaction, msg.error(score.error, "Skor okunamadı")));
+  await interaction.deferReply(EPHEMERAL);
+  if (!setOpponentConfirm(ctx.db, reportId, interaction.user.id, "disputed", score.value)) return void (await interaction.editReply(msg.info("Bu sonuç az önce onaylandı.")));
+  log.info("Rakip kaptan skora itiraz etti (teyit)", { reportId, teamId: r.teamId, by: interaction.user.id, score: score.value });
+  await refreshReview(ctx, interaction.guild, reportId);
+  await interaction.editReply(msg.warning("Farklı skor kaydedildi", `Sen **${score.value[0]}-${score.value[1]}** dedin, bildiren **${r.report.homeScore}-${r.report.awayScore}**. Yetkili ekran görüntülerine bakıp Skoru Düzelt ile karar verir. İstatistiklerini yine girebilirsin.`));
+}
+
+// ---------------------------------------------------------------- Kopma: tekrar oynatılsın (yetkili)
+
+async function handleReplay(interaction: ButtonInteraction<"cached">, ctx: AppContext, reportId: number): Promise<void> {
+  const settings = getGuildSettings(ctx.db, interaction.guildId);
+  if (!isStaff(interaction.member, settings)) return void (await respond(interaction, NO_PERMISSION));
+  const report = findReportById(ctx.db, reportId);
+  if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
+  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu sonuç onaylanmış; önce Onayı Geri Al.")));
+  const league = findLeagueById(ctx.db, report.leagueId);
+  if (!league) return void (await respond(interaction, msg.error("Lig bulunamadı.")));
+  if (report.round >= maxRound(ctx.db, league.id)) return void (await respond(interaction, msg.error("Son haftada tekrar için kayacak hafta yok; skoru düzeltip onaylayın ya da hükmen kararı verin.", "Tekrar oynatılamaz")));
+  const home = teamRef(ctx, report.homeTeamId);
+  const away = teamRef(ctx, report.awayTeamId);
+
+  await interaction.deferUpdate();
+  const newRound = rescheduleForReplay(ctx.db, reportId);
+  if (newRound === null) return void (await interaction.followUp({ ...msg.info("Bu bildirim az önce değişti (onaylandı ya da silindi)."), ...EPHEMERAL }));
+  log.info("Kopma: maç tekrar oynatılacak", { reportId, matchId: report.matchId, newRound, by: interaction.user.id });
+  try {
+    await interaction.message.edit({
+      content: `${[...home.captainIds, ...away.captainIds].map((id) => `<@${id}>`).join(" ")} — yetkili kararı: maç **tekrar oynanacak**.`,
+      embeds: [ui.warning("🔁 Tekrar oynatılacak", `**${home.name} - ${away.name}** (${report.round}. hafta) tamamlanamadı; yetkili kararıyla **${newRound}. haftada** yeniden oynanır. Erteleme hakkı düşmez; saat ayarlama o hafta yeniden açılır. Bu bildirim ve istatistikleri silindi.`)],
+      components: [],
+    });
+  } catch (err) {
+    log.warn("Tekrar kartı düzenlenemedi", { err, reportId });
+  }
+  await interaction.followUp({ ...msg.success("Tekrar oynatılacak", `Maç ${newRound}. haftaya alındı.`), ...EPHEMERAL });
+  await audit(ctx, interaction.guild, {
+    action: "Maç tekrar oynatılacak (kopma)",
+    actorId: interaction.user.id,
+    kind: "warning",
+    lines: [`**Lig:** ${league.name} · ${report.round}. hafta → ${newRound}. hafta`, `**Maç:** ${home.name} - ${away.name} · bildirim #${reportId} silindi`],
   });
 }
 
