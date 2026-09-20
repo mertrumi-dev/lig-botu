@@ -393,7 +393,7 @@ export function buildPostponeRequestMessage(v: MatchView, requesterTeamId: numbe
     .setTimestamp();
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(SAAT_IDS.postponeAccept(v.match.id)).setLabel("Kabul Et (karşılıklı)").setEmoji("🤝").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(SAAT_IDS.postponeReject(v.match.id)).setLabel("Reddet").setEmoji("✖️").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(SAAT_IDS.postponeReject(v.match.id)).setLabel("Reddet").setEmoji("❌").setStyle(ButtonStyle.Secondary),
   );
   return { content: opp.captainIds.map(userMention).join(" "), embeds: [embed], components: [row] };
 }

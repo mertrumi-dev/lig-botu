@@ -213,7 +213,7 @@ export function buildTeamProfileEmbeds(t: TeamProfile, logoAttachment: string | 
   const rosterRows = t.roster.map((r) => `${pad(r.position ? POSITIONS[r.position].short : "—", 3)} ${pad(`${r.player.gameName}${r.player.role !== "player" ? ` (${r.player.role.toUpperCase()})` : ""}`, 18)} ${r.value.toFixed(2).replace(".", ",").padStart(6)} ${num(r.matches)} ${num(r.goals)} ${num(r.assists)} ${num(r.cleanSheets)}`);
   const squad = new EmbedBuilder()
     .setColor(UI_COLORS.neutral)
-    .setTitle(`Kadro — ${t.season ? `${t.season.number}. Sezon` : ""}`)
+    .setTitle(t.season ? `Kadro — ${t.season.number}. Sezon` : "Kadro")
     .addFields(
       { name: "Poz · Ad · Değer (M €) · Maç · Gol · Asist · CS", value: code(rosterRows.length > 0 ? rosterRows : ["Kadro boş."]) },
       {

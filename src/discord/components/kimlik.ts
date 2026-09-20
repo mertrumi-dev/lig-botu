@@ -129,8 +129,8 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
     const channel = await interaction.guild.channels.fetch(settings.staffChannelId!);
     if (channel && channel.isTextBased() && channel.isSendable()) {
       const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(KIMLIK_IDS.approve(req.id)).setLabel("Onayla").setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId(KIMLIK_IDS.reject(req.id)).setLabel("Reddet").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(KIMLIK_IDS.approve(req.id)).setLabel("Onayla").setEmoji("✅").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(KIMLIK_IDS.reject(req.id)).setLabel("Reddet").setEmoji("❌").setStyle(ButtonStyle.Danger),
       );
       const sent = await channel.send({ embeds: [requestEmbed(req, e.player)], components: [row] });
       setIdentityRequestMessage(ctx.db, req.id, sent.id);
@@ -148,7 +148,7 @@ async function handleDecision(interaction: ButtonInteraction<"cached">, ctx: App
   const req = findIdentityRequest(ctx.db, requestId);
   const player = req ? findById(ctx.db, req.playerId) : null;
   if (!req || !player) return void (await interaction.reply({ ...msg.error("Talep bulunamadı."), ...EPHEMERAL }));
-  if (req.status !== "pending") return void (await interaction.reply({ ...msg.info("Bu talep zaten karara bağlandı."), ...EPHEMERAL }));
+  if (req.status !== "pending") return void (await interaction.reply({ ...msg.info("Bu talep zaten karara bağlandı"), ...EPHEMERAL }));
   await interaction.deferUpdate();
   const warnings: string[] = [];
   if (approve) {
@@ -173,7 +173,7 @@ async function handleDecision(interaction: ButtonInteraction<"cached">, ctx: App
     const w = await upsertIdCard(interaction.guild, ctx, settings, updated);
     if (w) warnings.push(w);
   }
-  if (!decideIdentityRequest(ctx.db, requestId, interaction.user.id, approve ? "approved" : "rejected")) return void (await interaction.followUp({ ...msg.info("Talep az önce karara bağlandı."), ...EPHEMERAL }));
+  if (!decideIdentityRequest(ctx.db, requestId, interaction.user.id, approve ? "approved" : "rejected")) return void (await interaction.followUp({ ...msg.info("Talep az önce karara bağlandı"), ...EPHEMERAL }));
   log.info("İsim/ID değişikliği talebi karara bağlandı", { requestId, approved: approve, by: interaction.user.id, warnings });
   const fresh = findIdentityRequest(ctx.db, requestId)!;
   await interaction.message.edit({ embeds: [requestEmbed(fresh, findById(ctx.db, player.id) ?? player, { by: interaction.user.id, approved: approve, warnings })], components: [] }).catch(() => null);

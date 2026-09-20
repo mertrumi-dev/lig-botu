@@ -200,8 +200,8 @@ export function buildReportCard(v: ReportView) {
     new ButtonBuilder().setCustomId(ELO_IDS.dispute(m.id)).setLabel("İtiraz").setEmoji("❌").setStyle(ButtonStyle.Danger),
   );
   const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(ELO_IDS.decide(m.id, "red")).setLabel("Kesinleştir: Kırmızı (yetkili)").setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(ELO_IDS.decide(m.id, "blue")).setLabel("Kesinleştir: Mavi (yetkili)").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(ELO_IDS.decide(m.id, "red")).setLabel("Kesinleştir: Kırmızı (yetkili)").setEmoji("🔴").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(ELO_IDS.decide(m.id, "blue")).setLabel("Kesinleştir: Mavi (yetkili)").setEmoji("🔵").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(ELO_IDS.cancel(m.id)).setLabel("Maçı İptal Et (yetkili)").setEmoji("🛑").setStyle(ButtonStyle.Danger),
   );
   return { embeds: [embed], components: [row1, row2] };
@@ -368,6 +368,7 @@ export function buildPenaltyModal(): ModalBuilder {
     );
 }
 
+/** Ceza kartı. `player.rating` ceza sonrası Rush puanı; kartta "önce → sonra" gösterilir. */
 export function buildPenaltyMessage(player: PlayerLite, points: number, banUntil: string | null, reason: string, by: string) {
   const embed = new EmbedBuilder()
     .setColor(UI_COLORS.error)
@@ -375,7 +376,7 @@ export function buildPenaltyMessage(player: PlayerLite, points: number, banUntil
     .setDescription(
       [
         `${userMention(player.discordUserId)} **${player.gameName}** — ${reason}`,
-        `${points !== 0 ? `**${points} puan** (Rush: ${player.rating - Math.abs(points)} → ${player.rating})` : "Puan cezası yok"}${banUntil ? ` · kuyruk yasağı ${time(new Date(banUntil), TimestampStyles.RelativeTime)} bitene kadar` : ""}`,
+        `${points !== 0 ? `**${points} puan** (Rush: ${player.rating + Math.abs(points)} → ${player.rating})` : "Puan cezası yok"}${banUntil ? ` · kuyruk yasağı ${time(new Date(banUntil), TimestampStyles.RelativeTime)} bitene kadar` : ""}`,
         `-# Veren: ${userMention(by)}`,
       ].join("\n"),
     )

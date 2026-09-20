@@ -148,7 +148,7 @@ async function handleDecision(interaction: ButtonInteraction<"cached">, ctx: App
   if (!isStaff(interaction.member, settings)) return void (await respond(interaction, NO_PERMISSION));
   const dispute = findDisputeById(ctx.db, disputeId);
   if (!dispute) return void (await respond(interaction, msg.error("İtiraz bulunamadı.")));
-  if (dispute.status !== "open") return void (await respond(interaction, msg.info("Bu itiraz zaten karara bağlandı.")));
+  if (dispute.status !== "open") return void (await respond(interaction, msg.info("Bu itiraz zaten karara bağlandı")));
   const report = findReportById(ctx.db, dispute.reportId);
   const league = report ? findLeagueById(ctx.db, report.leagueId) : null;
   if (!report || !league) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
@@ -158,7 +158,7 @@ async function handleDecision(interaction: ButtonInteraction<"cached">, ctx: App
   if (status === "resolved") {
     const match = findMatchById(ctx.db, report.matchId);
     if (report.status === "approved" && match?.status === "played") {
-      if (!revokeApproval(ctx.db, report.id)) return void (await interaction.followUp({ ...msg.info("Onay az önce geri alınmış."), ...EPHEMERAL }));
+      if (!revokeApproval(ctx.db, report.id)) return void (await interaction.followUp({ ...msg.info("Onay az önce geri alınmış"), ...EPHEMERAL }));
       decision = "İtiraz kabul edildi; onay geri alındı. Yetkili skoru düzeltip yeniden onaylayacak.";
     } else {
       decision = "İtiraz kabul edildi (sonuç zaten onay bekliyordu).";
@@ -166,7 +166,7 @@ async function handleDecision(interaction: ButtonInteraction<"cached">, ctx: App
   } else {
     decision = "İtiraz reddedildi; sonuç geçerli.";
   }
-  if (!decideDispute(ctx.db, disputeId, interaction.user.id, status, decision)) return void (await interaction.followUp({ ...msg.info("Bu itiraz az önce karara bağlandı."), ...EPHEMERAL }));
+  if (!decideDispute(ctx.db, disputeId, interaction.user.id, status, decision)) return void (await interaction.followUp({ ...msg.info("Bu itiraz az önce karara bağlandı"), ...EPHEMERAL }));
   log.info("İtiraz karara bağlandı", { disputeId, status, by: interaction.user.id });
 
   const fresh = findDisputeById(ctx.db, disputeId)!;

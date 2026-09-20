@@ -539,7 +539,7 @@ async function handleCloseConfirm(interaction: ButtonInteraction<"cached">, ctx:
   const result = closeLeagueTeam(ctx.db, league.id, teamId, interaction.user.id, league.lastPostedRound, FORFEIT_SCORE);
   if (!result.ok) {
     // Aynı anda ikinci tıklama ya da takım zaten kapalı.
-    return void (await interaction.reply({ ...msg.info("Bu takım zaten kapatılmış."), ...EPHEMERAL }));
+    return void (await interaction.reply({ ...msg.info("Bu takım zaten kapatılmış"), ...EPHEMERAL }));
   }
   log.info("Lig takımı kapatıldı", { leagueId: league.id, teamId, by: interaction.user.id, forfeited: result.forfeited });
   // Dağıtan kaptanlara sonraki sezon kaptanlık yasağı (kullanıcı kararı 2026-09-20).
@@ -593,7 +593,7 @@ async function handleMakeup(interaction: ButtonInteraction<"cached">, ctx: AppCo
   if (!league) return;
   await interaction.deferUpdate();
   const ids = addMakeupDay(ctx.db, league.id, league.lastPostedRound);
-  if (ids.length === 0) return void (await interaction.followUp({ ...msg.info("Ertelenmiş maç kalmamış."), ...EPHEMERAL }));
+  if (ids.length === 0) return void (await interaction.followUp({ ...msg.info("Ertelenmiş maç kalmamış"), ...EPHEMERAL }));
   const fresh = findLeagueById(ctx.db, league.id)!;
   const deadline = scheduleDeadline(new Date(), fresh.nextPostAt ? new Date(fresh.nextPostAt) : null);
   // Yalnızca geri alınan maçlar için saat ayarlaması yeniden açılır (haftanın diğer maçlarına dokunulmaz).
@@ -634,7 +634,7 @@ async function handlePostNow(interaction: ButtonInteraction<"cached">, ctx: AppC
   await interaction.deferUpdate();
   if (!postNow(ctx.db, league.id)) return void (await interaction.followUp({ ...msg.error("Paylaşım tetiklenemedi (lig bitmiş olabilir)."), ...EPHEMERAL }));
   log.info("Sıradaki hafta elle tetiklendi", { leagueId: league.id, by: interaction.user.id });
-  await interaction.followUp({ ...msg.success("Tetiklendi", "Sıradaki hafta 1 dakika içinde paylaşılır."), ...EPHEMERAL });
+  await interaction.followUp({ ...msg.success("Sıradaki hafta tetiklendi", "Sıradaki hafta 1 dakika içinde paylaşılır."), ...EPHEMERAL });
   await audit(ctx, interaction.guild, { action: "Sıradaki hafta elle tetiklendi", actorId: interaction.user.id, lines: [`**Lig:** ${league.name}`] });
 }
 

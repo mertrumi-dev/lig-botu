@@ -125,7 +125,7 @@ export function buildScoreModal(matchId: number, home: TeamRef, away: TeamRef): 
 export function buildWrongScoreModal(report: MatchReport, home: TeamRef, away: TeamRef): ModalBuilder {
   return new ModalBuilder()
     .setCustomId(MAC_IDS.wrongForm(report.id))
-    .setTitle("Skor Yanlış — doğru skor")
+    .setTitle("Skor Yanlış — Doğru Skor")
     .addLabelComponents(
       new LabelBuilder()
         .setLabel("Sence doğru skor")

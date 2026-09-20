@@ -202,7 +202,7 @@ async function handleVote(interaction: ButtonInteraction<"cached">, ctx: AppCont
   const r = await requireMatchPlayer(interaction, ctx, matchId, ["reported"]);
   if (!r) return;
   await interaction.deferReply(EPHEMERAL);
-  if (!voteEloMatch(ctx.db, matchId, r.player.id, vote)) return void (await respond(interaction, msg.info("Oy verilemedi; maçın durumu değişmiş olabilir.")));
+  if (!voteEloMatch(ctx.db, matchId, r.player.id, vote)) return void (await respond(interaction, msg.info("Oy verilemedi; maçın durumu değişmiş olabilir")));
   log.info("ELO sonuç oyu", { matchId, playerId: r.player.id, vote });
   const players = matchPlayers(ctx.db, matchId);
   if (vote === "confirm" && shouldAutoFinalize(findEloMatch(ctx.db, matchId)!, players, new Date())) {
@@ -216,7 +216,7 @@ async function handleVote(interaction: ButtonInteraction<"cached">, ctx: AppCont
 async function handleDecide(interaction: ButtonInteraction<"cached">, ctx: AppContext, matchId: number, winner: Team): Promise<void> {
   if (!(await requireStaff(interaction, ctx))) return;
   const m = findEloMatch(ctx.db, matchId);
-  if (!m || (m.status !== "reported" && m.status !== "open")) return void (await respond(interaction, msg.info("Bu maç zaten sonuçlanmış.")));
+  if (!m || (m.status !== "reported" && m.status !== "open")) return void (await respond(interaction, msg.info("Bu maç zaten sonuçlanmış")));
   await interaction.deferReply(EPHEMERAL);
   const f = await finalizeAndAnnounce(ctx, interaction.guild, matchId, interaction.user.id, winner);
   if (!f.ok) return void (await respond(interaction, msg.error("Kesinleştirilemedi; maçın durumu değişmiş olabilir.")));
@@ -227,7 +227,7 @@ async function handleDecide(interaction: ButtonInteraction<"cached">, ctx: AppCo
 async function handleCancel(interaction: ButtonInteraction<"cached">, ctx: AppContext, matchId: number): Promise<void> {
   if (!(await requireStaff(interaction, ctx))) return;
   await interaction.deferReply(EPHEMERAL);
-  if (!(await cancelAndAnnounce(ctx, interaction.guild, matchId, interaction.user.id))) return void (await respond(interaction, msg.info("Bu maç zaten sonuçlanmış ya da iptal edilmiş.")));
+  if (!(await cancelAndAnnounce(ctx, interaction.guild, matchId, interaction.user.id))) return void (await respond(interaction, msg.info("Bu maç zaten sonuçlanmış ya da iptal edilmiş")));
   await respond(interaction, msg.success("Maç iptal edildi", "Puan işlenmedi; gerekiyorsa ELO Ceza ile ceza verin."));
   await audit(ctx, interaction.guild, { action: "ELO maçı iptal edildi", actorId: interaction.user.id, kind: "warning", lines: [`**Maç #${matchId}**`] });
 }
@@ -298,7 +298,7 @@ async function handleAccept(interaction: ButtonInteraction<"cached">, ctx: AppCo
   const r = await requirePartyMember(interaction, ctx, partyId);
   if (!r) return;
   await interaction.deferReply(EPHEMERAL);
-  if (!acceptParty(ctx.db, partyId, r.player.id)) return void (await respond(interaction, msg.info("Zaten kabul etmişsin ya da lobi açık değil.")));
+  if (!acceptParty(ctx.db, partyId, r.player.id)) return void (await respond(interaction, msg.info("Zaten kabul etmişsin ya da lobi açık değil")));
   await refreshLobbyCard(ctx, interaction.guild, partyId);
   await respond(interaction, msg.success("Kabul ettin", "Herkes kabul edince lider **Eşleşme Ara** diyebilir."));
 }
@@ -308,7 +308,7 @@ async function handleLeaveParty(interaction: ButtonInteraction<"cached">, ctx: A
   if (!r) return;
   await interaction.deferReply(EPHEMERAL);
   if (r.party.status === "matched") return void (await respond(interaction, msg.error("Eşleşmiş lobiden ayrılamazsın; maç kesinleşince kapanır.")));
-  if (!closeParty(ctx.db, partyId)) return void (await respond(interaction, msg.info("Lobi zaten kapalı.")));
+  if (!closeParty(ctx.db, partyId)) return void (await respond(interaction, msg.info("Lobi zaten kapalı")));
   await refreshLobbyCard(ctx, interaction.guild, partyId);
   await respond(interaction, msg.success("Lobi kapatıldı", "Bir üye ayrılınca lobi dağılır; yeniden kurabilirsiniz."));
 }
@@ -334,7 +334,7 @@ async function handleStopSearch(interaction: ButtonInteraction<"cached">, ctx: A
   const r = await requirePartyMember(interaction, ctx, partyId);
   if (!r) return;
   await interaction.deferReply(EPHEMERAL);
-  if (!stopSearching(ctx.db, partyId)) return void (await respond(interaction, msg.info("Lobi arama durumunda değil.")));
+  if (!stopSearching(ctx.db, partyId)) return void (await respond(interaction, msg.info("Lobi arama durumunda değil")));
   await refreshLobbyCard(ctx, interaction.guild, partyId);
   await respond(interaction, msg.success("Arama durduruldu"));
 }

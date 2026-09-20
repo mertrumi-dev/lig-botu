@@ -39,7 +39,7 @@ import { openDatabase, type Database } from "../src/db/index.ts";
 import { approve, insertPending } from "../src/db/players.ts";
 import { shouldAutoFinalize } from "../src/elo/flow.ts";
 import { K_FACTOR, K_PLACEMENT, balancedTeams, expectedScore, levelFor, matchRange, ratingDeltas } from "../src/elo/rating.ts";
-import { buildLeaderboardMessage, buildLobbyCard, buildMatchCard, buildRushQueueMessage } from "../src/elo/view.ts";
+import { buildLeaderboardMessage, buildLobbyCard, buildMatchCard, buildPenaltyMessage, buildRushQueueMessage } from "../src/elo/view.ts";
 import { setLevel } from "../src/logger.ts";
 
 const GUILD = "1000";
@@ -235,5 +235,8 @@ describe("elo deposu", () => {
     const lobby = buildLobbyCard({ party, members: [ids[8]!, ids[9]!, ids[10]!].map((id, i) => ({ partyId: party.id, playerId: id, accepted: i === 0, discordUserId: `u${id}`, gameName: `P${id}`, rating: 1000 })) });
     assert.match(lobby.embeds[0]!.toJSON().description ?? "", /kabulü bekleniyor/);
     assert.equal((lobby.components[0]!.toJSON().components[1] as { disabled?: boolean }).disabled, true, "hazır değilken Eşleşme Ara pasif");
+    // Ceza kartı: verilen puan ceza SONRASI; kart "önce → sonra" yazar (1000 → 950).
+    const pen = buildPenaltyMessage({ playerId: 1, discordUserId: "u", gameName: "Paz", rating: 950 }, -50, null, "odadan çıktı", "staff");
+    assert.match(pen.embeds[0]!.toJSON().description ?? "", /Rush: 1000 → 950/);
   });
 });

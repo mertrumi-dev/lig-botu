@@ -19,6 +19,7 @@ import {
   roleMention,
 } from "discord.js";
 import type { League, LeagueStatus, SlotStatus } from "../db/leagues.ts";
+import { UI_COLORS } from "../discord/ui.ts";
 import { LEAGUE_CHANNEL_GROUPS, LEAGUE_CHANNEL_SETTINGS, leagueChannelsOf, type LeagueChannelGroup } from "./channels.ts";
 import type { RosterEntry } from "../db/teams.ts";
 import {
@@ -101,7 +102,8 @@ export function buildLeagueManager(
         "",
         "➕ **Lig Oluştur** ile yeni lig kur (sezonda birden çok lig olabilir; bir takım tek ligde); aşağıdaki listeden bir lig seçerek düzenle ya da başlat.",
       ].join("\n"),
-    );
+    )
+    .setFooter({ text: "TPL Lig Botu" });
 
   const components: Array<ActionRowBuilder<ButtonBuilder> | ActionRowBuilder<StringSelectMenuBuilder>> = [
     new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -363,7 +365,7 @@ export function buildCloseTeamSelect(league: League, teams: readonly LeagueTeamV
 /** Kapatma onayı. */
 export function buildCloseConfirm(league: League, team: { readonly id: number; readonly name: string }, dueForfeits: number) {
   const embed = new EmbedBuilder()
-    .setColor(0xed4245)
+    .setColor(UI_COLORS.error)
     .setTitle(`${team.name} kapatılsın mı?`)
     .setDescription(
       [

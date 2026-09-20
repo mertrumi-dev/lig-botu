@@ -373,7 +373,7 @@ async function handleStatsButton(interaction: ButtonInteraction<"cached">, ctx: 
   if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
   const teamId = captainTeamForReport(ctx, interaction.guildId, interaction.user.id, report);
   if (teamId === null) return void (await respond(interaction, msg.error("Bu maçtaki takımlardan birinin kaptanı olmalısın.", "Kaptan değilsin")));
-  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış; istatistik girişi kapandı.")));
+  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış; istatistik girişi kapandı")));
   if (!reportOpen(ctx, report)) return void (await respond(interaction, DEADLINE_PASSED));
   await interaction.reply({ ...captainStatsPayload(ctx, report, teamId), ...EPHEMERAL });
 }
@@ -382,7 +382,7 @@ async function handleAddPlayer(interaction: ButtonInteraction<"cached">, ctx: Ap
   const report = findReportById(ctx.db, reportId);
   if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
   if (captainTeamForReport(ctx, interaction.guildId, interaction.user.id, report) !== teamId) return void (await respond(interaction, NOT_CAPTAIN));
-  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış; istatistik girişi kapandı.")));
+  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış; istatistik girişi kapandı")));
   if (!reportOpen(ctx, report)) return void (await respond(interaction, DEADLINE_PASSED));
   await interaction.showModal(buildStatModal(report.id, teamRef(ctx, teamId), getRoster(ctx.db, teamId)));
 }
@@ -391,7 +391,7 @@ async function handleAddPlayerForm(interaction: ModalSubmitInteraction<"cached">
   const report = findReportById(ctx.db, reportId);
   if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
   if (captainTeamForReport(ctx, interaction.guildId, interaction.user.id, report) !== teamId) return void (await respond(interaction, NOT_CAPTAIN));
-  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış; istatistik girişi kapandı.")));
+  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış; istatistik girişi kapandı")));
   if (!reportOpen(ctx, report)) return void (await respond(interaction, DEADLINE_PASSED));
 
   const fail = (text: string) => respond(interaction, msg.error(text, "İstatistik kaydedilemedi"));
@@ -421,7 +421,7 @@ async function handleDone(interaction: ButtonInteraction<"cached">, ctx: AppCont
   const report = findReportById(ctx.db, reportId);
   if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
   if (captainTeamForReport(ctx, interaction.guildId, interaction.user.id, report) !== teamId) return void (await respond(interaction, NOT_CAPTAIN));
-  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış.")));
+  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış")));
   if (!reportOpen(ctx, report)) return void (await respond(interaction, DEADLINE_PASSED));
 
   markStatsSubmitted(ctx.db, report.id, teamId, interaction.user.id);
@@ -436,7 +436,7 @@ async function handleAddVideo(interaction: ButtonInteraction<"cached">, ctx: App
   const report = findReportById(ctx.db, reportId);
   if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
   if (captainTeamForReport(ctx, interaction.guildId, interaction.user.id, report) !== teamId) return void (await respond(interaction, NOT_CAPTAIN));
-  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış; video eklenemez.")));
+  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış; video eklenemez")));
   if (!reportOpen(ctx, report)) return void (await respond(interaction, DEADLINE_PASSED));
   await interaction.showModal(buildVideoModal(report.id, teamRef(ctx, teamId)));
 }
@@ -446,7 +446,7 @@ async function handleAddVideoForm(interaction: ModalSubmitInteraction<"cached">,
   const report = findReportById(ctx.db, reportId);
   if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
   if (captainTeamForReport(ctx, interaction.guildId, interaction.user.id, report) !== teamId) return void (await respond(interaction, NOT_CAPTAIN));
-  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış; video eklenemez.")));
+  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış; video eklenemez")));
   if (!reportOpen(ctx, report)) return void (await respond(interaction, DEADLINE_PASSED));
 
   const fail = (text: string) => respond(interaction, msg.error(text, "Video eklenemedi"));
@@ -490,13 +490,13 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   if (!isStaff(interaction.member, settings)) return void (await respond(interaction, NO_PERMISSION));
   const report = findReportById(ctx.db, reportId);
   if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
-  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu sonuç zaten onaylanmış.")));
+  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu sonuç zaten onaylanmış")));
   const league = findLeagueById(ctx.db, report.leagueId);
   if (!league) return void (await respond(interaction, msg.error("Lig bulunamadı.")));
 
   await interaction.deferUpdate();
   if (!approveReport(ctx.db, reportId, interaction.user.id)) {
-    return void (await interaction.followUp({ ...msg.info("Bu sonuç az önce onaylandı."), ...EPHEMERAL }));
+    return void (await interaction.followUp({ ...msg.info("Bu sonuç az önce onaylandı"), ...EPHEMERAL }));
   }
   const fresh = findReportById(ctx.db, reportId)!;
   log.info("Maç sonucu onaylandı", { reportId, matchId: report.matchId, by: interaction.user.id });
@@ -556,7 +556,7 @@ async function requireOpponentCaptain(interaction: Replyable, ctx: AppContext, r
   let reject: Payload | null = null;
   if (!cap) reject = NOT_CAPTAIN;
   else if (!report || !league) reject = msg.error("Bildirim bulunamadı.");
-  else if (report.status !== "pending") reject = msg.info("Bu sonuç zaten onaylanmış.");
+  else if (report.status !== "pending") reject = msg.info("Bu sonuç zaten onaylanmış");
   else if (cap.teamId === report.reporterTeamId) reject = msg.error("Skor teyidi rakip takımın kaptanları içindir; bildiren takım kendi skorunu Skoru Düzelt ile değil yetkili aracılığıyla değiştirir.", "Rakip kaptan değilsin");
   else if (cap.teamId !== report.homeTeamId && cap.teamId !== report.awayTeamId) reject = msg.error("Bu maç senin takımının maçı değil.", "Yetki yok");
   if (reject || !cap || !report || !league) {
@@ -570,7 +570,7 @@ async function handleConfirm(interaction: ButtonInteraction<"cached">, ctx: AppC
   const r = await requireOpponentCaptain(interaction, ctx, reportId);
   if (!r) return;
   await interaction.deferUpdate();
-  if (!setOpponentConfirm(ctx.db, reportId, interaction.user.id, "confirmed", null)) return void (await interaction.followUp({ ...msg.info("Bu sonuç az önce onaylandı."), ...EPHEMERAL }));
+  if (!setOpponentConfirm(ctx.db, reportId, interaction.user.id, "confirmed", null)) return void (await interaction.followUp({ ...msg.info("Bu sonuç az önce onaylandı"), ...EPHEMERAL }));
   log.info("Rakip kaptan skoru teyit etti", { reportId, teamId: r.teamId, by: interaction.user.id });
   await refreshReview(ctx, interaction.guild, reportId);
   await interaction.followUp({ ...msg.success("Skor teyit edildi", `**${r.report.homeScore} - ${r.report.awayScore}** için iki kaptan hemfikir; yetkili tek tıkla onaylayabilir. Şimdi **İstatistik Gir** ile takımının istatistiklerini gir.`), ...EPHEMERAL });
@@ -588,7 +588,7 @@ async function handleWrongForm(interaction: ModalSubmitInteraction<"cached">, ct
   const score = parseScore(interaction.fields.getTextInputValue(MAC_FIELDS.score));
   if (!score.ok) return void (await respond(interaction, msg.error(score.error, "Skor okunamadı")));
   await interaction.deferReply(EPHEMERAL);
-  if (!setOpponentConfirm(ctx.db, reportId, interaction.user.id, "disputed", score.value)) return void (await interaction.editReply(msg.info("Bu sonuç az önce onaylandı.")));
+  if (!setOpponentConfirm(ctx.db, reportId, interaction.user.id, "disputed", score.value)) return void (await interaction.editReply(msg.info("Bu sonuç az önce onaylandı")));
   log.info("Rakip kaptan skora itiraz etti (teyit)", { reportId, teamId: r.teamId, by: interaction.user.id, score: score.value });
   await refreshReview(ctx, interaction.guild, reportId);
   await interaction.editReply(msg.warning("Farklı skor kaydedildi", `Sen **${score.value[0]}-${score.value[1]}** dedin, bildiren **${r.report.homeScore}-${r.report.awayScore}**. Yetkili ekran görüntülerine bakıp Skoru Düzelt ile karar verir. İstatistiklerini yine girebilirsin.`));
@@ -601,7 +601,7 @@ async function handleReplay(interaction: ButtonInteraction<"cached">, ctx: AppCo
   if (!isStaff(interaction.member, settings)) return void (await respond(interaction, NO_PERMISSION));
   const report = findReportById(ctx.db, reportId);
   if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
-  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu sonuç onaylanmış; önce Onayı Geri Al.")));
+  if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu sonuç onaylanmış; önce Onayı Geri Al")));
   const league = findLeagueById(ctx.db, report.leagueId);
   if (!league) return void (await respond(interaction, msg.error("Lig bulunamadı.")));
   if (report.round >= maxRound(ctx.db, league.id)) return void (await respond(interaction, msg.error("Son haftada tekrar için kayacak hafta yok; skoru düzeltip onaylayın ya da hükmen kararı verin.", "Tekrar oynatılamaz")));
@@ -610,12 +610,12 @@ async function handleReplay(interaction: ButtonInteraction<"cached">, ctx: AppCo
 
   await interaction.deferUpdate();
   const newRound = rescheduleForReplay(ctx.db, reportId);
-  if (newRound === null) return void (await interaction.followUp({ ...msg.info("Bu bildirim az önce değişti (onaylandı ya da silindi)."), ...EPHEMERAL }));
+  if (newRound === null) return void (await interaction.followUp({ ...msg.info("Bu bildirim az önce değişti (onaylandı ya da silindi)"), ...EPHEMERAL }));
   log.info("Kopma: maç tekrar oynatılacak", { reportId, matchId: report.matchId, newRound, by: interaction.user.id });
   try {
     await interaction.message.edit({
       content: `${[...home.captainIds, ...away.captainIds].map((id) => `<@${id}>`).join(" ")} — yetkili kararı: maç **tekrar oynanacak**.`,
-      embeds: [ui.warning("🔁 Tekrar oynatılacak", `**${home.name} - ${away.name}** (${report.round}. hafta) tamamlanamadı; yetkili kararıyla **${newRound}. haftada** yeniden oynanır. Erteleme hakkı düşmez; saat ayarlama o hafta yeniden açılır. Bu bildirim ve istatistikleri silindi.`)],
+      embeds: [ui.warning("Tekrar oynatılacak", `**${home.name} - ${away.name}** (${report.round}. hafta) tamamlanamadı; yetkili kararıyla **${newRound}. haftada** yeniden oynanır. Erteleme hakkı düşmez; saat ayarlama o hafta yeniden açılır. Bu bildirim ve istatistikleri silindi.`)],
       components: [],
     });
   } catch (err) {
@@ -637,7 +637,7 @@ async function handleRevoke(interaction: ButtonInteraction<"cached">, ctx: AppCo
   if (!isStaff(interaction.member, settings)) return void (await respond(interaction, NO_PERMISSION));
   const report = findReportById(ctx.db, reportId);
   if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
-  if (report.status !== "approved") return void (await respond(interaction, msg.info("Bu sonuç zaten onay bekliyor.")));
+  if (report.status !== "approved") return void (await respond(interaction, msg.info("Bu sonuç zaten onay bekliyor")));
   const league = findLeagueById(ctx.db, report.leagueId);
   if (!league) return void (await respond(interaction, msg.error("Lig bulunamadı.")));
   if (league.status === "finished") return void (await respond(interaction, msg.error("Lig kapatılıp arşivlendi; sonuçlar kilitli.", "Kilitli")));
@@ -645,7 +645,7 @@ async function handleRevoke(interaction: ButtonInteraction<"cached">, ctx: AppCo
   if (!match || match.status !== "played") return void (await respond(interaction, msg.error("Bu maç başka yoldan sonuçlanmış (hükmen); onay geri alınamaz.")));
 
   await interaction.deferUpdate();
-  if (!revokeApproval(ctx.db, reportId)) return void (await interaction.followUp({ ...msg.info("Onay az önce geri alınmış."), ...EPHEMERAL }));
+  if (!revokeApproval(ctx.db, reportId)) return void (await interaction.followUp({ ...msg.info("Onay az önce geri alınmış"), ...EPHEMERAL }));
   log.info("Maç sonucu onayı geri alındı", { reportId, matchId: report.matchId, by: interaction.user.id });
   await refreshReview(ctx, interaction.guild, reportId);
   await refreshLiveStandings(ctx, interaction.guild, league.id);
@@ -672,7 +672,7 @@ async function handleFixButton(interaction: ButtonInteraction<"cached">, ctx: Ap
   if (!isStaff(interaction.member, settings)) return void (await respond(interaction, NO_PERMISSION));
   const report = findReportById(ctx.db, reportId);
   if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
-  if (report.status !== "pending") return void (await respond(interaction, msg.info("Onaylanmış sonuç düzeltilemez.")));
+  if (report.status !== "pending") return void (await respond(interaction, msg.info("Onaylanmış sonuç düzeltilemez")));
   await interaction.showModal(buildFixScoreModal(report, teamRef(ctx, report.homeTeamId), teamRef(ctx, report.awayTeamId)));
 }
 
@@ -684,7 +684,7 @@ async function handleFixForm(interaction: ModalSubmitInteraction<"cached">, ctx:
   const score = parseScore(interaction.fields.getTextInputValue(MAC_FIELDS.score));
   if (!score.ok) return void (await respond(interaction, msg.error(score.error, "Skor düzeltilemedi")));
   if (!updateReportScore(ctx.db, reportId, score.value[0], score.value[1])) {
-    return void (await respond(interaction, msg.info("Onaylanmış sonuç düzeltilemez.")));
+    return void (await respond(interaction, msg.info("Onaylanmış sonuç düzeltilemez")));
   }
   log.info("Maç skoru düzeltildi", { reportId, by: interaction.user.id, from: [report.homeScore, report.awayScore], to: score.value });
   await refreshReview(ctx, interaction.guild, reportId);

@@ -31,7 +31,7 @@ import { getGuildSettings, setGuildSetting } from "../db/settings.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
-import { CONFIRMS_TO_FINAL, QUEUE_IDLE_MS, RANKED_MODES, REPORT_AUTO_FINAL_MS, RUSH_GOALKEEPERS, RUSH_SIZE, balancedTeams, matchRange, type EloMode, type Team } from "./rating.ts";
+import { CONFIRMS_TO_FINAL, MODES, QUEUE_IDLE_MS, RANKED_MODES, REPORT_AUTO_FINAL_MS, RUSH_GOALKEEPERS, RUSH_SIZE, balancedTeams, matchRange, type EloMode, type Team } from "./rating.ts";
 import {
   buildCancelledMessage,
   buildLeaderboardMessage,
@@ -145,7 +145,7 @@ export async function openMatchThread(ctx: AppContext, guild: Guild, m: EloMatch
     const channel = await guild.channels.fetch(settings.eloMatchChannelId);
     if (!channel || channel.type !== ChannelType.GuildText) return "ELO maç kanalı metin kanalı değil.";
     try {
-      const thread = await channel.threads.create({ name: `${m.mode === "rush" ? "Rush" : m.mode.slice(1)} · Maç #${m.id}`.slice(0, 100), autoArchiveDuration: ThreadAutoArchiveDuration.OneDay, reason: `ELO maçı #${m.id}` });
+      const thread = await channel.threads.create({ name: `${m.mode === "rush" ? "Rush" : MODES[m.mode].label} · Maç #${m.id}`.slice(0, 100), autoArchiveDuration: ThreadAutoArchiveDuration.OneDay, reason: `ELO maçı #${m.id}` });
       const card = await thread.send(payload);
       setMatchThread(ctx.db, m.id, thread.id, card.id);
       return null;

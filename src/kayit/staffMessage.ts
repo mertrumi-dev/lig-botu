@@ -11,6 +11,7 @@ import {
   userMention,
 } from "discord.js";
 import type { Player } from "../db/players.ts";
+import { UI_COLORS } from "../discord/ui.ts";
 import { positionLabel } from "./positions.ts";
 
 export const KAYIT_IDS = {
@@ -23,9 +24,10 @@ export const KAYIT_IDS = {
 
 export const FORM_FIELDS = { name: "isim", id: "id", image: "resim", position: "mevki", reason: "sebep" } as const;
 
-const COLOR_PENDING = 0xf1c40f;
-const COLOR_APPROVED = 0x2ecc71;
-const COLOR_REJECTED = 0xe74c3c;
+// Renkler ortak paletten: bekleyen sarı, onaylı yeşil, reddedilen kırmızı (kimlik talebi kartıyla aynı).
+const COLOR_PENDING = UI_COLORS.warning;
+const COLOR_APPROVED = UI_COLORS.success;
+const COLOR_REJECTED = UI_COLORS.error;
 
 export function avatarAttachmentName(player: Player): string {
   const ext = player.avatarPath.split(".").pop() ?? "png";
@@ -79,7 +81,7 @@ export function buildStaffEmbed(player: Player, discordTag: string, decision?: D
 
 export function buildStaffButtons(playerId: number): ActionRowBuilder<ButtonBuilder> {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(KAYIT_IDS.approve(playerId)).setLabel("Onayla").setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(KAYIT_IDS.reject(playerId)).setLabel("Reddet").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(KAYIT_IDS.approve(playerId)).setLabel("Onayla").setEmoji("✅").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(KAYIT_IDS.reject(playerId)).setLabel("Reddet").setEmoji("❌").setStyle(ButtonStyle.Danger),
   );
 }

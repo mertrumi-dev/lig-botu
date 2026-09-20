@@ -301,19 +301,19 @@ async function handlePostponeAnswer(interaction: ButtonInteraction<"cached">, ct
   await interaction.deferUpdate();
   const requester = teamOf(view, view.scheduling.postponeRequestedBy);
   if (accept) {
-    if (!resolveMutualPostpone(ctx.db, matchId, interaction.user.id)) return void (await interaction.followUp({ ...msg.info("Talep az önce kapanmış."), ...EPHEMERAL }));
+    if (!resolveMutualPostpone(ctx.db, matchId, interaction.user.id)) return void (await interaction.followUp({ ...msg.info("Talep az önce kapanmış"), ...EPHEMERAL }));
     const fresh = loadMatchView(ctx, matchId)!;
     log.info("Maç karşılıklı ertelendi", { matchId, requester: requester.id, acceptedBy: interaction.user.id, playRound: fresh.match.playRound });
     const w = await postDailyMatch(ctx, interaction.guild, fresh, { kind: "postponed", byTeamName: "iki takım (karşılıklı)" });
     if (w) log.warn("Günün maçları yazılamadı", { matchId, warning: w });
     await closeProposalMessage(interaction.guild, fresh);
-    await interaction.message.edit({ components: [], embeds: [ui.success("🤝 Karşılıklı erteleme", `**${fresh.home.name} - ${fresh.away.name}** sıradaki haftaya kaydı; kimsenin erteleme hakkı düşmedi. Ertelenen maç tekrar ertelenemez.`)] }).catch(() => null);
+    await interaction.message.edit({ components: [], embeds: [ui.success("Karşılıklı erteleme kabul edildi", `**${fresh.home.name} - ${fresh.away.name}** sıradaki haftaya kaydı; kimsenin erteleme hakkı düşmedi. Ertelenen maç tekrar ertelenemez.`)] }).catch(() => null);
     await finishMatchThread(ctx, interaction.guild, matchId);
     await audit(ctx, interaction.guild, { action: "Maç karşılıklı ertelendi", actorId: interaction.user.id, lines: [`**Lig:** ${fresh.leagueName} · ${fresh.match.round}. hafta → ${fresh.match.playRound}. hafta`, `**Maç:** ${fresh.home.name} - ${fresh.away.name} · talep: ${requester.name}`] });
     return;
   }
   const ok = await applyUnilateralPostpone(ctx, interaction.guild, matchId, requester.id, view.scheduling.postponeRequestedUser ?? "?", "rakip reddetti");
-  if (!ok) return void (await interaction.followUp({ ...msg.info("Talep az önce kapanmış."), ...EPHEMERAL }));
+  if (!ok) return void (await interaction.followUp({ ...msg.info("Talep az önce kapanmış"), ...EPHEMERAL }));
   await interaction.message.edit({ components: [], embeds: [ui.warning("Erteleme talebi reddedildi", `**${requester.name}** maçı tek taraflı erteledi (erteleme hakkı düştü); maç sıradaki haftaya kaydı.`)] }).catch(() => null);
   await audit(ctx, interaction.guild, { action: "Maç ertelendi (talep reddedildi, tek taraflı)", actorId: interaction.user.id, lines: [`**Maç:** ${view.home.name} - ${view.away.name} · erteleyen: **${requester.name}**`] });
 }
@@ -391,12 +391,12 @@ async function handleNoShowContest(interaction: ButtonInteraction<"cached">, ctx
   if (!cap) return void (await respond(interaction, NOT_CAPTAIN));
   const claim = findClaimById(ctx.db, claimId);
   const view = claim ? loadMatchView(ctx, claim.matchId) : null;
-  if (!claim || !view || claim.status !== "open") return void (await respond(interaction, msg.info("Bu talep kapanmış.")));
+  if (!claim || !view || claim.status !== "open") return void (await respond(interaction, msg.info("Bu talep kapanmış")));
   if (cap.teamId === claim.claimantTeamId || (cap.teamId !== view.match.homeTeamId && cap.teamId !== view.match.awayTeamId)) {
     return void (await respond(interaction, msg.error("Bu buton rakip takımın kaptanları içindir.", "Yetki yok")));
   }
   await interaction.deferUpdate();
-  if (!contestClaim(ctx.db, claimId, interaction.user.id)) return void (await interaction.followUp({ ...msg.info("Zaten itiraz edilmiş."), ...EPHEMERAL }));
+  if (!contestClaim(ctx.db, claimId, interaction.user.id)) return void (await interaction.followUp({ ...msg.info("Zaten itiraz edilmiş"), ...EPHEMERAL }));
   log.info("Rakip gelmedi talebine itiraz", { claimId, by: interaction.user.id });
   await editClaimMessage(interaction, ctx, claimId);
   await interaction.followUp({ ...msg.success("Kaydedildi", "\"Geldik / İtiraz\" notu düşüldü; yetkili iki tarafın kanıtına bakıp karar verir. Kanıtını (oda ekran görüntüsü) bu konuya yazabilirsin."), ...EPHEMERAL });
@@ -404,21 +404,21 @@ async function handleNoShowContest(interaction: ButtonInteraction<"cached">, ctx
 
 async function handleNoShowDecision(interaction: ButtonInteraction<"cached">, ctx: AppContext, claimId: number, approve: boolean): Promise<void> {
   const settings = getGuildSettings(ctx.db, interaction.guildId);
-  if (!isStaff(interaction.member, settings)) return void (await respond(interaction, msg.error("Bu karar yetkililer içindir.", "Yetki yok")));
+  if (!isStaff(interaction.member, settings)) return void (await respond(interaction, msg.error("Bu işlem yetkililer içindir.", "Yetki yok")));
   const claim = findClaimById(ctx.db, claimId);
   const view = claim ? loadMatchView(ctx, claim.matchId) : null;
-  if (!claim || !view || claim.status !== "open") return void (await respond(interaction, msg.info("Bu talep kapanmış.")));
+  if (!claim || !view || claim.status !== "open") return void (await respond(interaction, msg.info("Bu talep kapanmış")));
   await interaction.deferUpdate();
   const loser = opponentOf(view, claim.claimantTeamId);
   if (approve) {
     if (view.match.status !== "scheduled") {
       decideClaim(ctx.db, claimId, interaction.user.id, "rejected");
       await editClaimMessage(interaction, ctx, claimId);
-      return void (await interaction.followUp({ ...msg.info("Maç bu arada başka yoldan sonuçlanmış; talep kapatıldı."), ...EPHEMERAL }));
+      return void (await interaction.followUp({ ...msg.info("Maç bu arada başka yoldan sonuçlanmış; talep kapatıldı"), ...EPHEMERAL }));
     }
     // Saat ayarlaması 'agreed/auto' durumunda; hükmen için maç durumu üzerinden gidilir.
     ctx.db.prepare("UPDATE match_scheduling SET status = 'open' WHERE match_id = ? AND status IN ('agreed', 'auto')").run(claim.matchId);
-    if (!resolveForfeit(ctx.db, claim.matchId, loser.id, null, FORFEIT_SCORE)) return void (await interaction.followUp({ ...msg.info("Maç az önce değişti."), ...EPHEMERAL }));
+    if (!resolveForfeit(ctx.db, claim.matchId, loser.id, null, FORFEIT_SCORE)) return void (await interaction.followUp({ ...msg.info("Maç az önce değişti"), ...EPHEMERAL }));
     decideClaim(ctx.db, claimId, interaction.user.id, "approved");
     log.info("Rakip gelmedi: hükmen onaylandı", { claimId, matchId: claim.matchId, loserTeamId: loser.id, by: interaction.user.id });
     const warning = await postForfeitResult(ctx, interaction.guild, claim.matchId);
@@ -447,7 +447,7 @@ async function handleUndoForfeit(interaction: ButtonInteraction<"cached">, ctx: 
   if (view.scheduling.status !== "forfeit" || view.match.status !== "forfeit") return void (await respond(interaction, msg.info("Bu maç hükmenle bitmemiş.", statusLine(view))));
   const weekOpen = league.status === "active" && league.lastPostedRound === view.scheduling.playRound && Date.now() < new Date(view.scheduling.deadlineAt).getTime();
   await interaction.deferUpdate();
-  if (!undoForfeit(ctx.db, matchId, weekOpen)) return void (await interaction.followUp({ ...msg.info("Hükmen az önce geri alınmış."), ...EPHEMERAL }));
+  if (!undoForfeit(ctx.db, matchId, weekOpen)) return void (await interaction.followUp({ ...msg.info("Hükmen az önce geri alınmış"), ...EPHEMERAL }));
   log.info("Hükmen geri alındı", { matchId, by: interaction.user.id, weekOpen });
   await deleteForfeitResult(ctx, interaction.guild, league.id, view.scheduling.resultMessageId);
   await refreshLiveStandings(ctx, interaction.guild, league.id);
@@ -468,7 +468,7 @@ async function handleUndoPostpone(interaction: ButtonInteraction<"cached">, ctx:
   if (league.lastPostedRound !== view.match.round) return void (await respond(interaction, msg.error("Maçın asıl haftası kapandı; erteleme artık geri alınamaz.", "Geri alınamaz")));
   const weekOpen = Date.now() < new Date(view.scheduling.deadlineAt).getTime();
   await interaction.deferUpdate();
-  if (!undoPostpone(ctx.db, matchId, weekOpen)) return void (await interaction.followUp({ ...msg.info("Erteleme az önce geri alınmış."), ...EPHEMERAL }));
+  if (!undoPostpone(ctx.db, matchId, weekOpen)) return void (await interaction.followUp({ ...msg.info("Erteleme az önce geri alınmış"), ...EPHEMERAL }));
   log.info("Erteleme geri alındı", { matchId, by: interaction.user.id, weekOpen });
   const fresh = loadMatchView(ctx, matchId)!;
   await interaction.message.edit({ components: [] }).catch(() => null);

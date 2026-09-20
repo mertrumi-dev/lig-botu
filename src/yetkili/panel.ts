@@ -20,6 +20,7 @@ import {
   UserSelectMenuBuilder,
 } from "discord.js";
 import type { GuildSettings } from "../db/settings.ts";
+import { UI_COLORS } from "../discord/ui.ts";
 import type { RosterEntry, TeamApplication, TeamStatus } from "../db/teams.ts";
 import { POSITIONS, POSITION_KEYS } from "../kayit/positions.ts";
 import { GAME_NAME_MAX } from "../kayit/validation.ts";
@@ -65,7 +66,7 @@ export const YETKILI_FIELDS = {
 /** Discord'un bir seçim listesinde gösterebildiği en fazla seçenek. */
 export const TEAM_PICKER_MAX = 25;
 
-const PANEL_COLOR = 0x5865f2;
+const PANEL_COLOR = UI_COLORS.info;
 
 export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: ActionRowBuilder<ButtonBuilder>[] } {
   const embed = new EmbedBuilder()
@@ -84,7 +85,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, kanallarını ayarla, ligi başlat, kapat/arşivle *(yalnızca ana yönetici)*",
         "📜 **Kural Kartı** — kurallar kanalındaki sabit kural kartını atar/yeniler *(yalnızca ana yönetici)*",
         `🛠️ **Zorunlu Transfer / Zorunlu Fesih** — sezon içinde de: oyuncuyu bir takıma zorla geçirir (takımı varsa önce feshedilir) ya da takımından çıkarır; transfer/fesih kanalına yansır *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
-        "⚡ **ELO Panellerini Kur** — Rush kuyruk mesajı, Ranked lobi paneli ve liderlik tablosunu ayarlı kanallara atar/yeniler *(ana yönetici)* · **ELO Ceza** — puan/yasak *(yetkili)* · **ELO Sezonunu Sıfırla** *(ana yönetici)*",
+        "⚡ **ELO Panellerini Kur** — Rush kuyruk mesajı, Ranked lobi paneli ve liderlik tablosunu ayarlı kanallara atar/yeniler *(yalnızca ana yönetici)* · **ELO Ceza** — puan/yasak *(yetkili)* · **ELO Sezonunu Sıfırla** *(yalnızca ana yönetici)*",
         "",
         "Yetkisi olmayan kişi butona bastığında **Yetki yok** görür.",
       ].join("\n"),
@@ -225,7 +226,8 @@ export function buildTeamPicker(
         : purpose === "identity"
           ? "Takımı seç; formda yeni ad ve isteğe bağlı yeni logo girilir."
           : "Takımı seç; mevcut kadro formda dolu gelir.",
-    );
+    )
+    .setFooter({ text: "TPL Lig Botu" });
   return { embeds: [embed], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)] };
 }
 

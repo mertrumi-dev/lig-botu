@@ -254,14 +254,14 @@ async function handleSelfRelease(interaction: ButtonInteraction<"cached">, ctx: 
 async function handleCancel(interaction: ButtonInteraction<"cached">, ctx: AppContext, transferId: number): Promise<void> {
   const t = findTransferById(ctx.db, transferId);
   if (!t) return void (await respond(interaction, msg.error("Transfer bulunamadı.")));
-  if (t.status !== "pending") return void (await respond(interaction, msg.info("Bu transfer zaten sonuçlanmış.")));
+  if (t.status !== "pending") return void (await respond(interaction, msg.info("Bu transfer zaten sonuçlanmış")));
   const settings = getGuildSettings(ctx.db, interaction.guildId);
   const cap = captainContext(ctx, interaction.guildId, interaction.user.id);
   if (!(cap && cap.teamId === t.teamId) && !isStaff(interaction.member, settings)) {
     return void (await respond(interaction, msg.error("Transferi yalnızca talep eden takımın kaptanları (ya da yetkili) iptal edebilir.", "Yetki yok")));
   }
   await interaction.deferUpdate();
-  if (!closeTransfer(ctx.db, transferId, "cancelled", interaction.user.id)) return void (await interaction.followUp({ ...msg.info("Bu transfer az önce sonuçlandı."), ...EPHEMERAL }));
+  if (!closeTransfer(ctx.db, transferId, "cancelled", interaction.user.id)) return void (await interaction.followUp({ ...msg.info("Bu transfer az önce sonuçlandı"), ...EPHEMERAL }));
   log.info("Transfer iptal edildi", { transferId, by: interaction.user.id });
   await refreshTransferMessage(ctx, interaction.guild, transferId);
   await interaction.followUp({ ...msg.success("Transfer iptal edildi"), ...EPHEMERAL });
@@ -278,7 +278,7 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   if (!isStaff(interaction.member, settings)) return void (await respond(interaction, NO_PERMISSION));
   const t = findTransferById(ctx.db, transferId);
   if (!t) return void (await respond(interaction, msg.error("Transfer bulunamadı.")));
-  if (t.status !== "pending") return void (await respond(interaction, msg.info("Bu transfer zaten sonuçlanmış.")));
+  if (t.status !== "pending") return void (await respond(interaction, msg.info("Bu transfer zaten sonuçlanmış")));
   await interaction.deferUpdate();
   const r = applyTransferApproval(ctx.db, transferId, interaction.user.id);
   if (!r.ok) {
@@ -299,9 +299,9 @@ async function handleReject(interaction: ButtonInteraction<"cached">, ctx: AppCo
   if (!isStaff(interaction.member, settings)) return void (await respond(interaction, NO_PERMISSION));
   const t = findTransferById(ctx.db, transferId);
   if (!t) return void (await respond(interaction, msg.error("Transfer bulunamadı.")));
-  if (t.status !== "pending") return void (await respond(interaction, msg.info("Bu transfer zaten sonuçlanmış.")));
+  if (t.status !== "pending") return void (await respond(interaction, msg.info("Bu transfer zaten sonuçlanmış")));
   await interaction.deferUpdate();
-  if (!closeTransfer(ctx.db, transferId, "rejected", interaction.user.id)) return void (await interaction.followUp({ ...msg.info("Bu transfer az önce sonuçlandı."), ...EPHEMERAL }));
+  if (!closeTransfer(ctx.db, transferId, "rejected", interaction.user.id)) return void (await interaction.followUp({ ...msg.info("Bu transfer az önce sonuçlandı"), ...EPHEMERAL }));
   log.info("Transfer reddedildi", { transferId, by: interaction.user.id });
   await refreshTransferMessage(ctx, interaction.guild, transferId);
   await interaction.followUp({ ...msg.success("Transfer reddedildi"), ...EPHEMERAL });

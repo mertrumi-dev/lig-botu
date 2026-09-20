@@ -25,7 +25,7 @@ import { buildYetkiliPanel } from "../../yetkili/panel.ts";
 import { buildMatchPanel } from "../../mac/view.ts";
 import { audit } from "../audit.ts";
 import type { SlashCommand } from "../types.ts";
-import { EPHEMERAL, UI_COLORS, msg, ui, withWarnings } from "../ui.ts";
+import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
 
 export const panel: SlashCommand = {
   data: new SlashCommandBuilder()
@@ -115,7 +115,6 @@ export const panel: SlashCommand = {
 
     const embed = ui
       .info("🪪 Lige Kayıt")
-      .setColor(UI_COLORS.success)
       .setDescription(
         [
           "Ligde oynayabilmek için önce kayıt olmalısın.",

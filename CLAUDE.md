@@ -30,6 +30,11 @@ bot aynı anda yalnızca bir makinede çalışır.
 - Discord: yalnızca `Guilds` intent; tek `interactionCreate` dispatcher (`src/discord/interactions.ts`); komutlar isme, buton/form'lar
   customId önekine göre (`kayit`, `takim`, `yetkili`, `lig`, `mac`, `saat`, `itiraz`, `kimlik`, `transfer`, `elo`). Tüm mesajlar `src/discord/ui.ts` embed kartları. Yetkili komut cevapları
   herkese açık; oyuncuya dönenler ve panel/buton cevapları kişiye özel; asıl kayıt log kanalına (`src/discord/audit.ts`).
+- **Görünüm dili (2026-09-21 cila; değiştirme, uy):** renkler yalnızca `UI_COLORS` (bilgi mavi, başarı yeşil, bekleyen/uyarı sarı,
+  hata/red kırmızı, kapanmış gri; tek istisna lig yönetimi altın `LEAGUE_COLOR`). Altbilgi `TPL Lig Botu[ · bağlam]` (günün maçları
+  kartı kullanıcı formatı: lig · hafta). Başlıkta noktalama yok; `ui.success/warning/error` ✅/⚠️/❌ ekler, başlığa ikinci emoji koyma.
+  Butonlar: Onayla ✅ yeşil, Reddet ❌ kırmızı, Geri Al ↩️, herkese açık kartlarda yetkili/rakip butonlarına "(yetkili)" / "(rakip)"
+  eki; "Evet, …" onay adımı geri alınamaz işlemde kırmızı. Durumlar ikon + kelime (renk/ikon tek başına anlam taşımaz).
 - Komut kaydı: sunucuda deploy scripti komut dosyaları değişince otomatik yapar; yerelde `npm run deploy`. Çalıştırma `npm start` (yalnız sunucuda). Test `npm test`, tip `npm run check`.
   Test verisi: `npm run seed:test` / `-- --temizle`.
 - Env: `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `DISCORD_GUILD_ID` (zorunlu), `DATA_DIR`, `LOG_LEVEL`. `.env` ve `data/` git dışıdır;
