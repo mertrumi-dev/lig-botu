@@ -78,7 +78,8 @@ export async function postWeek(guild: Guild, ctx: AppContext, league: League, ro
   return send(guild, league.fixtureChannelId, text, [file], `${round}. hafta fikstürü`, [reportButtonRow()]);
 }
 
-export async function postStandings(guild: Guild, ctx: AppContext, league: League, playedRounds: number): Promise<string | null> {
+/** Puan tablosu görseli (PNG); günlük paylaşım ve canlı tablo aynı çizimi kullanır. */
+export async function standingsAttachment(ctx: AppContext, league: League, playedRounds: number): Promise<Buffer> {
   const teamIds = getLeagueTeamIds(ctx.db, league.id);
   const teams = leagueTeamMap(ctx, league.id, teamIds);
   const names = new Map([...teams].map(([id, t]) => [id, t.name]));
@@ -90,15 +91,18 @@ export async function postStandings(guild: Guild, ctx: AppContext, league: Leagu
     listMatches(ctx.db, league.id).map((m) => ({ home: owner(m.homeTeamId), away: owner(m.awayTeamId), homeScore: m.homeScore, awayScore: m.awayScore, status: m.status, unreported: m.unreported })),
     names,
   );
-  const rounds = totalRounds(teamIds.length);
-  const png = await renderStandingsImage({
+  return renderStandingsImage({
     leagueName: league.name,
     seasonNumber: seasonNumber(ctx, league),
     playedRounds,
-    totalRounds: rounds,
+    totalRounds: totalRounds(teamIds.length),
     rows,
     teams: imageTeams(teams),
   });
-  const file = new AttachmentBuilder(png, { name: "puan-tablosu.png" });
+}
+
+export async function postStandings(guild: Guild, ctx: AppContext, league: League, playedRounds: number): Promise<string | null> {
+  const rounds = totalRounds(getLeagueTeamIds(ctx.db, league.id).length);
+  const file = new AttachmentBuilder(await standingsAttachment(ctx, league, playedRounds), { name: "puan-tablosu.png" });
   return send(guild, league.standingsChannelId, `${standingsText(league, playedRounds, rounds)}\n-# ${TIEBREAK_NOTE}`, [file], "Puan tablosu");
 }

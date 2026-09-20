@@ -378,4 +378,24 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE matches ADD COLUMN unreported INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    id: 18,
+    name: "forfeit_alerts_live_standings_captain_ban",
+    sql: `
+      -- Hükmen birikimi kartı bir kez atılır (takım, eşik türü, devre).
+      CREATE TABLE team_alerts (
+        id         INTEGER PRIMARY KEY,
+        league_id  INTEGER NOT NULL REFERENCES leagues (id) ON DELETE CASCADE,
+        team_id    INTEGER NOT NULL REFERENCES team_applications (id),
+        half       INTEGER NOT NULL,   -- devre eşiği için 1/2, sezon eşiği için 0
+        kind       TEXT NOT NULL CHECK (kind IN ('half', 'season')),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        UNIQUE (league_id, team_id, kind, half)
+      );
+      -- Canlı puan durumu: puan kanalındaki sabit mesaj.
+      ALTER TABLE leagues ADD COLUMN live_standings_message_id TEXT;
+      -- Kapatılan takımın kaptanları: bu sezon numarasına kadar (dahil) takım başvurusunda kaptan olamaz.
+      ALTER TABLE players ADD COLUMN captain_ban_until_season INTEGER;
+    `,
+  },
 ];

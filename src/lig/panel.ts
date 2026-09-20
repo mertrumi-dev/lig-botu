@@ -43,6 +43,8 @@ export const LIG_IDS = {
   closeConfirm: (id: number, teamId: number) => `lig:kapatonay:${id}:${teamId}`,
   replace: (id: number) => `lig:gecir:${id}`,
   replaceForm: (id: number) => `lig:gecirform:${id}`,
+  /** Hükmen birikimi kartındaki "Yok Say" */
+  ignoreAlert: (id: number, teamId: number) => `lig:yoksay:${id}:${teamId}`,
 } as const;
 
 export const LIG_FIELDS = {
@@ -292,7 +294,7 @@ export function buildCloseConfirm(league: League, team: { readonly id: number; r
       [
         `**${league.name}** liginde slot boşalır; yerine takım geçene kadar maçları hükmen olur.`,
         dueForfeits > 0 ? `Şu an sırası gelmiş **${dueForfeits} maç** hemen hükmen yazılacak.` : "Şu an sırası gelmiş bekleyen maçı yok.",
-        "Bu işlem geri alınamaz.",
+        "Kaptanlarına (C1/C2) sonraki sezon kaptanlık yasağı uygulanır. Bu işlem geri alınamaz.",
       ].join("\n"),
     )
     .setFooter({ text: "TPL Lig Botu" });

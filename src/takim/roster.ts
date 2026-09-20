@@ -3,6 +3,7 @@
 import { userMention } from "discord.js";
 import type { Database } from "../db/index.ts";
 import { findApprovedByUsers } from "../db/players.ts";
+import { getSeasonById } from "../db/seasons.ts";
 import { findActiveByPlayer, type MemberRole, type RosterInput } from "../db/teams.ts";
 import type { RosterShape } from "./validation.ts";
 
@@ -18,6 +19,7 @@ export function resolveRoster(
 ): { ok: true; value: ResolvedMember[] } | { ok: false; errors: string[] } {
   const players = findApprovedByUsers(db, guildId, shape.all);
   const errors: string[] = [];
+  const seasonNumber = getSeasonById(db, seasonId)?.number ?? 0;
 
   const unregistered = shape.all.filter((id) => !players.has(id));
   if (unregistered.length > 0) errors.push(`Lige kayıtlı değil: ${unregistered.map(userMention).join(", ")}`);
@@ -32,6 +34,10 @@ export function resolveRoster(
       continue;
     }
     const role = discordUserId === shape.c1 ? "c1" : discordUserId === shape.c2 ? "c2" : "player";
+    if (role !== "player" && player.captainBanUntilSeason !== null && player.captainBanUntilSeason >= seasonNumber) {
+      errors.push(`${userMention(discordUserId)} kapatılan bir takımın kaptanıydı; ${player.captainBanUntilSeason}. sezona kadar kaptan olamaz (oyuncu olabilir).`);
+      continue;
+    }
     value.push({ playerId: player.id, role, discordUserId });
   }
 

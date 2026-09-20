@@ -60,6 +60,7 @@ import {
 import { MEDIA_MAX_BYTES, isImageType, isVideoType, mediaExtension, parseScore, parseStat } from "../../mac/validation.ts";
 import { postResultMessage } from "../../mac/post.ts";
 import { postKings } from "../../istatistik/post.ts";
+import { refreshLiveStandings } from "../../lig/live.ts";
 import { findMatchById } from "../../db/matches.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { audit } from "../audit.ts";
@@ -475,6 +476,7 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   }, fresh.resultMessageId);
   if (posted.messageId) setResultMessageId(ctx.db, reportId, posted.messageId);
   let warning = posted.warning;
+  await refreshLiveStandings(ctx, interaction.guild, league.id);
 
   // Geç onay: bu haftanın krallık görselleri zaten atıldıysa (sıradaki hafta paylaşılmış ya da lig bitmiş) yeniden hesapla ve at.
   const late = league.status === "finished" || league.lastPostedRound > fresh.round;
@@ -526,6 +528,7 @@ async function handleRevoke(interaction: ButtonInteraction<"cached">, ctx: AppCo
   if (!revokeApproval(ctx.db, reportId)) return void (await interaction.followUp({ ...msg.info("Onay az önce geri alınmış."), ...EPHEMERAL }));
   log.info("Maç sonucu onayı geri alındı", { reportId, matchId: report.matchId, by: interaction.user.id });
   await refreshReview(ctx, interaction.guild, reportId);
+  await refreshLiveStandings(ctx, interaction.guild, league.id);
   const view = reviewView(ctx, findReportById(ctx.db, reportId)!, league);
   await interaction.followUp({
     embeds: [

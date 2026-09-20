@@ -9,7 +9,7 @@ import { findActiveLeagueForTeam, findLeagueById } from "../../db/leagues.ts";
 import { SchedulingError, acceptProposal, addProposal, resolveForfeit, resolvePostpone } from "../../db/scheduling.ts";
 import { FORFEIT_RIGHTS_PER_HALF, FORFEIT_SCORE, POSTPONE_RIGHTS_PER_HALF } from "../../lig/validation.ts";
 import { log } from "../../logger.ts";
-import { applyAuto, closeProposalMessage, postDailyMatch, postForfeitResult, sendProposalMessage } from "../../saat/flow.ts";
+import { afterForfeit, applyAuto, closeProposalMessage, postDailyMatch, postForfeitResult, sendProposalMessage } from "../../saat/flow.ts";
 import { loadMatchView, loadTeamViews } from "../../saat/state.ts";
 import { EXTEND_BY_MS, EXTEND_WITHIN_MS, PROPOSALS_PER_TEAM, formatTime, middleTime, parseTimeOption } from "../../saat/time.ts";
 import {
@@ -212,6 +212,7 @@ async function handleForfeit(interaction: ButtonInteraction<"cached">, ctx: AppC
   log.info("Hükmen verildi", { matchId, teamId: me.id, by: interaction.user.id });
   const warning = await postForfeitResult(ctx, interaction.guild, matchId);
   await closeProposalMessage(interaction.guild, view);
+  await afterForfeit(ctx, interaction.guild, matchId, me.id);
   const done = ui.success("Hükmen verildi", `**${opp.name} ${FORFEIT_SCORE} - 0 ${me.name}** sonuç kanalına yazıldı.`);
   await interaction.editReply({ embeds: [withWarnings(done, warning ? [warning] : [])] });
   await audit(ctx, interaction.guild, {

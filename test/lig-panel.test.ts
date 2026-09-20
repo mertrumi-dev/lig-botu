@@ -17,6 +17,7 @@ const league: League = {
   startedAt: null,
   nextPostAt: null,
   lastPostedRound: 0,
+  liveStandingsMessageId: null,
   createdAt: "2026-09-18T00:00:00Z",
 };
 

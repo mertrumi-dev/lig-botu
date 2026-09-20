@@ -58,6 +58,10 @@ bot aynı anda yalnızca bir makinede çalışır.
 - **Puan tablosu sıralaması (2026-09-20):** puan → ikili averaj (eşit puanlı küme içi maçlar: puan/averaj/atılan gol) → genel averaj →
   atılan gol → en az hükmen kaybı → en az yenilen gol → ad; puan mesajının altında dipnot. **Bildirilmeyen maç** (02:00) 0-0 kapanır,
   `matches.unreported=1`, oynanmış sayılır ama iki takıma da puan/gol yazılmaz.
+- **Hükmen birikimi (2026-09-20):** takım bir devrede 3, sezonda 4 hükmen kaybı + bildirmeme toplamına ulaşınca yetkili kanalına bir kez
+  "Takımı Kapat / Yok Say" kartı (`team_alerts`). Takım kapatılınca C1/C2'ye sonraki sezon kaptanlık yasağı
+  (`players.captain_ban_until_season`; başvuru formu reddeder, oyuncu olabilir). **Canlı puan durumu:** puan kanalında sabit mesaj
+  (`leagues.live_standings_message_id`), her onay/geri alma/hükmen/kapatma ve günlük paylaşımda yeniden çizilir.
 - Fikstür/puan tablosu görselleri kullanıcının el şablonları (assets/brand) üzerine çizilir; fikstür yalnızca hafta hafta atılır.
 - **Maç sonucu:** yalnızca kaptan (C1/C2) bildirir — panel/fikstür mesajındaki buton, o haftaki kendi maçı otomatik. Tek form: skor +
   iki yarının ekran görüntüsü (zorunlu) + KK videoları (0-10). Bildirim hemen **maç sonuç onay kanalına** düşer (kaptanlar + yetkililer);

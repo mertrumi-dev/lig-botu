@@ -75,6 +75,8 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   kanalına), iki taraf da verdiyse ortası, kimse vermediyse hiçbir şey (02:00'de sonuç bildirilmemişse 0-0). Hükmen Ver → veren takım
   3-0 kaybeder (sonuç kanalı); Ertele → günün maçlarına "ertelendi (X tarafından)", maç sıradaki haftaya kayar (o hafta iki maç; sonuç
   bildiriminde seçim çıkar), tekrar ertelenemez. Hükmen Ver / Ertele devre başına 3 hak; cevapsızlık hükmeni hak saymaz.
+- **Hükmen birikimi & canlı tablo:** bir devrede 3 / sezonda 4 hükmen+bildirmeme → yetkili kanalına "Takımı Kapat / Yok Say" kartı;
+  kapatılan takımın kaptanları sonraki sezon kaptan olamaz. Puan kanalında sabit "Canlı puan durumu" mesajı her sonuçta güncellenir.
 - **Onayı geri al / geç onay:** yetkili onaylı sonuç kartındaki **Onayı Geri Al** ile bildirimi yeniden bekletir (maç puan tablosundan
   düşer), skoru düzeltip yeniden onaylar; sonuç kanalındaki mesaj düzenlenir. Haftası kapanmış bir sonuç sonradan onaylanırsa o
   haftanın krallık görselleri yeniden atılır.

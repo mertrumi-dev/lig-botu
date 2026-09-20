@@ -56,6 +56,9 @@ import { log } from "../../logger.ts";
 import { teamNameKey } from "../../takim/validation.ts";
 import { audit } from "../audit.ts";
 import { isMainAdmin } from "../permissions.ts";
+import { refreshLiveStandings } from "../../lig/live.ts";
+import { getSeasonById } from "../../db/seasons.ts";
+import { setCaptainBan } from "../../db/players.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
 import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
 
@@ -98,6 +101,13 @@ export const ligHandler: ComponentHandler = {
     }
     if (action === "gecir" && interaction.isButton() && Number.isInteger(leagueId)) return handleReplaceButton(interaction, ctx, leagueId);
     if (action === "gecirform" && interaction.isModalSubmit() && Number.isInteger(leagueId)) return handleReplaceForm(interaction, ctx, leagueId);
+    if (action === "yoksay" && interaction.isButton() && Number.isInteger(leagueId) && Number.isInteger(teamArg)) {
+      // Hükmen birikimi kartı: butonlar kalkar, kim yok saydı yazılır.
+      await interaction.update({ components: [] });
+      await interaction.followUp({ ...msg.info("Kart kapatıldı", "Takım açık kalıyor; gerekirse lig kartından Takım Kapat ile kapatabilirsiniz."), ...EPHEMERAL });
+      log.info("Hükmen birikimi kartı yok sayıldı", { leagueId, teamId: teamArg, by: interaction.user.id });
+      return;
+    }
 
     log.warn("Geçersiz lig customId", { customId: interaction.customId, userId: interaction.user.id });
     await interaction.reply({ ...msg.error("Bu buton geçerli değil."), ...EPHEMERAL });
@@ -406,6 +416,11 @@ async function handleCloseConfirm(interaction: ButtonInteraction<"cached">, ctx:
     return void (await interaction.reply({ ...msg.info("Bu takım zaten kapatılmış."), ...EPHEMERAL }));
   }
   log.info("Lig takımı kapatıldı", { leagueId: league.id, teamId, by: interaction.user.id, forfeited: result.forfeited });
+  // Dağıtan kaptanlara sonraki sezon kaptanlık yasağı (kullanıcı kararı 2026-09-20).
+  const seasonNumber = getSeasonById(ctx.db, league.seasonId)?.number ?? 0;
+  const banned = getRoster(ctx.db, teamId).filter((m) => m.role !== "player");
+  for (const m of banned) setCaptainBan(ctx.db, m.playerId, seasonNumber + 1);
+  await refreshLiveStandings(ctx, interaction.guild, league.id);
 
   const done = ui.success(
     `${app.name} kapatıldı`,
@@ -423,6 +438,7 @@ async function handleCloseConfirm(interaction: ButtonInteraction<"cached">, ctx:
     lines: [
       `**Lig:** ${league.name} (#${league.id}) · **Takım:** ${app.name} (#${app.id})`,
       `**Hemen hükmen:** ${result.forfeited} maç · sonraki haftalar sırası geldikçe hükmen`,
+      `**Kaptanlık yasağı (${seasonNumber + 1}. sezona kadar):** ${banned.map((m) => m.gameName).join(", ") || "—"}`,
     ],
   });
 }

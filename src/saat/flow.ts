@@ -9,6 +9,8 @@ import { listDueScheduling, listOpenScheduling, resolveAuto, resolveExpired, res
 import { getGuildSettings } from "../db/settings.ts";
 import { findApplicationById } from "../db/teams.ts";
 import type { AppContext } from "../discord/types.ts";
+import { checkForfeitAlerts } from "../lig/alerts.ts";
+import { refreshLiveStandings } from "../lig/live.ts";
 import { FORFEIT_SCORE } from "../lig/validation.ts";
 import { log } from "../logger.ts";
 import { postResultMessage } from "../mac/post.ts";
@@ -127,6 +129,14 @@ async function settleOne(ctx: AppContext, guild: Guild, matchId: number, reason:
   if (w) log.warn("Hükmen sonucu yayınlanamadı", { matchId, warning: w });
   const fresh = loadMatchView(ctx, matchId);
   if (fresh) await closeProposalMessage(guild, fresh);
+  await afterForfeit(ctx, guild, matchId, decision.loserTeamId);
+}
+
+/** Hükmen sonrası ortak işler: canlı tablo + hükmen birikimi kontrolü. */
+export async function afterForfeit(ctx: AppContext, guild: Guild, matchId: number, loserTeamId: number): Promise<void> {
+  const m = findMatchById(ctx.db, matchId);
+  if (m) await refreshLiveStandings(ctx, guild, m.leagueId);
+  await checkForfeitAlerts(ctx, guild, matchId, [loserTeamId]);
 }
 
 async function guildOf(ctx: AppContext, guildId: string): Promise<Guild | null> {

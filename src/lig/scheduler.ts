@@ -11,6 +11,8 @@ import { applyResultDeadline } from "../db/reports.ts";
 import { openScheduling } from "../db/scheduling.ts";
 import { getGuildSettings } from "../db/settings.ts";
 import { postKings } from "../istatistik/post.ts";
+import { checkForfeitAlerts } from "./alerts.ts";
+import { refreshLiveStandings } from "./live.ts";
 import { postScheduleStart, settleDueScheduling, settleOpenForRound } from "../saat/flow.ts";
 import { scheduleDeadline } from "../saat/time.ts";
 import { postResultMessage } from "../mac/post.ts";
@@ -106,8 +108,11 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
     const before = new Set(listMatchesPlayedIn(ctx.db, league.id, league.lastPostedRound).filter((m) => m.status === "scheduled").map((m) => m.id));
     const drawn = applyResultDeadline(ctx.db, league.id, league.lastPostedRound);
     if (drawn > 0) {
-      log.info("Sonucu bildirilmeyen maçlar 0-0 yazıldı", { leagueId: league.id, round: league.lastPostedRound, drawn });
+      log.info("Sonucu bildirilmeyen maçlar 0-0 (puansız) yazıldı", { leagueId: league.id, round: league.lastPostedRound, drawn });
       await announceDecided(ctx, guild, league.id, league.lastPostedRound, before, "Sonuç bildirilmedi");
+      for (const m of listMatchesPlayedIn(ctx.db, league.id, league.lastPostedRound)) {
+        if (before.has(m.id) && m.unreported) await checkForfeitAlerts(ctx, guild, m.id, [m.homeTeamId, m.awayTeamId]);
+      }
     }
   }
 
@@ -146,6 +151,8 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
 
   // Krallık: biten haftanın (ve sezonun) istatistik görselleri fikstürle birlikte.
   if (league.lastPostedRound > 0) await postKingsSafely(ctx, guild, league, league.lastPostedRound);
+  // Canlı puan tablosu yeni haftayı göstersin.
+  await refreshLiveStandings(ctx, guild, league.id);
 
   // Saat ayarlama: bu hafta oynanacak maçlar (ertelenenler dahil) açılır; süre paylaşım gününün 20:00'si (TR).
   if (!w1) {

@@ -20,6 +20,8 @@ export interface League {
   readonly startedAt: string | null;
   readonly nextPostAt: string | null;
   readonly lastPostedRound: number;
+  /** Canlı puan durumu mesajı (puan kanalında sabit) */
+  readonly liveStandingsMessageId: string | null;
   readonly createdAt: string;
 }
 
@@ -36,11 +38,12 @@ interface Row {
   started_at: string | null;
   next_post_at: string | null;
   last_posted_round: number;
+  live_standings_message_id: string | null;
   created_at: string;
 }
 
 const COLUMNS =
-  "id, guild_id, season_id, name, team_count, fixture_channel_id, standings_channel_id, status, created_by, started_at, next_post_at, last_posted_round, created_at";
+  "id, guild_id, season_id, name, team_count, fixture_channel_id, standings_channel_id, status, created_by, started_at, next_post_at, last_posted_round, live_standings_message_id, created_at";
 
 function toLeague(row: Row): League {
   return {
@@ -56,6 +59,7 @@ function toLeague(row: Row): League {
     startedAt: row.started_at,
     nextPostAt: row.next_post_at,
     lastPostedRound: row.last_posted_round,
+    liveStandingsMessageId: row.live_standings_message_id,
     createdAt: row.created_at,
   };
 }
@@ -388,6 +392,10 @@ export function listLeaguesDueForPost(db: Database, now: Date): League[] {
     .prepare(`SELECT ${COLUMNS} FROM leagues WHERE status = 'active' AND next_post_at IS NOT NULL AND next_post_at <= ? ORDER BY id`)
     .all(now.toISOString()) as unknown as Row[];
   return rows.map(toLeague);
+}
+
+export function setLiveStandingsMessageId(db: Database, id: number, messageId: string): void {
+  db.prepare("UPDATE leagues SET live_standings_message_id = ? WHERE id = ?").run(messageId, id);
 }
 
 /** Paylaşım sonrası: son paylaşılan hafta ve sıradaki zaman (null → paylaşım bitti). */
