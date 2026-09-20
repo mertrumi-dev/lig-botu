@@ -3,22 +3,36 @@
 // customId'ler: saat:ayarla:<lig> | saat:teklif:<maç> | saat:teklifform:<maç> | saat:kabul:<maç>:<teklif>
 //               saat:hukmen:<maç> | saat:hukmenonay:<maç> | saat:ertele:<maç> | saat:erteleonay:<maç>
 // Yalnızca iki takımın C1/C2 kaptanları işlem yapar; süre dolunca (20:00 / 20:30) butonlar kapanır, karar scheduler'da verilir.
+// Ek akışlar (2026-09-20): karşılıklı erteleme (rakibe sor; kabul → hak düşmez, red/1 saat → tek taraflı), rakip gelmedi (kesin saat + 15 dk,
+// oda ekran görüntüsü, yetkili onayı → hükmen, hak düşmez), yetkili hükmen/erteleme geri alma. Mesajlar maçın konusuna (thread) düşer.
 
 import { TimestampStyles, time, type ActionRowBuilder, type ButtonBuilder, type ButtonInteraction, type EmbedBuilder, type MessageComponentInteraction, type ModalSubmitInteraction } from "discord.js";
 import { findActiveLeagueForTeam, findLeagueById } from "../../db/leagues.ts";
-import { SchedulingError, acceptProposal, addProposal, resolveForfeit, resolvePostpone } from "../../db/scheduling.ts";
+import { SchedulingError, acceptProposal, addProposal, requestPostpone, resolveForfeit, resolveMutualPostpone, undoForfeit, undoPostpone } from "../../db/scheduling.ts";
+import { NoShowExistsError, contestClaim, createClaim, decideClaim, findClaimById, setClaimMessage } from "../../db/noshow.ts";
+import { refreshLiveStandings } from "../../lig/live.ts";
+import { MEDIA_MAX_BYTES, isImageType, mediaExtension } from "../../mac/validation.ts";
+import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
+import { isStaff } from "../permissions.ts";
+import { getGuildSettings } from "../../db/settings.ts";
+import { closeMatchThread } from "../../saat/thread.ts";
 import { FORFEIT_RIGHTS_PER_HALF, FORFEIT_SCORE, POSTPONE_RIGHTS_PER_HALF } from "../../lig/validation.ts";
 import { log } from "../../logger.ts";
-import { afterForfeit, applyAuto, closeProposalMessage, postDailyMatch, postForfeitResult, sendProposalMessage } from "../../saat/flow.ts";
+import { afterForfeit, applyAuto, applyUnilateralPostpone, closeProposalMessage, deleteForfeitResult, finishMatchThread, postDailyMatch, postForfeitResult, sendProposalMessage, sendToMatch } from "../../saat/flow.ts";
 import { loadMatchView, loadTeamViews } from "../../saat/state.ts";
-import { EXTEND_BY_MS, EXTEND_WITHIN_MS, PROPOSALS_PER_TEAM, formatTime, middleTime, parseTimeOption } from "../../saat/time.ts";
+import { EXTEND_BY_MS, EXTEND_WITHIN_MS, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, formatTime, middleTime, parseTimeOption } from "../../saat/time.ts";
+import { AttachmentBuilder } from "discord.js";
 import {
   SAAT_FIELDS,
   SAAT_IDS,
   buildCaptainPanel,
   buildForfeitConfirm,
+  buildNoShowMessage,
+  buildNoShowModal,
   buildPostponeConfirm,
+  buildPostponeRequestMessage,
   buildTimeModal,
+  noShowAvailable,
   opponentOf,
   rightsOf,
   statusLine,
@@ -58,6 +72,15 @@ export const saatHandler: ComponentHandler = {
     if (action === "hukmenonay" && interaction.isButton() && Number.isInteger(n1)) return handleForfeit(interaction, ctx, n1);
     if (action === "ertele" && interaction.isButton() && Number.isInteger(n1)) return handlePostponeAsk(interaction, ctx, n1);
     if (action === "erteleonay" && interaction.isButton() && Number.isInteger(n1)) return handlePostpone(interaction, ctx, n1);
+    if (action === "ertelekabul" && interaction.isButton() && Number.isInteger(n1)) return handlePostponeAnswer(interaction, ctx, n1, true);
+    if (action === "ertelered" && interaction.isButton() && Number.isInteger(n1)) return handlePostponeAnswer(interaction, ctx, n1, false);
+    if (action === "gelmedi" && interaction.isButton() && Number.isInteger(n1)) return handleNoShowButton(interaction, ctx, n1);
+    if (action === "gelmediform" && interaction.isModalSubmit() && Number.isInteger(n1)) return handleNoShowForm(interaction, ctx, n1);
+    if (action === "geldik" && interaction.isButton() && Number.isInteger(n1)) return handleNoShowContest(interaction, ctx, n1);
+    if (action === "gelmedionay" && interaction.isButton() && Number.isInteger(n1)) return handleNoShowDecision(interaction, ctx, n1, true);
+    if (action === "gelmedired" && interaction.isButton() && Number.isInteger(n1)) return handleNoShowDecision(interaction, ctx, n1, false);
+    if (action === "hukmengeri" && interaction.isButton() && Number.isInteger(n1)) return handleUndoForfeit(interaction, ctx, n1);
+    if (action === "ertelegeri" && interaction.isButton() && Number.isInteger(n1)) return handleUndoPostpone(interaction, ctx, n1);
 
     log.warn("Geçersiz saat customId", { customId: interaction.customId, userId: interaction.user.id });
     await respond(interaction, msg.error("Bu buton geçerli değil."));
@@ -82,7 +105,9 @@ async function requireOpenMatch(interaction: Replyable, ctx: AppContext, matchId
   else if (view.scheduling.status !== "open") reject = msg.info("Bu maçın saat ayarlaması kapandı", statusLine(view));
   else if (view.match.status !== "scheduled") reject = msg.info("Bu maç sonuçlanmış", "Saat ayarlaması gerekmiyor.");
   else if (Date.now() >= new Date(view.scheduling.deadlineAt).getTime()) reject = msg.error("Saat ayarlama süresi doldu; karar birazdan otomatik verilecek.", "Süre doldu");
-  else if (turnTeamId(view) !== null && turnTeamId(view) !== cap.teamId) {
+  else if (view.scheduling.postponeRequestedBy !== null) {
+    reject = msg.error(`Erteleme talebi bekliyor; **${teamOf(view, view.scheduling.postponeRequestedBy).name}** talebine rakip Kabul/Red demeden (ya da 1 saat dolmadan) bu maçta başka işlem yapılamaz.`, "Erteleme talebi bekliyor");
+  } else if (turnTeamId(view) !== null && turnTeamId(view) !== cap.teamId) {
     // Sıra tabanlı: teklif gönderen takım, rakip yanıtlayana kadar (kabul / yeni teklif / hükmen / ertele) hiçbir işlem yapamaz.
     reject = msg.error(
       `Takımının teklifi bekleniyor; **${opponentOf(view, cap.teamId).name}** kaptanları kabul edene ya da yeni saat gönderene kadar bu maçta işlem yapamazsın. Teklif mesajındaki butonlar rakip kaptanlar içindir.`,
@@ -245,19 +270,205 @@ async function handlePostpone(interaction: ButtonInteraction<"cached">, ctx: App
   if (rightsOf(acting.view, acting.cap.teamId).postponeUsed >= POSTPONE_RIGHTS_PER_HALF) {
     return void (await interaction.editReply(msg.error(`Bu devrede ${POSTPONE_RIGHTS_PER_HALF} erteleme hakkını kullandın.`, "Erteleme hakkın bitti")));
   }
-  if (!resolvePostpone(ctx.db, matchId, acting.cap.teamId, interaction.user.id)) {
-    return void (await interaction.editReply(msg.info("Bu maç az önce karara bağlandı", statusLine(loadMatchView(ctx, matchId) ?? acting.view))));
+  // Karşılıklı erteleme: önce rakibe sorulur; kabul → hak düşmez; red / 1 saat cevapsız → tek taraflı (hak düşer).
+  const now = new Date();
+  if (!requestPostpone(ctx.db, matchId, acting.cap.teamId, interaction.user.id, now)) {
+    return void (await interaction.editReply(msg.info("Bu maç az önce değişti", statusLine(loadMatchView(ctx, matchId) ?? acting.view))));
   }
   const view = loadMatchView(ctx, matchId)!;
   const me = teamOf(view, acting.cap.teamId);
-  log.info("Maç ertelendi", { matchId, teamId: me.id, by: interaction.user.id, playRound: view.match.playRound });
-  const warning = await postDailyMatch(ctx, interaction.guild, view, { kind: "postponed", byTeamName: me.name });
-  await closeProposalMessage(interaction.guild, view);
-  const done = ui.success("Maç ertelendi", `**${view.home.name} - ${view.away.name}** sıradaki haftaya kaydı; o hafta iki maçın olacak ve bu maç tekrar ertelenemez.`);
-  await interaction.editReply({ embeds: [withWarnings(done, warning ? [warning] : [])] });
-  await audit(ctx, interaction.guild, {
-    action: "Maç ertelendi (kaptan)",
-    actorId: interaction.user.id,
-    lines: [`**Lig:** ${view.leagueName} · ${view.match.round}. hafta → ${view.match.playRound}. hafta`, `**Maç:** ${view.home.name} - ${view.away.name} · erteleyen: **${me.name}**`],
-  });
+  const until = new Date(now.getTime() + POSTPONE_REQUEST_TTL_MS);
+  log.info("Erteleme talebi açıldı", { matchId, teamId: me.id, by: interaction.user.id });
+  const r = await sendToMatch(ctx, interaction.guild, view, buildPostponeRequestMessage(view, me.id, until));
+  const done = ui.success("Erteleme talebi gönderildi", `**${opponentOf(view, me.id).name}** kaptanları ${time(until, TimestampStyles.ShortTime)}'e kadar Kabul/Red der. Kabul ederse kimsenin hakkı düşmez; red ya da cevapsızlıkta maç senin tarafından ertelenmiş sayılır (hakkın düşer).`);
+  await interaction.editReply({ embeds: [withWarnings(done, r.warning ? [r.warning] : [])] });
+}
+
+/** Rakip kaptan erteleme talebine cevap verir. */
+async function handlePostponeAnswer(interaction: ButtonInteraction<"cached">, ctx: AppContext, matchId: number, accept: boolean): Promise<void> {
+  const cap = captainContext(ctx, interaction.guildId, interaction.user.id);
+  if (!cap) return void (await respond(interaction, NOT_CAPTAIN));
+  const view = loadMatchView(ctx, matchId);
+  if (!view || view.scheduling.status !== "open" || view.scheduling.postponeRequestedBy === null) {
+    return void (await respond(interaction, msg.info("Bekleyen erteleme talebi yok", view ? statusLine(view) : "Maç bulunamadı.")));
+  }
+  if (cap.teamId !== view.match.homeTeamId && cap.teamId !== view.match.awayTeamId) return void (await respond(interaction, msg.error("Bu maç senin takımının maçı değil.", "Yetki yok")));
+  if (cap.teamId === view.scheduling.postponeRequestedBy) return void (await respond(interaction, msg.error("Talebi sen açtın; rakip kaptanlar cevaplamalı.", "Sıra rakipte")));
+  await interaction.deferUpdate();
+  const requester = teamOf(view, view.scheduling.postponeRequestedBy);
+  if (accept) {
+    if (!resolveMutualPostpone(ctx.db, matchId, interaction.user.id)) return void (await interaction.followUp({ ...msg.info("Talep az önce kapanmış."), ...EPHEMERAL }));
+    const fresh = loadMatchView(ctx, matchId)!;
+    log.info("Maç karşılıklı ertelendi", { matchId, requester: requester.id, acceptedBy: interaction.user.id, playRound: fresh.match.playRound });
+    const w = await postDailyMatch(ctx, interaction.guild, fresh, { kind: "postponed", byTeamName: "iki takım (karşılıklı)" });
+    if (w) log.warn("Günün maçları yazılamadı", { matchId, warning: w });
+    await closeProposalMessage(interaction.guild, fresh);
+    await interaction.message.edit({ components: [], embeds: [ui.success("🤝 Karşılıklı erteleme", `**${fresh.home.name} - ${fresh.away.name}** sıradaki haftaya kaydı; kimsenin erteleme hakkı düşmedi. Ertelenen maç tekrar ertelenemez.`)] }).catch(() => null);
+    await finishMatchThread(ctx, interaction.guild, matchId);
+    await audit(ctx, interaction.guild, { action: "Maç karşılıklı ertelendi", actorId: interaction.user.id, lines: [`**Lig:** ${fresh.leagueName} · ${fresh.match.round}. hafta → ${fresh.match.playRound}. hafta`, `**Maç:** ${fresh.home.name} - ${fresh.away.name} · talep: ${requester.name}`] });
+    return;
+  }
+  const ok = await applyUnilateralPostpone(ctx, interaction.guild, matchId, requester.id, view.scheduling.postponeRequestedUser ?? "?", "rakip reddetti");
+  if (!ok) return void (await interaction.followUp({ ...msg.info("Talep az önce kapanmış."), ...EPHEMERAL }));
+  await interaction.message.edit({ components: [], embeds: [ui.warning("Erteleme talebi reddedildi", `**${requester.name}** maçı tek taraflı erteledi (erteleme hakkı düştü); maç sıradaki haftaya kaydı.`)] }).catch(() => null);
+  await audit(ctx, interaction.guild, { action: "Maç ertelendi (talep reddedildi, tek taraflı)", actorId: interaction.user.id, lines: [`**Maç:** ${view.home.name} - ${view.away.name} · erteleyen: **${requester.name}**`] });
+}
+
+// ---------------------------------------------------------------- Rakip gelmedi
+
+async function requireNoShowCaptain(interaction: Replyable, ctx: AppContext, matchId: number): Promise<Acting | null> {
+  const cap = captainContext(ctx, interaction.guildId, interaction.user.id);
+  const view = cap ? loadMatchView(ctx, matchId) : null;
+  let reject: Payload | null = null;
+  if (!cap) reject = NOT_CAPTAIN;
+  else if (!view) reject = msg.error("Maç bulunamadı.");
+  else if (view.match.homeTeamId !== cap.teamId && view.match.awayTeamId !== cap.teamId) reject = msg.error("Bu maç senin takımının maçı değil.", "Yetki yok");
+  else if (!noShowAvailable(view, new Date())) reject = msg.error("Talep açılamaz: maç saati kesinleşmiş ve üzerinden 15 dakika geçmiş olmalı; sonuç bildirilmiş ya da açık talep olmamalı.", "Rakip gelmedi");
+  if (reject || !cap || !view) {
+    await respond(interaction, reject ?? NOT_CAPTAIN);
+    return null;
+  }
+  return { cap, view };
+}
+
+async function handleNoShowButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, matchId: number): Promise<void> {
+  const acting = await requireNoShowCaptain(interaction, ctx, matchId);
+  if (!acting) return;
+  await interaction.showModal(buildNoShowModal(acting.view));
+}
+
+async function handleNoShowForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, matchId: number): Promise<void> {
+  await interaction.deferReply(EPHEMERAL);
+  const acting = await requireNoShowCaptain(interaction, ctx, matchId);
+  if (!acting) return;
+  const fail = (text: string) => interaction.editReply(msg.error(text, "Talep açılamadı"));
+  const shot = interaction.fields.getUploadedFiles(SAAT_FIELDS.screenshot)?.first();
+  if (!shot || !isImageType(shot.contentType)) return void (await fail("Oda ekran görüntüsü (resim) zorunlu."));
+  const note = interaction.fields.getTextInputValue(SAAT_FIELDS.note).trim() || null;
+  let saved;
+  try {
+    saved = await saveUploadFromUrl(ctx.config.dataDir, `noshow/${matchId}`, `oda-${Date.now()}.${mediaExtension(shot.contentType, shot.name)}`, shot.url, MEDIA_MAX_BYTES);
+  } catch (err) {
+    if (err instanceof UploadError) return void (await fail(err.message));
+    throw err;
+  }
+  let claim;
+  try {
+    claim = createClaim(ctx.db, { matchId, leagueId: acting.view.match.leagueId, claimantTeamId: acting.cap.teamId, claimedBy: interaction.user.id, screenshotPath: saved.relativePath, note });
+  } catch (err) {
+    if (err instanceof NoShowExistsError) return void (await fail(err.message));
+    throw err;
+  }
+  const view = loadMatchView(ctx, matchId)!;
+  log.info("Rakip gelmedi talebi açıldı", { claimId: claim.id, matchId, teamId: acting.cap.teamId, by: interaction.user.id });
+  const payload = buildNoShowMessage(view, claim);
+  const r = await sendToMatch(ctx, interaction.guild, view, { ...payload, files: [new AttachmentBuilder(uploadAbsolutePath(ctx.config.dataDir, saved.relativePath))] });
+  if (r.message) setClaimMessage(ctx.db, claim.id, r.message.id);
+  const opp = opponentOf(view, acting.cap.teamId);
+  const done = ui.success("Talep açıldı", `**${opp.name}** kaptanları etiketlendi; yetkili ekran görüntüsüne bakıp karar verir. Onaylanırsa **${opp.name}** hükmen kaybeder (${FORFEIT_SCORE}-0).`);
+  await interaction.editReply({ embeds: [withWarnings(done, r.warning ? [r.warning] : [])] });
+  await audit(ctx, interaction.guild, { action: "Rakip gelmedi talebi", actorId: interaction.user.id, kind: "warning", lines: [`**Lig:** ${view.leagueName} · ${view.match.playRound}. hafta`, `**Maç:** ${view.home.name} - ${view.away.name} · talep eden: **${teamOf(view, acting.cap.teamId).name}** (talep #${claim.id})`] });
+}
+
+async function editClaimMessage(interaction: ButtonInteraction<"cached">, ctx: AppContext, claimId: number): Promise<void> {
+  const claim = findClaimById(ctx.db, claimId);
+  const view = claim ? loadMatchView(ctx, claim.matchId) : null;
+  if (!claim || !view) return;
+  try {
+    const payload = buildNoShowMessage(view, claim);
+    await interaction.message.edit({ embeds: payload.embeds, components: payload.components });
+  } catch (err) {
+    log.warn("Rakip gelmedi kartı güncellenemedi", { err, claimId });
+  }
+}
+
+async function handleNoShowContest(interaction: ButtonInteraction<"cached">, ctx: AppContext, claimId: number): Promise<void> {
+  const cap = captainContext(ctx, interaction.guildId, interaction.user.id);
+  if (!cap) return void (await respond(interaction, NOT_CAPTAIN));
+  const claim = findClaimById(ctx.db, claimId);
+  const view = claim ? loadMatchView(ctx, claim.matchId) : null;
+  if (!claim || !view || claim.status !== "open") return void (await respond(interaction, msg.info("Bu talep kapanmış.")));
+  if (cap.teamId === claim.claimantTeamId || (cap.teamId !== view.match.homeTeamId && cap.teamId !== view.match.awayTeamId)) {
+    return void (await respond(interaction, msg.error("Bu buton rakip takımın kaptanları içindir.", "Yetki yok")));
+  }
+  await interaction.deferUpdate();
+  if (!contestClaim(ctx.db, claimId, interaction.user.id)) return void (await interaction.followUp({ ...msg.info("Zaten itiraz edilmiş."), ...EPHEMERAL }));
+  log.info("Rakip gelmedi talebine itiraz", { claimId, by: interaction.user.id });
+  await editClaimMessage(interaction, ctx, claimId);
+  await interaction.followUp({ ...msg.success("Kaydedildi", "\"Geldik / İtiraz\" notu düşüldü; yetkili iki tarafın kanıtına bakıp karar verir. Kanıtını (oda ekran görüntüsü) bu konuya yazabilirsin."), ...EPHEMERAL });
+}
+
+async function handleNoShowDecision(interaction: ButtonInteraction<"cached">, ctx: AppContext, claimId: number, approve: boolean): Promise<void> {
+  const settings = getGuildSettings(ctx.db, interaction.guildId);
+  if (!isStaff(interaction.member, settings)) return void (await respond(interaction, msg.error("Bu karar yetkililer içindir.", "Yetki yok")));
+  const claim = findClaimById(ctx.db, claimId);
+  const view = claim ? loadMatchView(ctx, claim.matchId) : null;
+  if (!claim || !view || claim.status !== "open") return void (await respond(interaction, msg.info("Bu talep kapanmış.")));
+  await interaction.deferUpdate();
+  const loser = opponentOf(view, claim.claimantTeamId);
+  if (approve) {
+    if (view.match.status !== "scheduled") {
+      decideClaim(ctx.db, claimId, interaction.user.id, "rejected");
+      await editClaimMessage(interaction, ctx, claimId);
+      return void (await interaction.followUp({ ...msg.info("Maç bu arada başka yoldan sonuçlanmış; talep kapatıldı."), ...EPHEMERAL }));
+    }
+    // Saat ayarlaması 'agreed/auto' durumunda; hükmen için maç durumu üzerinden gidilir.
+    ctx.db.prepare("UPDATE match_scheduling SET status = 'open' WHERE match_id = ? AND status IN ('agreed', 'auto')").run(claim.matchId);
+    if (!resolveForfeit(ctx.db, claim.matchId, loser.id, null, FORFEIT_SCORE)) return void (await interaction.followUp({ ...msg.info("Maç az önce değişti."), ...EPHEMERAL }));
+    decideClaim(ctx.db, claimId, interaction.user.id, "approved");
+    log.info("Rakip gelmedi: hükmen onaylandı", { claimId, matchId: claim.matchId, loserTeamId: loser.id, by: interaction.user.id });
+    const warning = await postForfeitResult(ctx, interaction.guild, claim.matchId);
+    await editClaimMessage(interaction, ctx, claimId);
+    await finishMatchThread(ctx, interaction.guild, claim.matchId);
+    await afterForfeit(ctx, interaction.guild, claim.matchId, loser.id);
+    await interaction.followUp({ embeds: [withWarnings(ui.success("Hükmen yazıldı", `**${teamOf(view, claim.claimantTeamId).name} ${FORFEIT_SCORE} - 0 ${loser.name}**`), warning ? [warning] : [])], ...EPHEMERAL });
+    await audit(ctx, interaction.guild, { action: "Rakip gelmedi: hükmen onaylandı", actorId: interaction.user.id, kind: "warning", lines: [`**Maç:** ${view.home.name} - ${view.away.name} · hükmen kaybeden: **${loser.name}** (talep #${claimId})`] });
+    return;
+  }
+  decideClaim(ctx.db, claimId, interaction.user.id, "rejected");
+  log.info("Rakip gelmedi: talep reddedildi", { claimId, by: interaction.user.id });
+  await editClaimMessage(interaction, ctx, claimId);
+  await interaction.followUp({ ...msg.success("Talep reddedildi", "Maç normal devam eder; sonuç bildirilebilir."), ...EPHEMERAL });
+  await audit(ctx, interaction.guild, { action: "Rakip gelmedi: talep reddedildi", actorId: interaction.user.id, lines: [`**Maç:** ${view.home.name} - ${view.away.name} (talep #${claimId})`] });
+}
+
+// ---------------------------------------------------------------- Yetkili: hükmen / erteleme geri alma
+
+async function handleUndoForfeit(interaction: ButtonInteraction<"cached">, ctx: AppContext, matchId: number): Promise<void> {
+  const settings = getGuildSettings(ctx.db, interaction.guildId);
+  if (!isStaff(interaction.member, settings)) return void (await respond(interaction, msg.error("Bu işlem yetkililer içindir.", "Yetki yok")));
+  const view = loadMatchView(ctx, matchId);
+  const league = view ? findLeagueById(ctx.db, view.match.leagueId) : null;
+  if (!view || !league) return void (await respond(interaction, msg.error("Maç bulunamadı.")));
+  if (view.scheduling.status !== "forfeit" || view.match.status !== "forfeit") return void (await respond(interaction, msg.info("Bu maç hükmenle bitmemiş.", statusLine(view))));
+  const weekOpen = league.status === "active" && league.lastPostedRound === view.scheduling.playRound && Date.now() < new Date(view.scheduling.deadlineAt).getTime();
+  await interaction.deferUpdate();
+  if (!undoForfeit(ctx.db, matchId, weekOpen)) return void (await interaction.followUp({ ...msg.info("Hükmen az önce geri alınmış."), ...EPHEMERAL }));
+  log.info("Hükmen geri alındı", { matchId, by: interaction.user.id, weekOpen });
+  await deleteForfeitResult(ctx, interaction.guild, view.scheduling.resultMessageId);
+  await refreshLiveStandings(ctx, interaction.guild, league.id);
+  const fresh = loadMatchView(ctx, matchId)!;
+  await interaction.message.edit({ components: [] }).catch(() => null);
+  await closeMatchThread(ctx, interaction.guild, fresh, false);
+  await interaction.followUp({ ...msg.success("Hükmen geri alındı", weekOpen ? "Maç yeniden oynanmamış sayıldı; saat ayarlaması yeniden açık, hak iade edildi." : "Maç yeniden oynanmamış sayıldı (haftası kapalı: sonuç ancak yetkili aracılığıyla girilir); hak iade edildi."), ...EPHEMERAL });
+  await audit(ctx, interaction.guild, { action: "Hükmen geri alındı", actorId: interaction.user.id, kind: "warning", lines: [`**Lig:** ${league.name} · ${view.match.playRound}. hafta`, `**Maç:** ${view.home.name} - ${view.away.name}`] });
+}
+
+async function handleUndoPostpone(interaction: ButtonInteraction<"cached">, ctx: AppContext, matchId: number): Promise<void> {
+  const settings = getGuildSettings(ctx.db, interaction.guildId);
+  if (!isStaff(interaction.member, settings)) return void (await respond(interaction, msg.error("Bu işlem yetkililer içindir.", "Yetki yok")));
+  const view = loadMatchView(ctx, matchId);
+  const league = view ? findLeagueById(ctx.db, view.match.leagueId) : null;
+  if (!view || !league) return void (await respond(interaction, msg.error("Maç bulunamadı.")));
+  if (view.scheduling.status !== "postponed") return void (await respond(interaction, msg.info("Bu maç ertelenmiş değil.", statusLine(view))));
+  if (league.lastPostedRound !== view.match.round) return void (await respond(interaction, msg.error("Maçın asıl haftası kapandı; erteleme artık geri alınamaz.", "Geri alınamaz")));
+  const weekOpen = Date.now() < new Date(view.scheduling.deadlineAt).getTime();
+  await interaction.deferUpdate();
+  if (!undoPostpone(ctx.db, matchId, weekOpen)) return void (await interaction.followUp({ ...msg.info("Erteleme az önce geri alınmış."), ...EPHEMERAL }));
+  log.info("Erteleme geri alındı", { matchId, by: interaction.user.id, weekOpen });
+  const fresh = loadMatchView(ctx, matchId)!;
+  await interaction.message.edit({ components: [] }).catch(() => null);
+  await closeMatchThread(ctx, interaction.guild, fresh, false);
+  await interaction.followUp({ ...msg.success("Erteleme geri alındı", weekOpen ? "Maç bu haftaya döndü; saat ayarlaması yeniden açık, hak iade edildi." : "Maç bu haftaya döndü (saat süresi dolmuş); hak iade edildi."), ...EPHEMERAL });
+  await audit(ctx, interaction.guild, { action: "Erteleme geri alındı", actorId: interaction.user.id, kind: "warning", lines: [`**Lig:** ${league.name} · ${view.match.round}. hafta`, `**Maç:** ${view.home.name} - ${view.away.name}`] });
 }

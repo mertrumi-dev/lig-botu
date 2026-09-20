@@ -26,14 +26,15 @@ export interface ChannelSetting {
 
 const VIEW_SEND_EMBED = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
 const WITH_FILES = [...VIEW_SEND_EMBED, PermissionFlagsBits.AttachFiles];
+const WITH_THREADS = [...WITH_FILES, PermissionFlagsBits.CreatePublicThreads, PermissionFlagsBits.SendMessagesInThreads];
 
 export const CHANNEL_SETTINGS: readonly ChannelSetting[] = [
   { key: "staffChannelId", group: "genel", label: "Yetkili kanalı", description: "Kayıt ve takım başvuruları Onayla/Reddet ile buraya düşer.", needs: WITH_FILES },
   { key: "logChannelId", group: "genel", label: "Log kanalı", description: "Yetkililerin bot üzerindeki her işleminin kaydı.", needs: VIEW_SEND_EMBED },
   { key: "idChannelId", group: "genel", label: "ID kanalı", description: "Onaylanan oyuncuların profil resmi + isim + ID kartları.", needs: WITH_FILES },
-  { key: "resultReviewChannelId", group: "mac", label: "Maç sonuç onay kanalı", description: "Kaptanların bildirdiği sonuçlar; kaptanlar + yetkililer görür, yetkili onaylar.", needs: WITH_FILES },
+  { key: "resultReviewChannelId", group: "mac", label: "Maç sonuç onay kanalı", description: "Kaptan sonuç bildirimleri; yetkili onaylar; itiraz konuları burada açılır.", needs: WITH_THREADS },
   { key: "resultsChannelId", group: "mac", label: "Maç sonuçları kanalı", description: "Onaylanan sonuçlar istatistikleriyle burada yayınlanır.", needs: WITH_FILES },
-  { key: "scheduleChannelId", group: "mac", label: "Saat ayarlama kanalı", description: "Haftalık Saat Ayarla mesajı ve kaptanların saat teklifleri.", needs: VIEW_SEND_EMBED },
+  { key: "scheduleChannelId", group: "mac", label: "Saat ayarlama kanalı", description: "Haftalık Saat Ayarla mesajı; her maç için konu (thread) açılır, teklifler orada.", needs: WITH_THREADS },
   { key: "dailyMatchesChannelId", group: "mac", label: "Günün maçları kanalı", description: "Kesinleşen maç saatleri ve ertelemeler.", needs: VIEW_SEND_EMBED },
   { key: "kingsChannelId", group: "mac", label: "Krallık kanalı", description: "Her gün fikstürle birlikte istatistik liderleri, maçın adamı, haftanın takımı.", needs: WITH_FILES },
 ];

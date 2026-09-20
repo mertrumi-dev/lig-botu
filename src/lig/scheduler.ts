@@ -14,6 +14,7 @@ import { postKings } from "../istatistik/post.ts";
 import { checkForfeitAlerts } from "./alerts.ts";
 import { refreshLiveStandings } from "./live.ts";
 import { postScheduleStart, settleDueScheduling, settleOpenForRound } from "../saat/flow.ts";
+import { archiveRoundThreads, openMatchThreads } from "../saat/thread.ts";
 import { scheduleDeadline } from "../saat/time.ts";
 import { postResultMessage } from "../mac/post.ts";
 import type { AppContext } from "../discord/types.ts";
@@ -105,6 +106,7 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
   // (ertelenip kayanlar dahil) sonucu bildirilmemiş maçlar 0-0 biter; bekleyen bildirimler onayı bekler.
   if (league.lastPostedRound > 0) {
     await settleOpenForRound(ctx, guild, league.id, league.lastPostedRound);
+    await archiveRoundThreads(ctx, guild, league.id, league.lastPostedRound);
     const before = new Set(listMatchesPlayedIn(ctx.db, league.id, league.lastPostedRound).filter((m) => m.status === "scheduled").map((m) => m.id));
     const drawn = applyResultDeadline(ctx.db, league.id, league.lastPostedRound);
     if (drawn > 0) {
@@ -160,6 +162,7 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
     const opened = openScheduling(ctx.db, league.id, plan.round, deadline);
     const w3 = await postScheduleStart(ctx, guild, league, plan.round, deadline);
     if (w3) log.warn("Saat ayarlama mesajı gönderilemedi", { leagueId: league.id, round: plan.round, warning: w3 });
+    await openMatchThreads(ctx, guild, league.id, plan.round);
     log.info("Saat ayarlama açıldı", { leagueId: league.id, round: plan.round, matches: opened.length, deadline: deadline.toISOString() });
   }
   log.info("Haftanın fikstürü ve puan durumu paylaşıldı", { leagueId: league.id, round: plan.round, next: nextPeriod(scheduled).toISOString() });

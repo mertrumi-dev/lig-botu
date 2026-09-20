@@ -3,6 +3,8 @@
 import { findLeagueById, type League } from "../db/leagues.ts";
 import { findMatchById, listMatchesPlayedIn, maxRound, type Match } from "../db/matches.ts";
 import { findScheduling, listProposals, rightsUsed, type MatchScheduling, type Proposal } from "../db/scheduling.ts";
+import { findOpenClaimByMatch } from "../db/noshow.ts";
+import { findReportByMatch } from "../db/reports.ts";
 import { teamRef } from "../discord/captain.ts";
 import type { AppContext } from "../discord/types.ts";
 import type { MatchView, TeamRights } from "./view.ts";
@@ -28,6 +30,8 @@ function build(ctx: AppContext, league: League, match: Match, scheduling: MatchS
     rights: { home: rights(ctx, league.id, match, proposals, match.homeTeamId), away: rights(ctx, league.id, match, proposals, match.awayTeamId) },
     isPostponed,
     canPostpone: !isPostponed && match.playRound < maxRound(ctx.db, league.id),
+    reportExists: findReportByMatch(ctx.db, match.id) !== null,
+    noShowClaimOpen: findOpenClaimByMatch(ctx.db, match.id) !== null,
   };
 }
 

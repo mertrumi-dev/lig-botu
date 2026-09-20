@@ -3,6 +3,7 @@
 // customId'ler: lig:panel | lig:olustur | lig:olusturform | lig:sec | lig:duzenle:<id> | lig:duzenleform:<id>
 //               lig:baslat:<id> (onay sorusu) | lig:baslatonay:<id> (fikstür üret, kanallara gönder)
 //               lig:kapat:<id> | lig:kapatsec:<id> | lig:kapatonay:<id>:<takım> | lig:gecir:<id> | lig:gecirform:<id>
+//               lig:telafi:<id> | lig:telafionay:<id> (telafi günü) | lig:sureler:<id> | lig:simdiat:<id> | lig:simdiatonay:<id> | lig:krallik:<id> (yetkili araçları)
 
 import {
   ActionRowBuilder,
@@ -18,7 +19,9 @@ import {
   LeagueNameTakenError,
   SlotReplaceError,
   TeamAlreadyInLeagueError,
+  addMakeupDay,
   closeLeagueTeam,
+  postNow,
   createLeague,
   findLeagueById,
   getLeagueTeamIds,
@@ -57,6 +60,12 @@ import { teamNameKey } from "../../takim/validation.ts";
 import { audit } from "../audit.ts";
 import { isMainAdmin } from "../permissions.ts";
 import { refreshLiveStandings } from "../../lig/live.ts";
+import { postKings } from "../../istatistik/post.ts";
+import { openScheduling } from "../../db/scheduling.ts";
+import { listMatchesPlayedIn } from "../../db/matches.ts";
+import { postScheduleStart, settleOpenForRound } from "../../saat/flow.ts";
+import { openMatchThreads } from "../../saat/thread.ts";
+import { scheduleDeadline } from "../../saat/time.ts";
 import { getSeasonById } from "../../db/seasons.ts";
 import { setCaptainBan } from "../../db/players.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
@@ -101,6 +110,12 @@ export const ligHandler: ComponentHandler = {
     }
     if (action === "gecir" && interaction.isButton() && Number.isInteger(leagueId)) return handleReplaceButton(interaction, ctx, leagueId);
     if (action === "gecirform" && interaction.isModalSubmit() && Number.isInteger(leagueId)) return handleReplaceForm(interaction, ctx, leagueId);
+    if (action === "telafi" && interaction.isButton() && Number.isInteger(leagueId)) return handleMakeupAsk(interaction, ctx, leagueId);
+    if (action === "telafionay" && interaction.isButton() && Number.isInteger(leagueId)) return handleMakeup(interaction, ctx, leagueId);
+    if (action === "sureler" && interaction.isButton() && Number.isInteger(leagueId)) return handleSettleNow(interaction, ctx, leagueId);
+    if (action === "simdiat" && interaction.isButton() && Number.isInteger(leagueId)) return handlePostNowAsk(interaction, ctx, leagueId);
+    if (action === "simdiatonay" && interaction.isButton() && Number.isInteger(leagueId)) return handlePostNow(interaction, ctx, leagueId);
+    if (action === "krallik" && interaction.isButton() && Number.isInteger(leagueId)) return handleKingsNow(interaction, ctx, leagueId);
     if (action === "yoksay" && interaction.isButton() && Number.isInteger(leagueId) && Number.isInteger(teamArg)) {
       // Hükmen birikimi kartı: butonlar kalkar, kim yok saydı yazılır.
       await interaction.update({ components: [] });
@@ -441,6 +456,96 @@ async function handleCloseConfirm(interaction: ButtonInteraction<"cached">, ctx:
       `**Kaptanlık yasağı (${seasonNumber + 1}. sezona kadar):** ${banned.map((m) => m.gameName).join(", ") || "—"}`,
     ],
   });
+}
+
+// ---------------------------------------------------------------- Telafi günü ve yetkili araçları (ana yönetici)
+
+async function handleMakeupAsk(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = await requireActiveLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  if (league.lastPostedRound === 0) return void (await interaction.reply({ ...msg.error("Lig henüz başlamadı."), ...EPHEMERAL }));
+  const pending = listMatchesPlayedIn(ctx.db, league.id, league.lastPostedRound + 1).filter((m) => m.round <= league.lastPostedRound && m.status === "scheduled");
+  if (pending.length === 0) return void (await interaction.reply({ ...msg.info("Telafi günü gerekmiyor", "Sıradaki haftaya ertelenmiş maç yok."), ...EPHEMERAL }));
+  const names = pending.map((m) => `• ${findApplicationById(ctx.db, m.homeTeamId)?.name ?? "?"} – ${findApplicationById(ctx.db, m.awayTeamId)?.name ?? "?"} (${m.round}. hafta)`);
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(LIG_IDS.makeupConfirm(league.id)).setLabel("Evet, telafi günü ekle").setEmoji("📅").setStyle(ButtonStyle.Primary),
+  );
+  await interaction.reply({
+    ...msg.warning("Telafi günü eklensin mi?", [`Ertelenmiş **${pending.length} maç** bugüne geri alınır, saat ayarlaması bugün için yeniden açılır; sıradaki hafta **bir gün sonra** atılır (hafta numarası ilerlemez).`, ...names].join("\n")),
+    components: [row],
+    ...EPHEMERAL,
+  });
+}
+
+async function handleMakeup(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = await requireActiveLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  await interaction.deferUpdate();
+  const ids = addMakeupDay(ctx.db, league.id, league.lastPostedRound);
+  if (ids.length === 0) return void (await interaction.followUp({ ...msg.info("Ertelenmiş maç kalmamış."), ...EPHEMERAL }));
+  const fresh = findLeagueById(ctx.db, league.id)!;
+  const deadline = scheduleDeadline(new Date(), fresh.nextPostAt ? new Date(fresh.nextPostAt) : null);
+  // Yalnızca geri alınan maçlar için saat ayarlaması yeniden açılır (haftanın diğer maçlarına dokunulmaz).
+  for (const id of ids) {
+    ctx.db.prepare("DELETE FROM match_proposals WHERE match_id = ?").run(id);
+    ctx.db
+      .prepare(
+        `INSERT INTO match_scheduling (match_id, league_id, play_round, status, deadline_at) VALUES (?, ?, ?, 'open', ?)
+         ON CONFLICT (match_id) DO UPDATE SET play_round = excluded.play_round, status = 'open', deadline_at = excluded.deadline_at, time_min = NULL,
+           resolved_team_id = NULL, resolved_by = NULL, resolved_at = NULL, message_channel_id = NULL, message_id = NULL, thread_id = NULL,
+           result_message_id = NULL, postpone_requested_by = NULL, postpone_requested_at = NULL, postpone_requested_user = NULL`,
+      )
+      .run(id, league.id, league.lastPostedRound, deadline.toISOString());
+  }
+  log.info("Telafi günü eklendi", { leagueId: league.id, round: league.lastPostedRound, matches: ids.length, nextPostAt: fresh.nextPostAt, by: interaction.user.id });
+  const w = await postScheduleStart(ctx, interaction.guild, fresh, league.lastPostedRound, deadline);
+  await openMatchThreads(ctx, interaction.guild, league.id, league.lastPostedRound);
+  await interaction.followUp({ embeds: [withWarnings(ui.success("Telafi günü eklendi", `${ids.length} ertelenmiş maç bugüne alındı; saat ayarlama mesajı ve maç konuları yeniden açıldı. Sıradaki hafta: ${fresh.nextPostAt ? `<t:${Math.floor(new Date(fresh.nextPostAt).getTime() / 1000)}:F>` : "—"}`), w ? [w] : [])], ...EPHEMERAL });
+  await audit(ctx, interaction.guild, { action: "Telafi günü eklendi", actorId: interaction.user.id, lines: [`**Lig:** ${league.name} · ${league.lastPostedRound}. hafta · ${ids.length} maç`] });
+}
+
+async function handleSettleNow(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = await requireActiveLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  await interaction.deferReply(EPHEMERAL);
+  await settleOpenForRound(ctx, interaction.guild, league.id, league.lastPostedRound);
+  log.info("Saat süreleri elle işletildi", { leagueId: league.id, round: league.lastPostedRound, by: interaction.user.id });
+  await interaction.editReply(msg.success("Saat süreleri işletildi", "Bu haftanın açık saat ayarlamaları karara bağlandı (teklif yok → süre doldu, tek teklif → hükmen, iki teklif → ortası)."));
+  await audit(ctx, interaction.guild, { action: "Saat süreleri elle işletildi", actorId: interaction.user.id, lines: [`**Lig:** ${league.name} · ${league.lastPostedRound}. hafta`] });
+}
+
+async function handlePostNowAsk(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = await requireActiveLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(LIG_IDS.postNowConfirm(league.id)).setLabel("Evet, şimdi at").setEmoji("⏩").setStyle(ButtonStyle.Danger),
+  );
+  await interaction.reply({
+    ...msg.warning("Sıradaki hafta şimdi atılsın mı?", `Bu, ${league.lastPostedRound > 0 ? `**${league.lastPostedRound}. haftayı kapatır** (bildirilmemiş maçlar 0-0/puansız, açık saat ayarlamaları karara bağlanır) ve ` : ""}sıradaki haftayı 1 dakika içinde paylaşır. Günlük kadans bugünkü saate göre devam eder.`),
+    components: [row],
+    ...EPHEMERAL,
+  });
+}
+
+async function handlePostNow(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = await requireActiveLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  await interaction.deferUpdate();
+  if (!postNow(ctx.db, league.id)) return void (await interaction.followUp({ ...msg.error("Paylaşım tetiklenemedi (lig bitmiş olabilir)."), ...EPHEMERAL }));
+  log.info("Sıradaki hafta elle tetiklendi", { leagueId: league.id, by: interaction.user.id });
+  await interaction.followUp({ ...msg.success("Tetiklendi", "Sıradaki hafta 1 dakika içinde paylaşılır."), ...EPHEMERAL });
+  await audit(ctx, interaction.guild, { action: "Sıradaki hafta elle tetiklendi", actorId: interaction.user.id, lines: [`**Lig:** ${league.name}`] });
+}
+
+async function handleKingsNow(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = await requireActiveLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  if (league.lastPostedRound === 0) return void (await interaction.reply({ ...msg.error("Henüz hafta paylaşılmadı."), ...EPHEMERAL }));
+  await interaction.deferReply(EPHEMERAL);
+  const round = Math.max(1, league.lastPostedRound - 1);
+  const warnings = await postKings(ctx, interaction.guild, league, round, { late: true });
+  await interaction.editReply({ embeds: [withWarnings(ui.success("Krallık yeniden hesaplandı", `${round}. hafta ödülleri ve sezon liderleri krallık kanalına yeniden atıldı.`), warnings)] });
+  await audit(ctx, interaction.guild, { action: "Krallık elle yeniden hesaplandı", actorId: interaction.user.id, lines: [`**Lig:** ${league.name} · ${round}. hafta`] });
 }
 
 // ---------------------------------------------------------------- Takım geçir

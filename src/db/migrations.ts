@@ -435,4 +435,36 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 20,
+    name: "match_threads_noshow_mutual_postpone",
+    sql: `
+      -- Maç başına konu (thread): teklifler, rakip gelmedi, erteleme talebi burada konuşulur (kullanıcı kararı 2026-09-20).
+      ALTER TABLE match_scheduling ADD COLUMN thread_id TEXT;
+      -- Hükmen sonucunun sonuç kanalındaki mesajı (hükmen geri alınırsa silinir).
+      ALTER TABLE match_scheduling ADD COLUMN result_message_id TEXT;
+      -- Karşılıklı erteleme talebi: rakip kabul ederse iki tarafın da hakkı düşmez; 1 saat cevapsız / red → tek taraflı (hak düşer).
+      ALTER TABLE match_scheduling ADD COLUMN postpone_requested_by INTEGER;
+      ALTER TABLE match_scheduling ADD COLUMN postpone_requested_at TEXT;
+      ALTER TABLE match_scheduling ADD COLUMN postpone_requested_user TEXT;
+      -- "Rakip gelmedi" talebi: kesin saatten 15 dk sonra kaptan oda ekran görüntüsüyle açar; yetkili onaylarsa hükmen (hak düşmez).
+      CREATE TABLE noshow_claims (
+        id                INTEGER PRIMARY KEY,
+        match_id          INTEGER NOT NULL REFERENCES matches (id) ON DELETE CASCADE,
+        league_id         INTEGER NOT NULL REFERENCES leagues (id) ON DELETE CASCADE,
+        claimant_team_id  INTEGER NOT NULL,
+        claimed_by        TEXT NOT NULL,
+        screenshot_path   TEXT NOT NULL,
+        note              TEXT,
+        status            TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'approved', 'rejected')),
+        opponent_response TEXT,             -- 'contest' (Geldik / İtiraz) ya da NULL
+        opponent_user     TEXT,
+        message_id        TEXT,
+        decided_by        TEXT,
+        decided_at        TEXT,
+        created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE UNIQUE INDEX noshow_claims_open ON noshow_claims (match_id) WHERE status = 'open';
+    `,
+  },
 ];

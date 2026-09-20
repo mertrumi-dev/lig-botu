@@ -398,6 +398,37 @@ export function setLiveStandingsMessageId(db: Database, id: number, messageId: s
   db.prepare("UPDATE leagues SET live_standings_message_id = ? WHERE id = ?").run(messageId, id);
 }
 
+/**
+ * Telafi günü (yetkili): sıradaki haftaya ertelenmiş maçlar bu haftaya geri alınır (play_round = son paylaşılan hafta) ve
+ * sıradaki paylaşım bir gün ötelenir. Hafta numarası ilerlemez. Geri alınan maç ID'lerini döner; ertelenmiş maç yoksa boş.
+ */
+export function addMakeupDay(db: Database, leagueId: number, lastPostedRound: number): number[] {
+  const rows = db
+    .prepare("SELECT id FROM matches WHERE league_id = ? AND status = 'scheduled' AND play_round = ? AND round <= ? ORDER BY round, id")
+    .all(leagueId, lastPostedRound + 1, lastPostedRound) as Array<{ id: number }>;
+  if (rows.length === 0) return [];
+  db.exec("BEGIN");
+  try {
+    const upd = db.prepare("UPDATE matches SET play_round = ? WHERE id = ?");
+    for (const r of rows) upd.run(lastPostedRound, r.id);
+    db.prepare(
+      `UPDATE leagues SET next_post_at = strftime('%Y-%m-%dT%H:%M:%fZ', next_post_at, '+1 day'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       WHERE id = ? AND next_post_at IS NOT NULL`,
+    ).run(leagueId);
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+  return rows.map((r) => r.id);
+}
+
+/** Yetkili: sıradaki paylaşımı hemen tetikle (döngü bir dakika içinde işler). */
+export function postNow(db: Database, leagueId: number): boolean {
+  const r = db.prepare("UPDATE leagues SET next_post_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'active' AND next_post_at IS NOT NULL").run(leagueId);
+  return r.changes === 1;
+}
+
 /** Paylaşım sonrası: son paylaşılan hafta ve sıradaki zaman (null → paylaşım bitti). */
 export function markPosted(db: Database, id: number, lastPostedRound: number, nextPostAt: Date | null): void {
   db.prepare(

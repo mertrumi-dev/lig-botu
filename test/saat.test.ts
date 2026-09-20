@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { openDatabase, type Database } from "../src/db/index.ts";
-import { createLeague, getLeagueTeamIds, markPosted, startLeague } from "../src/db/leagues.ts";
+import { addMakeupDay, createLeague, findLeagueById, getLeagueTeamIds, markPosted, postNow, startLeague } from "../src/db/leagues.ts";
+import { NoShowExistsError, contestClaim, createClaim, decideClaim, findOpenClaimByMatch } from "../src/db/noshow.ts";
 import { findMatchById, listMatches, listMatchesPlayedIn } from "../src/db/matches.ts";
 import { approve, insertPending } from "../src/db/players.ts";
 import { applyResultDeadline } from "../src/db/reports.ts";
@@ -20,15 +21,19 @@ import {
   resolveAuto,
   resolveExpired,
   resolveForfeit,
+  resolveMutualPostpone,
   resolvePostpone,
+  requestPostpone,
   rightsUsed,
+  undoForfeit,
+  undoPostpone,
 } from "../src/db/scheduling.ts";
 import { getOrCreateSeason } from "../src/db/seasons.ts";
 import { approveApplication, createApplication } from "../src/db/teams.ts";
 import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
 import { FORFEIT_SCORE } from "../src/lig/validation.ts";
 import { setLevel } from "../src/logger.ts";
-import { buildCaptainPanel, canAct, turnTeamId, type MatchView } from "../src/saat/view.ts";
+import { buildCaptainPanel, canAct, noShowAvailable, turnTeamId, type MatchView } from "../src/saat/view.ts";
 import {
   EXTEND_BY_MS,
   EXTEND_WITHIN_MS,
@@ -36,9 +41,11 @@ import {
   TIME_OPTIONS,
   decideSettlement,
   formatTime,
+  kickoffAt,
   middleTime,
   parseTimeOption,
   scheduleDeadline,
+  NOSHOW_WAIT_MS,
 } from "../src/saat/time.ts";
 
 const GUILD = "1000";
@@ -69,6 +76,10 @@ describe("saat kuralları (saf)", () => {
     assert.equal(scheduleDeadline(new Date("2026-09-20T18:00:00Z"), new Date("2026-09-20T23:00:00Z")).toISOString(), "2026-09-20T23:00:00.000Z");
     assert.equal(scheduleDeadline(new Date("2026-09-20T18:00:00Z"), null).toISOString(), "2026-09-21T17:00:00.000Z");
   });
+  it("kesin saat: süre gününün 20:00'si + dakika (uzatılmış 20:30 sürede de taban 20:00)", () => {
+    assert.equal(kickoffAt("2026-09-20T17:00:00.000Z", 180).toISOString(), "2026-09-20T20:00:00.000Z", "23:00 TR");
+    assert.equal(kickoffAt("2026-09-20T17:30:00.000Z", 360).toISOString(), "2026-09-20T23:00:00.000Z", "02:00 TR ertesi gün");
+  });
   it("karar: teklif yok → süre doldu; tek taraf → cevapsız hükmen; iki taraf → ilk tekliflerin ortası", () => {
     assert.deepEqual(decideSettlement([], 1, 2), { kind: "expired" });
     assert.deepEqual(decideSettlement([{ teamId: 1, timeMin: 180 }], 1, 2), { kind: "forfeit", loserTeamId: 2 });
@@ -87,13 +98,15 @@ describe("sıra kuralı (görünüm)", () => {
   const view = (proposals: Array<{ teamId: number; timeMin: number }>): MatchView => ({
     leagueName: "L",
     match: { id: 1, leagueId: 1, round: 1, half: 1, homeTeamId: 1, awayTeamId: 2, homeScore: null, awayScore: null, status: "scheduled", playRound: 1, unreported: false },
-    scheduling: { matchId: 1, leagueId: 1, playRound: 1, status: "open", deadlineAt: "2026-09-20T17:00:00.000Z", timeMin: null, resolvedTeamId: null, resolvedBy: null, resolvedAt: null, messageChannelId: null, messageId: null },
+    scheduling: { matchId: 1, leagueId: 1, playRound: 1, status: "open", deadlineAt: "2026-09-20T17:00:00.000Z", timeMin: null, resolvedTeamId: null, resolvedBy: null, resolvedAt: null, messageChannelId: null, messageId: null, threadId: null, resultMessageId: null, postponeRequestedBy: null, postponeRequestedAt: null, postponeRequestedUser: null },
     proposals: proposals.map((p, i) => ({ id: i + 1, matchId: 1, teamId: p.teamId, timeMin: p.timeMin, proposedBy: "u", createdAt: "x" })),
     home: ref(1),
     away: ref(2),
     rights: { home: rights, away: rights },
     isPostponed: false,
     canPostpone: true,
+    reportExists: false,
+    noShowClaimOpen: false,
   });
   it("teklif yokken iki taraf da serbest; teklif sonrası sıra rakipte, teklif eden bekler", () => {
     assert.equal(turnTeamId(view([])), null);
@@ -105,6 +118,19 @@ describe("sıra kuralı (görünüm)", () => {
     assert.equal(canAct(afterHome, 2), true);
     const afterCounter = view([{ teamId: 1, timeMin: 180 }, { teamId: 2, timeMin: 240 }]);
     assert.equal(turnTeamId(afterCounter), 1);
+  });
+  it("rakip gelmedi: kesin saat + 15 dk sonra, sonuç/açık talep yokken", () => {
+    const base = view([]);
+    const agreed: MatchView = { ...base, scheduling: { ...base.scheduling, status: "agreed", timeMin: 180, deadlineAt: "2026-01-01T17:00:00.000Z" } };
+    const kick = kickoffAt(agreed.scheduling.deadlineAt, 180).getTime();
+    assert.equal(noShowAvailable(agreed, new Date(kick + NOSHOW_WAIT_MS - 1000)), false, "15 dk dolmadı");
+    assert.equal(noShowAvailable(agreed, new Date(kick + NOSHOW_WAIT_MS)), true);
+    assert.equal(noShowAvailable({ ...agreed, reportExists: true }, new Date(kick + NOSHOW_WAIT_MS)), false);
+    assert.equal(noShowAvailable({ ...agreed, noShowClaimOpen: true }, new Date(kick + NOSHOW_WAIT_MS)), false);
+    assert.equal(noShowAvailable(base, new Date(kick + NOSHOW_WAIT_MS)), false, "saat kesinleşmemiş");
+    const panel = buildCaptainPanel(1, [agreed], 1);
+    // Panel şu an gerçek zamana bakar; kesin saat geçmişte olduğu için buton gelir.
+    assert.equal(panel.components.length, 1);
   });
   it("kaptan panelinde sıra rakipteyken buton yok, uyarı var; sıra bendeyken Kabul Et + 3 buton", () => {
     const waiting = buildCaptainPanel(1, [view([{ teamId: 1, timeMin: 180 }])], 1);
@@ -263,6 +289,62 @@ describe("saat ayarlama deposu", () => {
     // 2. hafta kapanışı: bildirilmezse 0-0.
     assert.equal(applyResultDeadline(db, leagueId, 2), 3);
     assert.equal(findMatchById(db, m.id)!.status, "played");
+  });
+
+  it("karşılıklı erteleme: talep → kabul → hak düşmez; talep yalnızca açık maçta ve bir kez", () => {
+    const m = match();
+    assert.equal(requestPostpone(db, m.id, m.homeTeamId, "capA", NOW), true);
+    assert.equal(requestPostpone(db, m.id, m.awayTeamId, "capB", NOW), false, "bekleyen talep varken ikincisi olmaz");
+    assert.equal(findScheduling(db, m.id)!.postponeRequestedBy, m.homeTeamId);
+    assert.equal(resolveMutualPostpone(db, m.id, "capB"), true);
+    const s = findScheduling(db, m.id)!;
+    assert.equal(s.status, "postponed");
+    assert.equal(s.resolvedTeamId, m.homeTeamId);
+    assert.equal(findMatchById(db, m.id)!.playRound, 2);
+    assert.equal(rightsUsed(db, leagueId, m.homeTeamId, 1, "ertele"), 0, "karşılıklı: hak düşmez");
+    assert.equal(rightsUsed(db, leagueId, m.awayTeamId, 1, "ertele"), 0);
+    // Yetkili geri alır (asıl hafta hâlâ açık)
+    assert.equal(undoPostpone(db, m.id, true), true);
+    assert.deepEqual([findMatchById(db, m.id)!.playRound, findScheduling(db, m.id)!.status], [1, "open"]);
+    assert.equal(undoPostpone(db, m.id, true), false, "ikinci kez olmaz");
+  });
+
+  it("hükmen geri alma: maç oynanmamış, hak iade, sonuç mesajı kaydı silinir", () => {
+    const m = match();
+    assert.equal(resolveForfeit(db, m.id, m.homeTeamId, "capA", FORFEIT_SCORE), true);
+    assert.equal(rightsUsed(db, leagueId, m.homeTeamId, 1, "hukmen"), 1);
+    assert.equal(undoForfeit(db, m.id, false), true);
+    const fresh = findMatchById(db, m.id)!;
+    assert.deepEqual([fresh.status, fresh.homeScore, fresh.awayScore], ["scheduled", null, null]);
+    assert.equal(findScheduling(db, m.id)!.status, "expired", "hafta kapalıysa expired");
+    assert.equal(rightsUsed(db, leagueId, m.homeTeamId, 1, "hukmen"), 0, "hak iade");
+    assert.equal(undoForfeit(db, m.id, false), false);
+  });
+
+  it("rakip gelmedi talebi: maç başına tek açık talep; itiraz bir kez; karar bir kez", () => {
+    const m = match();
+    const c = createClaim(db, { matchId: m.id, leagueId, claimantTeamId: m.homeTeamId, claimedBy: "capA", screenshotPath: "noshow/1/oda.png", note: null });
+    assert.equal(findOpenClaimByMatch(db, m.id)?.id, c.id);
+    assert.throws(() => createClaim(db, { matchId: m.id, leagueId, claimantTeamId: m.awayTeamId, claimedBy: "capB", screenshotPath: "x", note: null }), NoShowExistsError);
+    assert.equal(contestClaim(db, c.id, "capB"), true);
+    assert.equal(contestClaim(db, c.id, "capB"), false);
+    assert.equal(decideClaim(db, c.id, "staff", "approved"), true);
+    assert.equal(decideClaim(db, c.id, "staff", "rejected"), false);
+    assert.equal(findOpenClaimByMatch(db, m.id), null);
+  });
+
+  it("telafi günü: sıradaki haftaya ertelenen maçlar bu haftaya döner, paylaşım bir gün ötelenir; 'şimdi at' tetikler", () => {
+    const m = match();
+    assert.equal(resolvePostpone(db, m.id, m.homeTeamId, "capA"), true);
+    assert.equal(findMatchById(db, m.id)!.playRound, 2);
+    const before = findLeagueById(db, leagueId)!.nextPostAt!;
+    assert.deepEqual(addMakeupDay(db, leagueId, 1), [m.id]);
+    assert.equal(findMatchById(db, m.id)!.playRound, 1);
+    const after = findLeagueById(db, leagueId)!.nextPostAt!;
+    assert.equal(new Date(after).getTime() - new Date(before).getTime(), 24 * 60 * 60 * 1000);
+    assert.deepEqual(addMakeupDay(db, leagueId, 1), [], "ertelenmiş maç kalmadı");
+    assert.equal(postNow(db, leagueId), true);
+    assert.ok(new Date(findLeagueById(db, leagueId)!.nextPostAt!).getTime() <= Date.now());
   });
 
   it("süre doldu, teklif yok → expired; açık olmayan maçta işlem yapılamaz", () => {

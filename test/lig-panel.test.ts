@@ -84,12 +84,13 @@ describe("lig yönetimi mesajı ve kartı", () => {
     assert.deepEqual(buttons, [LIG_IDS.edit(4), LIG_IDS.start(4)]);
   });
 
-  it("devam eden ligde Takım Kapat + Takım Geçir; kapalı slot yoksa Geçir pasif; kapalı/devredilmiş slotlar kartta", () => {
+  it("devam eden ligde Takım Kapat + Takım Geçir + Telafi Günü (ve yetkili araçları satırı); kapalı slot yoksa Geçir pasif; kapalı/devredilmiş slotlar kartta", () => {
     const active = { ...league, status: "active" as const };
     const rows = buildLeagueCardButtons(active, 0)[0]!.toJSON().components as Array<{ custom_id: string; disabled?: boolean }>;
-    assert.deepEqual(rows.map((c) => c.custom_id), [LIG_IDS.close(4), LIG_IDS.replace(4)]);
+    assert.deepEqual(rows.map((c) => c.custom_id), [LIG_IDS.close(4), LIG_IDS.replace(4), LIG_IDS.makeup(4)]);
     assert.equal(rows[1]!.disabled, true);
     assert.equal((buildLeagueCardButtons(active, 1)[0]!.toJSON().components[1] as { disabled?: boolean }).disabled, false);
+    assert.equal(buildLeagueCardButtons(active, 0).length, 2, "ikinci satır: yetkili araçları");
     assert.deepEqual(buildLeagueCardButtons({ ...league, status: "finished" }), []);
 
     const embed = buildLeagueCard(active, [

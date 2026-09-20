@@ -2,26 +2,32 @@
 // günün maçları kartı. Tek yerde üretilir; veritabanına dokunmaz.
 // customId'ler: saat:ayarla:<lig> | saat:teklif:<maç> | saat:teklifform:<maç> | saat:kabul:<maç>:<teklif>
 //               saat:hukmen:<maç> | saat:hukmenonay:<maç> | saat:ertele:<maç> | saat:erteleonay:<maç>
+//               saat:ertelekabul:<maç> | saat:ertelered:<maç> (karşılıklı erteleme cevabı) | saat:gelmedi:<maç> | saat:gelmediform:<maç>
+//               saat:geldik:<talep> | saat:gelmedionay:<talep> | saat:gelmedired:<talep> (rakip gelmedi) | saat:hukmengeri:<maç> | saat:ertelegeri:<maç> (yetkili geri alma)
 
 import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
+  FileUploadBuilder,
   LabelBuilder,
   ModalBuilder,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   TimestampStyles,
   time,
   userMention,
 } from "discord.js";
 import type { Match } from "../db/matches.ts";
+import type { NoShowClaim } from "../db/noshow.ts";
 import type { MatchScheduling, Proposal } from "../db/scheduling.ts";
 import type { TeamRef } from "../discord/captain.ts";
 import { UI_COLORS } from "../discord/ui.ts";
 import { FORFEIT_RIGHTS_PER_HALF, FORFEIT_SCORE, POSTPONE_RIGHTS_PER_HALF } from "../lig/validation.ts";
-import { PROPOSALS_PER_TEAM, TIME_OPTIONS, formatTime } from "./time.ts";
+import { NOSHOW_WAIT_MS, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, TIME_OPTIONS, formatTime, kickoffAt } from "./time.ts";
 
 export const SAAT_IDS = {
   panel: (leagueId: number) => `saat:ayarla:${leagueId}`,
@@ -32,9 +38,19 @@ export const SAAT_IDS = {
   forfeitConfirm: (matchId: number) => `saat:hukmenonay:${matchId}`,
   postpone: (matchId: number) => `saat:ertele:${matchId}`,
   postponeConfirm: (matchId: number) => `saat:erteleonay:${matchId}`,
+  postponeAccept: (matchId: number) => `saat:ertelekabul:${matchId}`,
+  postponeReject: (matchId: number) => `saat:ertelered:${matchId}`,
+  noShow: (matchId: number) => `saat:gelmedi:${matchId}`,
+  noShowForm: (matchId: number) => `saat:gelmediform:${matchId}`,
+  noShowContest: (claimId: number) => `saat:geldik:${claimId}`,
+  noShowApprove: (claimId: number) => `saat:gelmedionay:${claimId}`,
+  noShowReject: (claimId: number) => `saat:gelmedired:${claimId}`,
+  undoForfeit: (matchId: number) => `saat:hukmengeri:${matchId}`,
+  undoPostpone: (matchId: number) => `saat:ertelegeri:${matchId}`,
 } as const;
 
-export const SAAT_FIELDS = { time: "saat" } as const;
+export const SAAT_FIELDS = { time: "saat", screenshot: "goruntu", note: "not" } as const;
+export const THREAD_RULE = "Yalnızca bu konudaki anlaşmalar geçerlidir; DM'de yapılan anlaşma kanıt sayılmaz.";
 
 const FOOTER = "TPL Lig Botu";
 
@@ -57,6 +73,24 @@ export interface MatchView {
   readonly isPostponed: boolean;
   /** Ertele butonu çıkar mı: ertelenmiş değil ve son hafta değil. */
   readonly canPostpone: boolean;
+  /** Maç için sonuç bildirimi var mı (rakip gelmedi talebi açılamaz) */
+  readonly reportExists: boolean;
+  /** Açık "rakip gelmedi" talebi var mı */
+  readonly noShowClaimOpen: boolean;
+}
+
+/** Kesin saat belli mi ve "rakip gelmedi" talebi açılabilir mi (saat + 15 dk geçti, sonuç bildirilmedi, açık talep yok). */
+export function noShowAvailable(v: MatchView, now: Date): boolean {
+  const s = v.scheduling;
+  if ((s.status !== "agreed" && s.status !== "auto") || s.timeMin === null) return false;
+  if (v.match.status !== "scheduled" || v.reportExists || v.noShowClaimOpen) return false;
+  return now.getTime() >= kickoffAt(s.deadlineAt, s.timeMin).getTime() + NOSHOW_WAIT_MS;
+}
+
+export function noShowRow(v: MatchView): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(SAAT_IDS.noShow(v.match.id)).setLabel("Rakip Gelmedi").setEmoji("🚫").setStyle(ButtonStyle.Danger),
+  );
 }
 
 export function teamOf(v: MatchView, teamId: number): TeamRef {
@@ -108,6 +142,11 @@ export function statusLine(v: MatchView): string {
     case "expired":
       return "⏱️ Süre doldu — teklif gelmedi";
     default: {
+      if (s.postponeRequestedBy !== null) {
+        const req = teamOf(v, s.postponeRequestedBy);
+        const until = new Date(new Date(s.postponeRequestedAt ?? s.deadlineAt).getTime() + POSTPONE_REQUEST_TTL_MS);
+        return `⏸️ **${req.name}** karşılıklı erteleme istedi — rakip ${time(until, TimestampStyles.ShortTime)}'e kadar Kabul/Red demeli (cevapsız → tek taraflı erteleme, hak düşer)`;
+      }
       const last = latestProposal(v);
       if (!last) return `⏳ Henüz teklif yok · süre ${time(new Date(s.deadlineAt), TimestampStyles.ShortTime)}`;
       const from = teamOf(v, last.teamId);
@@ -204,6 +243,7 @@ export function buildCaptainPanel(round: number, views: readonly MatchView[], my
       ].join("\n").slice(0, 1024),
     });
     if (mine && components.length < 5) components.push(actionRow(v, myTeamId));
+    if (noShowAvailable(v, new Date()) && components.length < 5) components.push(noShowRow(v));
   }
   if (views.length === 0) embed.setDescription("Bu hafta saat ayarlanacak maçın yok.");
   return { embeds: [embed], components };
@@ -299,18 +339,130 @@ export function buildPostponeConfirm(v: MatchView, myTeamId: number) {
   const r = rightsOf(v, myTeamId);
   const embed = new EmbedBuilder()
     .setColor(UI_COLORS.warning)
-    .setTitle("⏸️ Maçı erteleyeceksin — emin misin?")
+    .setTitle("⏸️ Erteleme isteyeceksin — emin misin?")
     .setDescription(
       [
-        `**${opp.name}** ile maç sıradaki haftaya kayar; o hafta iki maçın olur ve ertelenen maç **tekrar ertelenemez**.`,
-        `Bu devre erteleme hakkın: **${POSTPONE_RIGHTS_PER_HALF - r.postponeUsed}** → **${POSTPONE_RIGHTS_PER_HALF - r.postponeUsed - 1}** kalır.`,
+        `**${opp.name}** kaptanlarına sorulur: **kabul ederse** maç karşılıklı ertelenir ve **kimsenin hakkı düşmez**; **reddederse ya da 1 saat cevap vermezse** maç senin tarafından ertelenmiş sayılır ve erteleme hakkın düşer.`,
+        "Maç sıradaki haftaya kayar; o hafta iki maçın olur ve ertelenen maç **tekrar ertelenemez**.",
+        `Bu devre erteleme hakkın: **${POSTPONE_RIGHTS_PER_HALF - r.postponeUsed}**/${POSTPONE_RIGHTS_PER_HALF}.`,
       ].join("\n"),
     )
     .setFooter({ text: FOOTER });
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(SAAT_IDS.postponeConfirm(v.match.id)).setLabel("Evet, ertele").setEmoji("⏸️").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(SAAT_IDS.postponeConfirm(v.match.id)).setLabel("Evet, erteleme iste").setEmoji("⏸️").setStyle(ButtonStyle.Primary),
   );
   return { embeds: [embed], components: [row] };
+}
+
+/** Karşılıklı erteleme talebi (rakip kaptanlara). */
+export function buildPostponeRequestMessage(v: MatchView, requesterTeamId: number, until: Date) {
+  const req = teamOf(v, requesterTeamId);
+  const opp = opponentOf(v, requesterTeamId);
+  const embed = new EmbedBuilder()
+    .setColor(UI_COLORS.warning)
+    .setTitle(`⏸️ Erteleme talebi — ${v.home.name} 🆚 ${v.away.name}`)
+    .setDescription(
+      [
+        `**${req.name}** maçı sıradaki haftaya ertelemek istiyor.`,
+        `**${opp.name}** kaptanları: **Kabul Et** → karşılıklı erteleme, kimsenin hakkı düşmez · **Reddet** → ${req.name} tek taraflı erteler (kendi hakkı düşer).`,
+        `⏱️ ${time(until, TimestampStyles.ShortTime)}'e kadar cevap gelmezse tek taraflı erteleme sayılır.`,
+      ].join("\n"),
+    )
+    .setFooter({ text: FOOTER })
+    .setTimestamp();
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(SAAT_IDS.postponeAccept(v.match.id)).setLabel("Kabul Et (karşılıklı)").setEmoji("🤝").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(SAAT_IDS.postponeReject(v.match.id)).setLabel("Reddet").setEmoji("✖️").setStyle(ButtonStyle.Secondary),
+  );
+  return { content: opp.captainIds.map(userMention).join(" "), embeds: [embed], components: [row] };
+}
+
+// ---------------------------------------------------------------- Rakip gelmedi
+
+export function buildNoShowModal(v: MatchView): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId(SAAT_IDS.noShowForm(v.match.id))
+    .setTitle("Rakip Gelmedi")
+    .addLabelComponents(
+      new LabelBuilder()
+        .setLabel("Oda ekran görüntüsü")
+        .setDescription("Oyuncu listesi ve saat görünsün (zorunlu, 1 dosya).")
+        .setFileUploadComponent(new FileUploadBuilder().setCustomId(SAAT_FIELDS.screenshot).setMinValues(1).setMaxValues(1).setRequired(true)),
+      new LabelBuilder()
+        .setLabel("Not")
+        .setDescription("İsteğe bağlı: ne oldu?")
+        .setTextInputComponent(new TextInputBuilder().setCustomId(SAAT_FIELDS.note).setStyle(TextInputStyle.Paragraph).setMaxLength(300).setRequired(false)),
+    );
+}
+
+export function buildNoShowMessage(v: MatchView, claim: NoShowClaim) {
+  const claimant = teamOf(v, claim.claimantTeamId);
+  const opp = opponentOf(v, claim.claimantTeamId);
+  const kickoff = v.scheduling.timeMin === null ? null : kickoffAt(v.scheduling.deadlineAt, v.scheduling.timeMin);
+  const status =
+    claim.status === "open"
+      ? `${claim.opponentResponse === "contest" ? `✋ **${opp.name}** "Geldik / İtiraz" dedi · ` : ""}⏳ Yetkili kararı bekliyor`
+      : claim.status === "approved"
+        ? `✅ Onaylandı — **${opp.name}** hükmen kaybetti (${FORFEIT_SCORE}-0)`
+        : "❌ Reddedildi — maç normal devam eder";
+  const embed = new EmbedBuilder()
+    .setColor(claim.status === "open" ? UI_COLORS.error : claim.status === "approved" ? UI_COLORS.success : UI_COLORS.neutral)
+    .setTitle(`🚫 Rakip gelmedi — ${v.home.name} 🆚 ${v.away.name}`)
+    .setDescription(
+      [
+        `**${claimant.name}**: rakip **${opp.name}** kararlaştırılan saatte${kickoff ? ` (${time(kickoff, TimestampStyles.ShortTime)})` : ""} 15 dakika beklendi, gelmedi.`,
+        ...(claim.note ? [`Not: ${claim.note}`] : []),
+        `**${opp.name}** kaptanları 10 dakika içinde **Geldik / İtiraz** diyebilir; yetkili ekran görüntüsüne bakıp karar verir.`,
+        "",
+        status,
+      ].join("\n"),
+    )
+    .setFooter({ text: FOOTER })
+    .setTimestamp();
+  const components: ActionRowBuilder<ButtonBuilder>[] = [];
+  if (claim.status === "open") {
+    components.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(SAAT_IDS.noShowContest(claim.id)).setLabel("Geldik / İtiraz (rakip)").setEmoji("✋").setStyle(ButtonStyle.Secondary).setDisabled(claim.opponentResponse === "contest"),
+        new ButtonBuilder().setCustomId(SAAT_IDS.noShowApprove(claim.id)).setLabel("Hükmen Onayla (yetkili)").setEmoji("⚖️").setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(SAAT_IDS.noShowReject(claim.id)).setLabel("Reddet (yetkili)").setEmoji("❌").setStyle(ButtonStyle.Secondary),
+      ),
+    );
+  }
+  return { content: opp.captainIds.map(userMention).join(" "), embeds: [embed], components };
+}
+
+// ---------------------------------------------------------------- Maç konusu (thread)
+
+/** Konunun ilk mesajı: maç bilgisi, kural ve butonlar (kaptanlar etiketlenir → konuya eklenir). */
+export function buildThreadOpening(v: MatchView) {
+  const captains = [...v.home.captainIds, ...v.away.captainIds].map(userMention).join(" ");
+  const embed = new EmbedBuilder()
+    .setColor(UI_COLORS.info)
+    .setTitle(`🕘 ${v.home.name} 🆚 ${v.away.name}`)
+    .setDescription(
+      [
+        `**${v.leagueName}** · ${weekLabel(v)}`,
+        "Saat teklifleri, kabul, erteleme talebi ve 'rakip gelmedi' bu konuda konuşulur. Butonlar iki takımın kaptanları içindir.",
+        statusLine(v),
+        `-# ${THREAD_RULE}`,
+      ].join("\n"),
+    )
+    .setFooter({ text: FOOTER });
+  return { content: captains, embeds: [embed], components: [actionRow(v, null)] };
+}
+
+/** Konunun kapanış mesajı: son durum + (hükmen / erteleme ise) yetkili geri alma butonu. */
+export function buildThreadClosing(v: MatchView) {
+  const s = v.scheduling;
+  const embed = new EmbedBuilder().setColor(UI_COLORS.neutral).setTitle("Maç durumu").setDescription(statusLine(v)).setFooter({ text: FOOTER }).setTimestamp();
+  const components: ActionRowBuilder<ButtonBuilder>[] = [];
+  if (s.status === "forfeit") {
+    components.push(new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(SAAT_IDS.undoForfeit(v.match.id)).setLabel("Hükmeni Geri Al (yetkili)").setEmoji("↩️").setStyle(ButtonStyle.Secondary)));
+  } else if (s.status === "postponed") {
+    components.push(new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(SAAT_IDS.undoPostpone(v.match.id)).setLabel("Ertelemeyi Geri Al (yetkili)").setEmoji("↩️").setStyle(ButtonStyle.Secondary)));
+  }
+  return { embeds: [embed], components };
 }
 
 // ---------------------------------------------------------------- Günün maçları kartı

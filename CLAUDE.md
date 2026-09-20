@@ -99,6 +99,18 @@ bot aynı anda yalnızca bir makinede çalışır.
   günün maçlarına "ertelendi (X tarafından)", sıradaki hafta açılınca yeniden açılır, tekrar ertelenemez; o hafta iki maç → sonuç
   bildiriminde seçim butonu. Hafta kapanırken (02:00) hâlâ açık maçlar önce zorla karara bağlanır, sonra 0-0 kuralı. Kanallar:
   Kanal Ayarla → Maç kanalları (saat ayarlama, günün maçları).
+  **Maç konuları (2026-09-20):** hafta açılınca saat kanalında her maç için "H{n} · A vs B" thread'i (`match_scheduling.thread_id`);
+  teklif, erteleme talebi, rakip gelmedi ve kapanış mesajları oraya düşer ("DM'deki anlaşma geçersiz"). Hükmen/erteleme/süre doldu →
+  arşiv; anlaşılan maç açık kalır. Hafta kapanınca hepsi arşivlenir. Konu açılamazsa (izin) kanala yazılır.
+  **Karşılıklı erteleme:** Ertele → rakibe sorulur (`postpone_requested_*`); Kabul → iki tarafın da hakkı düşmez; Red ya da 1 saat
+  cevapsız (ya da süre bitimi) → tek taraflı (hak düşer). Talep beklerken başka işlem yapılamaz.
+  **Rakip gelmedi:** kesin saat (`kickoffAt` = süre günü 20:00 + dakika) + 15 dk sonra, sonuç bildirilmemişse kaptan paneli/konudan
+  "Rakip Gelmedi" + oda ekran görüntüsü (zorunlu) → konuya kart (rakip "Geldik / İtiraz", yetkili "Hükmen Onayla / Reddet") →
+  onayda rakip hükmen 3-0 (hak düşmez, `noshow_claims`). **Yetkili geri alma:** konunun kapanış mesajında "Hükmeni Geri Al" /
+  "Ertelemeyi Geri Al" (hak iade, sonuç mesajı silinir; erteleme geri alma yalnızca asıl hafta açıkken).
+  **Telafi günü** (lig kartı, ana yönetici): sıradaki haftaya ertelenmiş maçlar bugüne geri alınır, saat ayarlaması ve konular yeniden
+  açılır, sıradaki paylaşım +1 gün (`addMakeupDay`). **Yetkili araçları** (lig kartı): Saat Sürelerini Şimdi İşlet, Sıradaki Haftayı
+  Şimdi At (onaylı), Krallığı Yeniden Hesapla.
 - **İstatistik / Krallık:** her gün fikstürle birlikte (ve son paylaşımda) **krallık kanalına** biten haftanın ONAYLI sonuçlarından:
   Gol / Asist / CS Kralı (sezon toplamı, ilk 3; şablon: gri bar oyuncu, kırmızı bar takım, daire sayı), **Maçın Adamı** (haftanın en çok
   gol+asist+CS yapanı; eşitlikte gol → asist → CS; kurdele isim+takım, yuva profil resmi, daireler gol/asist/CS) ve **Haftanın Takımı**

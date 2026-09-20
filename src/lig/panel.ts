@@ -45,6 +45,13 @@ export const LIG_IDS = {
   replaceForm: (id: number) => `lig:gecirform:${id}`,
   /** Hükmen birikimi kartındaki "Yok Say" */
   ignoreAlert: (id: number, teamId: number) => `lig:yoksay:${id}:${teamId}`,
+  /** Yetkili araçları (ana yönetici) */
+  makeup: (id: number) => `lig:telafi:${id}`,
+  makeupConfirm: (id: number) => `lig:telafionay:${id}`,
+  settleNow: (id: number) => `lig:sureler:${id}`,
+  postNow: (id: number) => `lig:simdiat:${id}`,
+  postNowConfirm: (id: number) => `lig:simdiatonay:${id}`,
+  kingsNow: (id: number) => `lig:krallik:${id}`,
 } as const;
 
 export const LIG_FIELDS = {
@@ -260,6 +267,13 @@ export function buildLeagueCardButtons(league: League, closedSlots = 0): ActionR
           .setEmoji("🔁")
           .setStyle(ButtonStyle.Primary)
           .setDisabled(closedSlots === 0),
+        new ButtonBuilder().setCustomId(LIG_IDS.makeup(league.id)).setLabel("Telafi Günü").setEmoji("📅").setStyle(ButtonStyle.Secondary),
+      ),
+      // Yetkili araçları: zamanlayıcıyı elle tetikleme (test ve acil durum)
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setCustomId(LIG_IDS.settleNow(league.id)).setLabel("Saat Sürelerini Şimdi İşlet").setEmoji("⏱️").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(LIG_IDS.postNow(league.id)).setLabel("Sıradaki Haftayı Şimdi At").setEmoji("⏩").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(LIG_IDS.kingsNow(league.id)).setLabel("Krallığı Yeniden Hesapla").setEmoji("📊").setStyle(ButtonStyle.Secondary),
       ),
     ];
   }

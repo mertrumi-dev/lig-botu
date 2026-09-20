@@ -19,6 +19,14 @@ export interface MatchScheduling {
   readonly resolvedAt: string | null;
   readonly messageChannelId: string | null;
   readonly messageId: string | null;
+  /** Maçın konusu (thread) */
+  readonly threadId: string | null;
+  /** Hükmen sonucunun sonuç kanalındaki mesajı */
+  readonly resultMessageId: string | null;
+  /** Bekleyen karşılıklı erteleme talebi (talep eden takım / zamanı / kişi) */
+  readonly postponeRequestedBy: number | null;
+  readonly postponeRequestedAt: string | null;
+  readonly postponeRequestedUser: string | null;
 }
 
 export interface Proposal {
@@ -42,6 +50,11 @@ interface Row {
   resolved_at: string | null;
   message_channel_id: string | null;
   message_id: string | null;
+  thread_id: string | null;
+  result_message_id: string | null;
+  postpone_requested_by: number | null;
+  postpone_requested_at: string | null;
+  postpone_requested_user: string | null;
 }
 
 interface ProposalRow {
@@ -53,7 +66,8 @@ interface ProposalRow {
   created_at: string;
 }
 
-const COLUMNS = "match_id, league_id, play_round, status, deadline_at, time_min, resolved_team_id, resolved_by, resolved_at, message_channel_id, message_id";
+const COLUMNS =
+  "match_id, league_id, play_round, status, deadline_at, time_min, resolved_team_id, resolved_by, resolved_at, message_channel_id, message_id, thread_id, result_message_id, postpone_requested_by, postpone_requested_at, postpone_requested_user";
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
 function toScheduling(r: Row): MatchScheduling {
@@ -69,6 +83,11 @@ function toScheduling(r: Row): MatchScheduling {
     resolvedAt: r.resolved_at,
     messageChannelId: r.message_channel_id,
     messageId: r.message_id,
+    threadId: r.thread_id,
+    resultMessageId: r.result_message_id,
+    postponeRequestedBy: r.postpone_requested_by,
+    postponeRequestedAt: r.postpone_requested_at,
+    postponeRequestedUser: r.postpone_requested_user,
   };
 }
 
@@ -110,6 +129,7 @@ export function openScheduling(db: Database, leagueId: number, playRound: number
      VALUES (?, ?, ?, 'open', ?)
      ON CONFLICT (match_id) DO UPDATE SET play_round = excluded.play_round, status = 'open', deadline_at = excluded.deadline_at,
        time_min = NULL, resolved_team_id = NULL, resolved_by = NULL, resolved_at = NULL, message_channel_id = NULL, message_id = NULL,
+       thread_id = NULL, result_message_id = NULL, postpone_requested_by = NULL, postpone_requested_at = NULL, postpone_requested_user = NULL,
        opened_at = ${NOW}`,
   );
   const clear = db.prepare("DELETE FROM match_proposals WHERE match_id = ?");
@@ -301,6 +321,113 @@ export function resolvePostpone(db: Database, matchId: number, teamId: number, u
 
 export function setSchedulingMessage(db: Database, matchId: number, channelId: string, messageId: string): void {
   db.prepare("UPDATE match_scheduling SET message_channel_id = ?, message_id = ? WHERE match_id = ?").run(channelId, messageId, matchId);
+}
+
+export function setSchedulingThread(db: Database, matchId: number, threadId: string): void {
+  db.prepare("UPDATE match_scheduling SET thread_id = ? WHERE match_id = ?").run(threadId, matchId);
+}
+
+export function setForfeitResultMessage(db: Database, matchId: number, messageId: string | null): void {
+  db.prepare("UPDATE match_scheduling SET result_message_id = ? WHERE match_id = ?").run(messageId, matchId);
+}
+
+/** Karşılıklı erteleme talebi (yalnızca açık maç, bekleyen talep yokken). */
+export function requestPostpone(db: Database, matchId: number, teamId: number, by: string, now: Date): boolean {
+  const r = db
+    .prepare(
+      `UPDATE match_scheduling SET postpone_requested_by = ?, postpone_requested_at = ?, postpone_requested_user = ?
+       WHERE match_id = ? AND status = 'open' AND postpone_requested_by IS NULL`,
+    )
+    .run(teamId, now.toISOString(), by, matchId);
+  return r.changes === 1;
+}
+
+export function clearPostponeRequest(db: Database, matchId: number): void {
+  db.prepare("UPDATE match_scheduling SET postpone_requested_by = NULL, postpone_requested_at = NULL, postpone_requested_user = NULL WHERE match_id = ?").run(matchId);
+}
+
+/** Bekleyen erteleme talepleri (süre kontrolü için). */
+export function listPendingPostponeRequests(db: Database): MatchScheduling[] {
+  const rows = db.prepare(`SELECT ${COLUMNS} FROM match_scheduling WHERE status = 'open' AND postpone_requested_by IS NOT NULL ORDER BY match_id`).all() as unknown as Row[];
+  return rows.map(toScheduling);
+}
+
+/**
+ * Karşılıklı erteleme (rakip kabul etti): maç sıradaki haftaya kayar, KİMSENİN hakkı düşmez. Ertelenmiş maç tekrar ertelenemez.
+ */
+export function resolveMutualPostpone(db: Database, matchId: number, acceptedBy: string): boolean {
+  db.exec("BEGIN");
+  try {
+    const m = db
+      .prepare("SELECT round, COALESCE(play_round, round) AS play_round FROM matches WHERE id = ? AND status = 'scheduled'")
+      .get(matchId) as { round: number; play_round: number } | undefined;
+    if (!m || m.play_round > m.round) {
+      db.exec("ROLLBACK");
+      return false;
+    }
+    const r = db
+      .prepare(
+        `UPDATE match_scheduling SET status = 'postponed', resolved_team_id = postpone_requested_by, resolved_by = ?, resolved_at = ${NOW}
+         WHERE match_id = ? AND status = 'open' AND postpone_requested_by IS NOT NULL`,
+      )
+      .run(acceptedBy, matchId);
+    if (r.changes !== 1) {
+      db.exec("ROLLBACK");
+      return false;
+    }
+    db.prepare("UPDATE matches SET play_round = ? WHERE id = ?").run(m.play_round + 1, matchId);
+    db.exec("COMMIT");
+    return true;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/**
+ * Yetkili: hükmeni geri al. Maç yeniden oynanmamış (skorsuz); saat ayarlaması haftası hâlâ açıksa 'open', değilse 'expired';
+ * kaptanın verdiği hükmense hak iade edilir. Hükmenle bitmemiş maçta false.
+ */
+export function undoForfeit(db: Database, matchId: number, weekStillOpen: boolean): boolean {
+  db.exec("BEGIN");
+  try {
+    const m = db.prepare("UPDATE matches SET status = 'scheduled', home_score = NULL, away_score = NULL WHERE id = ? AND status = 'forfeit'").run(matchId);
+    if (m.changes !== 1) {
+      db.exec("ROLLBACK");
+      return false;
+    }
+    db.prepare(
+      `UPDATE match_scheduling SET status = ?, resolved_team_id = NULL, resolved_by = NULL, resolved_at = NULL, result_message_id = NULL
+       WHERE match_id = ? AND status = 'forfeit'`,
+    ).run(weekStillOpen ? "open" : "expired", matchId);
+    db.prepare("DELETE FROM team_rights_used WHERE match_id = ? AND kind = 'hukmen'").run(matchId);
+    db.exec("COMMIT");
+    return true;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/** Yetkili: ertelemeyi geri al (maç henüz sıradaki haftaya geçmemişken): play_round geri, hak iade, saat ayarlaması yeniden açık. */
+export function undoPostpone(db: Database, matchId: number, weekStillOpen: boolean): boolean {
+  db.exec("BEGIN");
+  try {
+    const m = db.prepare("UPDATE matches SET play_round = NULL WHERE id = ? AND status = 'scheduled' AND play_round IS NOT NULL AND play_round = round + 1").run(matchId);
+    if (m.changes !== 1) {
+      db.exec("ROLLBACK");
+      return false;
+    }
+    db.prepare(
+      `UPDATE match_scheduling SET status = ?, resolved_team_id = NULL, resolved_by = NULL, resolved_at = NULL WHERE match_id = ? AND status = 'postponed'`,
+    ).run(weekStillOpen ? "open" : "expired", matchId);
+    db.prepare("DELETE FROM team_rights_used WHERE match_id = ? AND kind = 'ertele'").run(matchId);
+    db.exec("COMMIT");
+    return true;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 /** Takımın devrede kullandığı hak sayısı (hükmen / erteleme). */

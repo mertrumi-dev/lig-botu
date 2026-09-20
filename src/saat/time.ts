@@ -13,6 +13,10 @@ export const TIME_SPAN_MIN = 6 * 60;
 export const DEADLINE_HOUR_TR = 20;
 export const EXTEND_WITHIN_MS = 30 * MINUTE_MS;
 export const EXTEND_BY_MS = 30 * MINUTE_MS;
+/** Rakip gelmedi: kesin saatten bu kadar sonra talep açılabilir (kullanıcı kararı 2026-09-20). */
+export const NOSHOW_WAIT_MS = 15 * MINUTE_MS;
+/** Karşılıklı erteleme talebi bu kadar cevapsız kalırsa tek taraflı erteleme (hak düşer). */
+export const POSTPONE_REQUEST_TTL_MS = 60 * MINUTE_MS;
 
 export const TIME_OPTIONS: readonly number[] = Array.from({ length: TIME_SPAN_MIN / TIME_STEP_MIN + 1 }, (_, i) => i * TIME_STEP_MIN);
 
@@ -45,6 +49,14 @@ export function scheduleDeadline(postedAt: Date, nextPostAt: Date | null): Date 
   if (candidate <= postedAt.getTime()) candidate += DAY_MS;
   if (nextPostAt && nextPostAt.getTime() < candidate) candidate = nextPostAt.getTime();
   return new Date(candidate);
+}
+
+/** Maçın kesin saati (mutlak): süre gününün 20:00'si (TR) + dakika. Süre 20:30'a uzatılmış olsa da taban 20:00'dir. */
+export function kickoffAt(deadlineAt: string, timeMin: number): Date {
+  const deadline = new Date(deadlineAt);
+  const local = new Date(deadline.getTime() + TR_OFFSET_MS);
+  const base = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), DEADLINE_HOUR_TR, 0, 0, 0) - TR_OFFSET_MS;
+  return new Date(base + timeMin * MINUTE_MS);
 }
 
 export type Settlement =
