@@ -1,4 +1,4 @@
-// "Rakip gelmedi" talepleri: maç saatinden 15 dk sonra kaptan oda ekran görüntüsüyle açar; rakip "Geldik / İtiraz" diyebilir;
+// "Rakip gelmedi" talepleri: maç saatinden NOSHOW_WAIT_MS (10 dk) sonra kaptan oda ekran görüntüsüyle açar; rakip "Geldik / İtiraz" diyebilir;
 // yetkili onaylarsa rakip hükmen (3-0) kaybeder (hak düşmez), reddederse maç normal devam eder. Maç başına tek açık talep (UNIQUE).
 
 import type { Database } from "./index.ts";

@@ -27,7 +27,7 @@ import type { MatchScheduling, Proposal } from "../db/scheduling.ts";
 import type { TeamRef } from "../discord/captain.ts";
 import { UI_COLORS } from "../discord/ui.ts";
 import { FORFEIT_RIGHTS_PER_HALF, FORFEIT_SCORE, POSTPONE_RIGHTS_PER_HALF } from "../lig/validation.ts";
-import { NOSHOW_WAIT_MS, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, TIME_OPTIONS, formatTime, kickoffAt } from "./time.ts";
+import { NOSHOW_WAIT_MIN, NOSHOW_WAIT_MS, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, TIME_OPTIONS, formatTime, kickoffAt } from "./time.ts";
 
 export const SAAT_IDS = {
   panel: (leagueId: number) => `saat:ayarla:${leagueId}`,
@@ -79,7 +79,7 @@ export interface MatchView {
   readonly noShowClaimOpen: boolean;
 }
 
-/** Kesin saat belli mi ve "rakip gelmedi" talebi açılabilir mi (saat + 15 dk geçti, sonuç bildirilmedi, açık talep yok). */
+/** Kesin saat belli mi ve "rakip gelmedi" talebi açılabilir mi (saat + bekleme süresi geçti, sonuç bildirilmedi, açık talep yok). */
 export function noShowAvailable(v: MatchView, now: Date): boolean {
   const s = v.scheduling;
   if ((s.status !== "agreed" && s.status !== "auto") || s.timeMin === null) return false;
@@ -410,7 +410,7 @@ export function buildNoShowMessage(v: MatchView, claim: NoShowClaim) {
     .setTitle(`🚫 Rakip gelmedi — ${v.home.name} 🆚 ${v.away.name}`)
     .setDescription(
       [
-        `**${claimant.name}**: rakip **${opp.name}** kararlaştırılan saatte${kickoff ? ` (${time(kickoff, TimestampStyles.ShortTime)})` : ""} 15 dakika beklendi, gelmedi.`,
+        `**${claimant.name}**: rakip **${opp.name}** kararlaştırılan saatte${kickoff ? ` (${time(kickoff, TimestampStyles.ShortTime)})` : ""} ${NOSHOW_WAIT_MIN} dakika beklendi, gelmedi.`,
         ...(claim.note ? [`Not: ${claim.note}`] : []),
         `**${opp.name}** kaptanları 10 dakika içinde **Geldik / İtiraz** diyebilir; yetkili ekran görüntüsüne bakıp karar verir.`,
         "",

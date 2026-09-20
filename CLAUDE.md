@@ -72,7 +72,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   sunucu geneli (Kanal Ayarla). Test: `seed:test -- --kaptan ID1,ID2` gerçek kullanıcıları sırayla test takımlarının C1'i yapar.
 - **Sonuç kanalı formatı** (kullanıcının elle yazdığı format, embed değil): `Ev <emoji> 3 – 1 <emoji> Dep`, boş satır, takım başına
   `<emoji> | Oyuncu ⚽⚽🅰️` satırları (KK satırı dahil), takımlar arası `– – – – – –`, altında `assets/brand/sonuc-cizgi.png`.
-  Ekran görüntüsü sonuç kanalına GİTMEZ. Hükmen ve süre sonu 0-0 maçlar da aynı formatta `( Hükmen )` / `( Sonuç bildirilmedi )`.
+  Ekran görüntüsü sonuç kanalına GİTMEZ. Hükmen ve süre sonu 0-0 maçlar da aynı formatta `( Hükmen )` / `( Sonuç bildirilmedi )` (hiç saat teklifi yapılmamışsa `( Saat önerisi yapılmadı )`).
   Takım emojisi: bot logodan sunucu emojisi oluşturur (İfadeleri Yönet izni gerekir; yoksa ad yalnız). Gol/asist/CS emojileri
   `/ayar emoji` ile (varsayılan ⚽ 🅰️ 🧤). KK videoları skor formunda değil, ayrı isteğe bağlı buton.
   **Onayı Geri Al** (onaylı kartta, yetkili): bildirim yeniden bekler, maç puan tablosundan düşer; Skoru Düzelt + Onayla ile sonuç
@@ -104,7 +104,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   arşiv; anlaşılan maç açık kalır. Hafta kapanınca hepsi arşivlenir. Konu açılamazsa (izin) kanala yazılır.
   **Karşılıklı erteleme:** Ertele → rakibe sorulur (`postpone_requested_*`); Kabul → iki tarafın da hakkı düşmez; Red ya da 1 saat
   cevapsız (ya da süre bitimi) → tek taraflı (hak düşer). Talep beklerken başka işlem yapılamaz.
-  **Rakip gelmedi:** kesin saat (`kickoffAt` = süre günü 20:00 + dakika) + 15 dk sonra, sonuç bildirilmemişse kaptan paneli/konudan
+  **Rakip gelmedi:** kesin saat (`kickoffAt` = süre günü 20:00 + dakika) + 10 dk sonra (TPL kural 1.4), sonuç bildirilmemişse kaptan paneli/konudan
   "Rakip Gelmedi" + oda ekran görüntüsü (zorunlu) → konuya kart (rakip "Geldik / İtiraz", yetkili "Hükmen Onayla / Reddet") →
   onayda rakip hükmen 3-0 (hak düşmez, `noshow_claims`). **Yetkili geri alma:** konunun kapanış mesajında "Hükmeni Geri Al" /
   "Ertelemeyi Geri Al" (hak iade, sonuç mesajı silinir; erteleme geri alma yalnızca asıl hafta açıkken).

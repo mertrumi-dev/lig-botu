@@ -8,7 +8,7 @@ import type { Guild } from "discord.js";
 import { forfeitDueMatches, listLeaguesDueForPost, markPosted, type League } from "../db/leagues.ts";
 import { listMatches, listMatchesPlayedIn, maxRound } from "../db/matches.ts";
 import { applyResultDeadline } from "../db/reports.ts";
-import { openScheduling } from "../db/scheduling.ts";
+import { findScheduling, listProposals, openScheduling, type MatchScheduling } from "../db/scheduling.ts";
 import { getGuildSettings } from "../db/settings.ts";
 import { postKings } from "../istatistik/post.ts";
 import { checkForfeitAlerts } from "./alerts.ts";
@@ -51,12 +51,18 @@ export function startScheduler(ctx: AppContext): void {
   void runDuePosts(ctx); // açılışta kaçanları telafi et
 }
 
+/** Bildirilmeyen maçın sonuç notu: saat ayarlamasında hiç teklif yapılmadıysa "Saat önerisi yapılmadı", yoksa "Sonuç bildirilmedi". (saf) */
+export function unreportedNote(scheduling: Pick<MatchScheduling, "status"> | null, proposalCount: number): string {
+  return scheduling?.status === "expired" && proposalCount === 0 ? "Saat önerisi yapılmadı" : "Sonuç bildirilmedi";
+}
+
 /** Otomatik kararlaşan (hükmen / süre sonu 0-0) maçları sonuç kanalına yazar; `wasScheduled` içinden artık scheduled olmayanlar. */
-async function announceDecided(ctx: AppContext, guild: Guild, leagueId: number, playRound: number, wasScheduled: ReadonlySet<number>, note: string): Promise<void> {
+async function announceDecided(ctx: AppContext, guild: Guild, leagueId: number, playRound: number, wasScheduled: ReadonlySet<number>, note: string | "unreported"): Promise<void> {
   const settings = getGuildSettings(ctx.db, guild.id);
   for (const m of listMatchesPlayedIn(ctx.db, leagueId, playRound)) {
     if (!wasScheduled.has(m.id) || m.status === "scheduled" || m.homeScore === null || m.awayScore === null) continue;
-    const r = await postResultMessage(ctx, guild, settings, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note });
+    const text = note === "unreported" ? unreportedNote(findScheduling(ctx.db, m.id), listProposals(ctx.db, m.id).length) : note;
+    const r = await postResultMessage(ctx, guild, settings, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note: text });
     if (r.warning) log.warn("Otomatik sonuç yayınlanamadı", { leagueId, matchId: m.id, warning: r.warning });
   }
 }
@@ -111,7 +117,7 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
     const drawn = applyResultDeadline(ctx.db, league.id, league.lastPostedRound);
     if (drawn > 0) {
       log.info("Sonucu bildirilmeyen maçlar 0-0 (puansız) yazıldı", { leagueId: league.id, round: league.lastPostedRound, drawn });
-      await announceDecided(ctx, guild, league.id, league.lastPostedRound, before, "Sonuç bildirilmedi");
+      await announceDecided(ctx, guild, league.id, league.lastPostedRound, before, "unreported");
       for (const m of listMatchesPlayedIn(ctx.db, league.id, league.lastPostedRound)) {
         if (before.has(m.id) && m.unreported) await checkForfeitAlerts(ctx, guild, m.id, [m.homeTeamId, m.awayTeamId]);
       }

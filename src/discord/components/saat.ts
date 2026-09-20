@@ -3,7 +3,7 @@
 // customId'ler: saat:ayarla:<lig> | saat:teklif:<maç> | saat:teklifform:<maç> | saat:kabul:<maç>:<teklif>
 //               saat:hukmen:<maç> | saat:hukmenonay:<maç> | saat:ertele:<maç> | saat:erteleonay:<maç>
 // Yalnızca iki takımın C1/C2 kaptanları işlem yapar; süre dolunca (20:00 / 20:30) butonlar kapanır, karar scheduler'da verilir.
-// Ek akışlar (2026-09-20): karşılıklı erteleme (rakibe sor; kabul → hak düşmez, red/1 saat → tek taraflı), rakip gelmedi (kesin saat + 15 dk,
+// Ek akışlar (2026-09-20): karşılıklı erteleme (rakibe sor; kabul → hak düşmez, red/1 saat → tek taraflı), rakip gelmedi (kesin saat + bekleme süresi,
 // oda ekran görüntüsü, yetkili onayı → hükmen, hak düşmez), yetkili hükmen/erteleme geri alma. Mesajlar maçın konusuna (thread) düşer.
 
 import { TimestampStyles, time, type ActionRowBuilder, type ButtonBuilder, type ButtonInteraction, type EmbedBuilder, type MessageComponentInteraction, type ModalSubmitInteraction } from "discord.js";
@@ -20,7 +20,7 @@ import { FORFEIT_RIGHTS_PER_HALF, FORFEIT_SCORE, POSTPONE_RIGHTS_PER_HALF } from
 import { log } from "../../logger.ts";
 import { afterForfeit, applyAuto, applyUnilateralPostpone, closeProposalMessage, deleteForfeitResult, finishMatchThread, postDailyMatch, postForfeitResult, sendProposalMessage, sendToMatch } from "../../saat/flow.ts";
 import { loadMatchView, loadTeamViews } from "../../saat/state.ts";
-import { EXTEND_BY_MS, EXTEND_WITHIN_MS, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, formatTime, middleTime, parseTimeOption } from "../../saat/time.ts";
+import { EXTEND_BY_MS, EXTEND_WITHIN_MS, NOSHOW_WAIT_MIN, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, formatTime, middleTime, parseTimeOption } from "../../saat/time.ts";
 import { AttachmentBuilder } from "discord.js";
 import {
   SAAT_FIELDS,
@@ -323,7 +323,7 @@ async function requireNoShowCaptain(interaction: Replyable, ctx: AppContext, mat
   if (!cap) reject = NOT_CAPTAIN;
   else if (!view) reject = msg.error("Maç bulunamadı.");
   else if (view.match.homeTeamId !== cap.teamId && view.match.awayTeamId !== cap.teamId) reject = msg.error("Bu maç senin takımının maçı değil.", "Yetki yok");
-  else if (!noShowAvailable(view, new Date())) reject = msg.error("Talep açılamaz: maç saati kesinleşmiş ve üzerinden 15 dakika geçmiş olmalı; sonuç bildirilmiş ya da açık talep olmamalı.", "Rakip gelmedi");
+  else if (!noShowAvailable(view, new Date())) reject = msg.error(`Talep açılamaz: maç saati kesinleşmiş ve üzerinden ${NOSHOW_WAIT_MIN} dakika geçmiş olmalı; sonuç bildirilmiş ya da açık talep olmamalı.`, "Rakip gelmedi");
   if (reject || !cap || !view) {
     await respond(interaction, reject ?? NOT_CAPTAIN);
     return null;

@@ -72,7 +72,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   Ver** / **Ertele** (ertelenen maçta ve son haftada Ertele yok). Teklif gönderen takım, rakip yanıtlayana kadar o maçta işlem yapamaz (sıra rakipte). Takım başına 3 teklif; ikisi de biterse ilk tekliflerin ortası (15 dk'ya
   yuvarlanır). Kabul veya ortalama → **günün maçları kanalına** "A - B / Maç saati: 23:00". Süre: paylaşım gününün **20:00**'si (TR);
   ilk teklif 19:30'dan sonra geldiyse **20:30**. Sürede: tek taraf teklif verdiyse cevapsız taraf **hükmen** kaybeder (3-0, sonuç
-  kanalına), iki taraf da verdiyse ortası, kimse vermediyse hiçbir şey (02:00'de sonuç bildirilmemişse 0-0). Hükmen Ver → veren takım
+  kanalına), iki taraf da verdiyse ortası, kimse vermediyse hiçbir şey (02:00'de sonuç bildirilmemişse 0-0; sonuç kanalında "Saat önerisi yapılmadı" notu). Hükmen Ver → veren takım
   3-0 kaybeder (sonuç kanalı); Ertele → günün maçlarına "ertelendi (X tarafından)", maç sıradaki haftaya kayar (o hafta iki maç; sonuç
   bildiriminde seçim çıkar), tekrar ertelenemez. Hükmen Ver / Ertele devre başına 3 hak; cevapsızlık hükmeni hak saymaz.
 - **Hükmen birikimi & canlı tablo:** bir devrede 3 / sezonda 4 hükmen+bildirmeme → yetkili kanalına "Takımı Kapat / Yok Say" kartı;
@@ -85,7 +85,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   düşer), skoru düzeltip yeniden onaylar; sonuç kanalındaki mesaj düzenlenir. Haftası kapanmış bir sonuç sonradan onaylanırsa o
   haftanın krallık görselleri yeniden atılır.
 - **Maç konuları, karşılıklı erteleme, rakip gelmedi:** her maç için saat kanalında konu (thread) açılır; teklifler orada. Ertele
-  → rakibe sorulur (kabul: hak düşmez; red/1 saat: tek taraflı). Kesin saatten 15 dk sonra gelmeyen rakibe karşı oda ekran görüntüsüyle
+  → rakibe sorulur (kabul: hak düşmez; red/1 saat: tek taraflı). Kesin saatten 10 dk sonra gelmeyen rakibe karşı oda ekran görüntüsüyle
   "Rakip Gelmedi" → yetkili onaylarsa 3-0 hükmen. Yetkili konudan hükmeni/ertelemeyi geri alabilir; lig kartında Telafi Günü ve
   "şimdi işlet/at/hesapla" araçları.
 - **Krallık (istatistik):** her gün fikstürle birlikte **krallık kanalına** (Kanal Ayarla → Maç kanalları) biten haftanın onaylı

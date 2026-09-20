@@ -119,11 +119,11 @@ describe("sıra kuralı (görünüm)", () => {
     const afterCounter = view([{ teamId: 1, timeMin: 180 }, { teamId: 2, timeMin: 240 }]);
     assert.equal(turnTeamId(afterCounter), 1);
   });
-  it("rakip gelmedi: kesin saat + 15 dk sonra, sonuç/açık talep yokken", () => {
+  it("rakip gelmedi: kesin saat + bekleme süresi (10 dk) sonra, sonuç/açık talep yokken", () => {
     const base = view([]);
     const agreed: MatchView = { ...base, scheduling: { ...base.scheduling, status: "agreed", timeMin: 180, deadlineAt: "2026-01-01T17:00:00.000Z" } };
     const kick = kickoffAt(agreed.scheduling.deadlineAt, 180).getTime();
-    assert.equal(noShowAvailable(agreed, new Date(kick + NOSHOW_WAIT_MS - 1000)), false, "15 dk dolmadı");
+    assert.equal(noShowAvailable(agreed, new Date(kick + NOSHOW_WAIT_MS - 1000)), false, "bekleme süresi dolmadı");
     assert.equal(noShowAvailable(agreed, new Date(kick + NOSHOW_WAIT_MS)), true);
     assert.equal(noShowAvailable({ ...agreed, reportExists: true }, new Date(kick + NOSHOW_WAIT_MS)), false);
     assert.equal(noShowAvailable({ ...agreed, noShowClaimOpen: true }, new Date(kick + NOSHOW_WAIT_MS)), false);

@@ -157,9 +157,20 @@ export function listArchives(db: Database, guildId: string, seasonNumber?: numbe
   }));
 }
 
+/** Kral satırları: aynı değerdekiler "A (T) & B (T) — 12" olarak tek satırda, sıra değere göre (TPL sezon sonu krallık biçimi). (saf) */
+export function leaderLines(rows: readonly ArchiveLeader[]): string {
+  const groups: Array<{ value: number; names: string[] }> = [];
+  for (const l of rows) {
+    const last = groups.at(-1);
+    if (last && last.value === l.value) last.names.push(`${l.name} (${l.team})`);
+    else groups.push({ value: l.value, names: [`${l.name} (${l.team})`] });
+  }
+  return groups.map((g, i) => `${i + 1}. ${g.names.join(" & ")} — ${g.value}`).join("\n") || "—";
+}
+
 export function buildArchiveEmbed(a: SeasonArchive): EmbedBuilder {
   const top = a.standings.slice(0, 5).map((r, i) => `${["🥇", "🥈", "🥉", "4.", "5."][i]} **${r.name}** — ${r.points} P (${r.won}G ${r.drawn}B ${r.lost}M, ${r.gf}-${r.ga})`);
-  const lead = (k: "goals" | "assists" | "cleanSheets") => a.leaders[k].map((l, i) => `${i + 1}. ${l.name} (${l.team}) — ${l.value}`).join("\n") || "—";
+  const lead = (k: "goals" | "assists" | "cleanSheets") => leaderLines(a.leaders[k]);
   const team = POSITION_KEYS.map((p) => `${POSITIONS[p].short}: ${a.seasonTeam[p] ? `${a.seasonTeam[p]!.name} (${a.seasonTeam[p]!.team})` : "—"}`).join(" · ");
   return new EmbedBuilder()
     .setColor(UI_COLORS.success)
