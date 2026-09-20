@@ -72,7 +72,12 @@ async function dispatch(
       return;
     }
 
-    // Autocomplete vb. şimdilik kullanılmıyor; sessizce geç.
+    if (interaction.isAutocomplete()) {
+      const command = commands.get(interaction.commandName);
+      if (command?.autocomplete) await command.autocomplete(interaction, ctx);
+      else await interaction.respond([]).catch(() => null);
+      return;
+    }
   } catch (err) {
     log.error("Interaction işlenirken hata", {
       err,

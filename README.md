@@ -30,6 +30,9 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - `/panel yetkili` — bulunulan kanala yetkili paneli (Oyuncu İsim/ID Güncelle, Takım Kadrosu Düzenle, Takım Adı / Logo, Lig Ayarla,
   Yetki Yönet, Yetkili Listesi, Kanal Ayarla, Kural Kartı, Zorunlu Transfer, Zorunlu Fesih).
 - `/ayar ana-yonetici ekle|cikar kullanici:@...` — bot yetkisi dağıtabilen kişiler; yalnızca sunucu sahibi kullanır.
+- `/profil [oyuncu:@kişi | isim:<ara>]` — oyuncu profili (Maçkolik düzeni): sezon istatistikleri, sezon bazında tablo, son
+  maçlar, transferler, kariyer, ödüller. Herkes kullanabilir; `isim` otomatik tamamlar.
+- `/takim [ad:<ara>]` — takım profili: puan durumu ve form, maçlar, istatistik (içerde/dışarda oranları), kadro, transfer, tarihçe.
 - `/basvuru ac sezon:<n>` — sezonu (yoksa) oluşturur ve takım başvurularını açar.
 - `/basvuru kapat` — başvuruları kapatır; bekleyenlerin tümü yetkili kanalına Onayla/Reddet ile düşer.
 - `/basvuru durum` — açık/kapalı durumu ve takım listesi.

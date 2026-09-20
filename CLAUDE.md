@@ -149,6 +149,15 @@ bot aynı anda yalnızca bir makinede çalışır.
   (sezonun onaylı takımları); takımı varsa önce oradan zorunlu fesih (kaptan hariç), bekleyen talebi iptal, hedefe girer ('forced',
   onaylı); mesajlar kaynak/hedef takımın liginin fesih/transfer kanalına, takım ligde değilse yalnızca uyarı. Fesihte kadro 4'ün altına
   düşebilir (kartta ⚠️; kapatma kararı yetkilinin). Transfer edilebilir = bu sezon takımsız (feshedilmiş ya da hiç takımı olmamış).
+- **Profiller (2026-09-20; "birebir Maçkolik"):** `/profil [oyuncu|isim]` ve `/takim [ad]` herkese açık; `isim`/`ad` otomatik tamamlama
+  (dispatcher artık `isAutocomplete` yönlendirir; `SlashCommand.autocomplete?`). Düzen arsiv.mackolik.com sayfalarından: oyuncu →
+  başlık (mevki : takım / lig, kayıt, "N KARİYER MAÇI"), "Lig N. Sezon İstatistikleri" (Maç Gol Asist CS Gol/M, G-B-M, maçın adamı,
+  haftanın takımı), İstatistik — Sezon Bazında (+TOPLAM), Kulüp Kariyeri, Maçları (son 8), Transferler, Kariyer (sezon → takım),
+  Kupalar/Ödüller; takım → başlık (lig, kaptanlar, kuruluş, kadro), Puan Durumu + Form (🟩🟨🟥), Maçlar (Sonuçlar/Fikstür, G/B/M),
+  İstatistik (Maç Sonucu Oranları toplam/içerde/dışarda, gol/M, CS, hükmen, en farklı), Kadro (Poz/Ad/Maç/Gol/Asist/CS), Transfer
+  (Gelen/Giden), Tarihçe (aynı `name_key` ile geçmiş sezon arşivleri, tüm zamanlar gol kralları). **"Maç" sayısı**: kadro listesi
+  tutulmadığından oyuncu kadrodayken takımının oynadığı (played/forfeit) maçlar — kadro aralığı transfer/fesih tarihleriyle,
+  maç tarihi `match_scheduling.deadline_at` (yoksa bildirim tarihi); kart altbilgisinde yazar. Kod: `src/profil/{data,view}.ts`.
 
 ## Sunucu (2026-09-18'den itibaren bot burada çalışır)
 

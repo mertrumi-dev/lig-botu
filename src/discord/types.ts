@@ -1,6 +1,7 @@
 // Discord katmanının ortak tipleri.
 
 import type {
+  AutocompleteInteraction,
   ChatInputCommandInteraction,
   Client,
   MessageComponentInteraction,
@@ -22,6 +23,8 @@ export interface SlashCommand {
   /** Discord'a kaydedilecek komut tanımı (isim, açıklama, seçenekler, izinler). */
   readonly data: RESTPostAPIChatInputApplicationCommandsJSONBody;
   execute(interaction: ChatInputCommandInteraction<"cached">, ctx: AppContext): Promise<void>;
+  /** Otomatik tamamlama (autocomplete seçenekleri olan komutlar). En fazla 25 öneri; 3 sn içinde cevap. */
+  autocomplete?(interaction: AutocompleteInteraction<"cached">, ctx: AppContext): Promise<void>;
 }
 
 /**
