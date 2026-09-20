@@ -27,8 +27,8 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - `/panel kayit` — bulunulan kanala "Lige Kayıt Ol" butonu.
 - `/panel takim` — bulunulan kanala "Takım Başvurusu Yap" / "Başvurumu Düzenle" butonları.
 - `/panel mac` — bulunulan kanala "Maç Sonucu Bildir" butonu (haftalık fikstür mesajında da bulunur).
-- `/panel yetkili` — bulunulan kanala yetkili paneli (Oyuncu İsim/ID Güncelle, Takım Kadrosu Düzenle, Lig Ayarla, Yetki Yönet,
-  Yetkili Listesi, Kanal Ayarla).
+- `/panel yetkili` — bulunulan kanala yetkili paneli (Oyuncu İsim/ID Güncelle, Takım Kadrosu Düzenle, Takım Adı / Logo, Lig Ayarla,
+  Yetki Yönet, Yetkili Listesi, Kanal Ayarla, Kural Kartı, Zorunlu Transfer, Zorunlu Fesih).
 - `/ayar ana-yonetici ekle|cikar kullanici:@...` — bot yetkisi dağıtabilen kişiler; yalnızca sunucu sahibi kullanır.
 - `/basvuru ac sezon:<n>` — sezonu (yoksa) oluşturur ve takım başvurularını açar.
 - `/basvuru kapat` — başvuruları kapatır; bekleyenlerin tümü yetkili kanalına Onayla/Reddet ile düşer.
@@ -98,6 +98,14 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   "Rakip Gelmedi" → yetkili onaylarsa 3-0 hükmen. Yetkili konudan hükmeni/ertelemeyi geri alabilir; lig kartında Telafi Günü ve
   "şimdi işlet/at/hesapla" araçları. Taraflar anlaşamazsa yetkili konudaki **Saat Ata (yetkili)** ile saati doğrudan belirler
   (kaptan teklifleri yerine geçer; günün maçlarına "saat yetkili tarafından belirlendi" notuyla düşer).
+- **Transfer sistemi:** lig kartında **Transfer Dönemini Başlat** (ligin transfer kanalı ayarlı olmalı: lig kartı → Kanallar →
+  Transfer kanalları). Transfer kanalına butonlu mesaj düşer: kaptanlar **Oyuncu Transfer Et** (kayıtlı ve takımsız oyuncu seçilir;
+  talep kanala "X, A takımına transfer edildi" kartı olarak düşer; kaptan **Transferi İptal Et**, yetkili **Onayla / Reddet**; onayda
+  oyuncu kadroya girer ve takım rolü verilir) ve **Oyuncu Feshle** (kadrosundaki oyuncu çıkarılır, takım rolü alınır, fesih kanalına
+  düşer); oyuncular **Kendini Feshle** (onay adımıyla takımdan ayrılır). Takımı olan oyuncu transfer edilemez; kaptanlar feshedilemez;
+  kadro en fazla 7 (bekleyen transferler dahil). **Transfer Dönemini Kapat**: bekleyen transfer varsa kapanmaz. Yetkili panelinde
+  **Zorunlu Transfer / Zorunlu Fesih** (kadro düzenleme yetkisi): sezon içinde de kullanılır; oyuncu takımı varsa önce oradan
+  feshedilir, hedef takıma girer; mesajlar ilgili ligin transfer/fesih kanalına yansır.
 - **Krallık (istatistik):** her gün fikstürle birlikte ligin **krallık kanalına** (lig kartı → Kanallar; isteğe bağlı ayrı
   "haftanın oyuncusu" ve "haftanın takımı" kanalları ayarlanırsa maçın adamı / haftanın takımı oraya düşer) biten haftanın onaylı
   sonuçlarından üç görsel grubu: Gol / Asist / CS Kralı (sezon toplamı, ilk 3), **Maçın Adamı** (haftanın en çok gol+asist+CS yapanı,

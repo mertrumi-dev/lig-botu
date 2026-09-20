@@ -28,7 +28,7 @@ bot aynı anda yalnızca bir makinede çalışır.
 - SQLite `node:sqlite`, tek dosya `data/lig.sqlite`; sıralı migration'lar `src/db/migrations.ts` (uygulanmış migration değiştirilmez,
   yenisi eklenir). Resimler `data/uploads/`.
 - Discord: yalnızca `Guilds` intent; tek `interactionCreate` dispatcher (`src/discord/interactions.ts`); komutlar isme, buton/form'lar
-  customId önekine göre (`kayit`, `takim`, `yetkili`, `lig`, `mac`, `saat`, `itiraz`). Tüm mesajlar `src/discord/ui.ts` embed kartları. Yetkili komut cevapları
+  customId önekine göre (`kayit`, `takim`, `yetkili`, `lig`, `mac`, `saat`, `itiraz`, `kimlik`, `transfer`). Tüm mesajlar `src/discord/ui.ts` embed kartları. Yetkili komut cevapları
   herkese açık; oyuncuya dönenler ve panel/buton cevapları kişiye özel; asıl kayıt log kanalına (`src/discord/audit.ts`).
 - Komut kaydı: sunucuda deploy scripti komut dosyaları değişince otomatik yapar; yerelde `npm run deploy`. Çalıştırma `npm start` (yalnız sunucuda). Test `npm test`, tip `npm run check`.
   Test verisi: `npm run seed:test` / `-- --temizle`.
@@ -136,6 +136,19 @@ bot aynı anda yalnızca bir makinede çalışır.
   Onay bekleyen bildirimlerin istatistikleri o günün görsellerine girmez (sonuç sistemiyle aynı mantık). 4v4: takım ilk 4 + yedekler.
   **Kanallar (2026-09-20):** lig kartı → Kanallar → Krallık kanalları: krallık (zorunlu) + isteğe bağlı haftanın oyuncusu
   (`leagues.potw_channel_id`) ve haftanın takımı (`leagues.totw_channel_id`) kanalları (TPL'deki ayrı kanallar); boşsa hepsi krallık kanalına.
+- **Transfer sistemi (kullanıcı spec'i 2026-09-20; migration 26):** lig kartında **Transfer Dönemini Başlat / Kapat** (ana yönetici;
+  bekleyen ve aktif ligde; ligin **transfer kanalı** ayarlı olmalı — lig kartı → Kanallar → Transfer kanalları; fesih kanalı isteğe bağlı,
+  boşsa transfer kanalı). Açılınca transfer kanalına takım rolleri etiketli, 3 butonlu mesaj (`leagues.transfer_open/transfer_message_id`):
+  **Oyuncu Transfer Et** (C1/C2; Discord kişi seçici → kayıtlı ve **takımsız** oyuncu; takımı olan oyuncu transfer edilemez, önce
+  feshedilmeli) → `transfers` (pending; oyuncu başına tek bekleyen; kadro mevcut+bekleyen ≤ 7) → kanala "X, A takımına transfer edildi"
+  kartı: kaptan **Transferi İptal Et**, yetkili **Onayla / Reddet** (`isStaff`); onayda tek işlemde (hâlâ takımsız, kadro < 7) kadroya
+  'player' girer ve takım rolü verilir. **Oyuncu Feshle** (C1/C2, kendi kadrosu, yalnızca 'player'; kaptan feshedilemez) ve **Kendini
+  Feshle** (oyuncu, onay adımı; kaptanlar yapamaz) → `releases` (kadrodan çıkar), takım rolü alınır, fesih kanalına kart. Dönem
+  kapanırken bekleyen transfer varsa kapanmaz (liste gösterilir); kapanınca açılış mesajının butonları kalkar, kapanış mesajı düşer.
+  **Zorunlu transfer / zorunlu fesih** (yetkili paneli; yetki `takim-duzenle`; sezon içinde de, dönemden bağımsız): oyuncu + hedef takım
+  (sezonun onaylı takımları); takımı varsa önce oradan zorunlu fesih (kaptan hariç), bekleyen talebi iptal, hedefe girer ('forced',
+  onaylı); mesajlar kaynak/hedef takımın liginin fesih/transfer kanalına, takım ligde değilse yalnızca uyarı. Fesihte kadro 4'ün altına
+  düşebilir (kartta ⚠️; kapatma kararı yetkilinin). Transfer edilebilir = bu sezon takımsız (feshedilmiş ya da hiç takımı olmamış).
 
 ## Sunucu (2026-09-18'den itibaren bot burada çalışır)
 

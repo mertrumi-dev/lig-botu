@@ -34,11 +34,16 @@ export interface League {
   readonly potwChannelId: string | null;
   readonly totwChannelId: string | null;
   readonly announceChannelId: string | null;
+  /** Transfer sistemi: transfer ve fesih kanalları; dönem açık mı; kanaldaki butonlu mesaj */
+  readonly transferChannelId: string | null;
+  readonly releaseChannelId: string | null;
+  readonly transferOpen: boolean;
+  readonly transferMessageId: string | null;
 }
 
 export type LeagueChannelKey =
   | "resultReviewChannelId" | "resultsChannelId" | "scheduleChannelId" | "dailyMatchesChannelId"
-  | "kingsChannelId" | "potwChannelId" | "totwChannelId" | "announceChannelId";
+  | "kingsChannelId" | "potwChannelId" | "totwChannelId" | "announceChannelId" | "transferChannelId" | "releaseChannelId";
 
 const CHANNEL_COLUMN: Record<LeagueChannelKey, string> = {
   resultReviewChannelId: "result_review_channel_id",
@@ -49,6 +54,8 @@ const CHANNEL_COLUMN: Record<LeagueChannelKey, string> = {
   potwChannelId: "potw_channel_id",
   totwChannelId: "totw_channel_id",
   announceChannelId: "announce_channel_id",
+  transferChannelId: "transfer_channel_id",
+  releaseChannelId: "release_channel_id",
 };
 
 interface Row {
@@ -75,11 +82,16 @@ interface Row {
   potw_channel_id: string | null;
   totw_channel_id: string | null;
   announce_channel_id: string | null;
+  transfer_channel_id: string | null;
+  release_channel_id: string | null;
+  transfer_open: number;
+  transfer_message_id: string | null;
 }
 
 const COLUMNS =
   "id, guild_id, season_id, name, team_count, fixture_channel_id, standings_channel_id, status, created_by, started_at, next_post_at, last_posted_round, live_standings_message_id, finished_at, created_at, " +
-  "result_review_channel_id, results_channel_id, schedule_channel_id, daily_matches_channel_id, kings_channel_id, potw_channel_id, totw_channel_id, announce_channel_id";
+  "result_review_channel_id, results_channel_id, schedule_channel_id, daily_matches_channel_id, kings_channel_id, potw_channel_id, totw_channel_id, announce_channel_id, " +
+  "transfer_channel_id, release_channel_id, transfer_open, transfer_message_id";
 
 function toLeague(row: Row): League {
   return {
@@ -106,7 +118,22 @@ function toLeague(row: Row): League {
     potwChannelId: row.potw_channel_id,
     totwChannelId: row.totw_channel_id,
     announceChannelId: row.announce_channel_id,
+    transferChannelId: row.transfer_channel_id,
+    releaseChannelId: row.release_channel_id,
+    transferOpen: row.transfer_open === 1,
+    transferMessageId: row.transfer_message_id,
   };
+}
+
+/** Transfer dönemini açar/kapatır (bitmemiş lig). Açarken kanal mesajı ID'si yazılır; kapatınca korunur (mesaj düzenlenir). */
+export function setTransferWindow(db: Database, id: number, open: boolean, messageId: string | null = null): boolean {
+  const r = db
+    .prepare(
+      `UPDATE leagues SET transfer_open = ?, transfer_message_id = COALESCE(?, transfer_message_id), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       WHERE id = ? AND status != 'finished' AND transfer_open = ?`,
+    )
+    .run(open ? 1 : 0, messageId, id, open ? 0 : 1);
+  return r.changes > 0;
 }
 
 /** Lige özel kanalları günceller (yalnızca verilen anahtarlar; bitmiş ligde değişmez). */

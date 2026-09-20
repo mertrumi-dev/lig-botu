@@ -25,6 +25,7 @@ import { POSITIONS, POSITION_KEYS } from "../kayit/positions.ts";
 import { GAME_NAME_MAX } from "../kayit/validation.ts";
 import { LOGO_MAX_BYTES, PLAYERS_MAX, PLAYERS_MIN, TEAM_NAME_MAX, TEAM_NAME_MIN } from "../takim/validation.ts";
 import { LIG_IDS } from "../lig/panel.ts";
+import { TRANSFER_IDS } from "../transfer/view.ts";
 import { CHANNEL_SETTINGS } from "./channels.ts";
 import { PERMISSIONS, PERMISSION_KEYS } from "./permissions.ts";
 
@@ -80,6 +81,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         "📡 **Kanal Ayarla** — sunucu geneli kanallar: yetkili, log, ID, kurallar *(yalnızca ana yönetici)*. Maç, krallık ve duyuru kanalları her ligin kendi kartında (**Kanallar**).",
         "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, kanallarını ayarla, ligi başlat, kapat/arşivle *(yalnızca ana yönetici)*",
         "📜 **Kural Kartı** — kurallar kanalındaki sabit kural kartını atar/yeniler *(yalnızca ana yönetici)*",
+        `🛠️ **Zorunlu Transfer / Zorunlu Fesih** — sezon içinde de: oyuncuyu bir takıma zorla geçirir (takımı varsa önce feshedilir) ya da takımından çıkarır; transfer/fesih kanalına yansır *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         "",
         "Yetkisi olmayan kişi butona bastığında **Yetki yok** görür.",
       ].join("\n"),
@@ -98,7 +100,11 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
     new ButtonBuilder().setCustomId(YETKILI_IDS.channels).setLabel("Kanal Ayarla").setEmoji("📡").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(YETKILI_IDS.rules).setLabel("Kural Kartı").setEmoji("📜").setStyle(ButtonStyle.Secondary),
   );
-  return { embeds: [embed], components: [actions, admin] };
+  const transfer = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(TRANSFER_IDS.forced).setLabel("Zorunlu Transfer").setEmoji("🛠️").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(TRANSFER_IDS.forcedRelease).setLabel("Zorunlu Fesih").setEmoji("📤").setStyle(ButtonStyle.Secondary),
+  );
+  return { embeds: [embed], components: [actions, admin, transfer] };
 }
 
 /** Oyuncu isim/ID/mevki formu: oyuncu seç; alanlar isteğe bağlı (boş bırakılan değişmez, en az biri dolu olmalı). */

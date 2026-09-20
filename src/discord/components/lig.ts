@@ -6,6 +6,7 @@
 //               lig:telafi:<id> | lig:telafionay:<id> (telafi günü) | lig:sureler:<id> | lig:simdiat:<id> | lig:simdiatonay:<id> | lig:krallik:<id> (yetkili araçları)
 //               lig:bitir:<id> | lig:bitironay:<id> (ligi kapat ve arşivle)
 //               lig:kanal:<id> | lig:kanalgrup:<id>:<grup> | lig:kanalform:<id>:<grup> (lige özel kanallar)
+//               lig:transferac:<id> | lig:transferkapat:<id> (transfer dönemi)
 
 import {
   ActionRowBuilder,
@@ -39,6 +40,7 @@ import {
   type LeagueInput,
 } from "../../db/leagues.ts";
 import { isLeagueChannelGroup, leagueChannelsOf, missingLeagueChannels, type LeagueChannelGroup } from "../../lig/channels.ts";
+import { closeTransferWindow, openTransferWindow } from "../../transfer/flow.ts";
 import { listMatches } from "../../db/matches.ts";
 import { getCurrentSeason, type Season } from "../../db/seasons.ts";
 import { findApplicationById, getRoster, listApplications } from "../../db/teams.ts";
@@ -131,6 +133,8 @@ export const ligHandler: ComponentHandler = {
     if (action === "kanal" && interaction.isButton() && Number.isInteger(leagueId)) return handleChannelsButton(interaction, ctx, leagueId);
     if (action === "kanalgrup" && interaction.isButton() && Number.isInteger(leagueId) && isLeagueChannelGroup(arg2)) return handleChannelsGroup(interaction, ctx, leagueId, arg2);
     if (action === "kanalform" && interaction.isModalSubmit() && Number.isInteger(leagueId) && isLeagueChannelGroup(arg2)) return handleChannelsForm(interaction, ctx, leagueId, arg2);
+    if (action === "transferac" && interaction.isButton() && Number.isInteger(leagueId)) return handleTransferWindow(interaction, ctx, leagueId, true);
+    if (action === "transferkapat" && interaction.isButton() && Number.isInteger(leagueId)) return handleTransferWindow(interaction, ctx, leagueId, false);
     if (action === "yoksay" && interaction.isButton() && Number.isInteger(leagueId) && Number.isInteger(teamArg)) {
       // Hükmen birikimi kartı: butonlar kalkar, kim yok saydı yazılır.
       await interaction.update({ components: [] });
@@ -481,6 +485,22 @@ async function handleChannelsForm(interaction: ModalSubmitInteraction<"cached">,
     actorId: interaction.user.id,
     lines: [`**Lig:** ${league.name} (#${league.id})`, ...changed, ...warnings.map((w) => `⚠️ ${w}`)],
   });
+}
+
+// ---------------------------------------------------------------- Transfer dönemi (ana yönetici)
+
+async function handleTransferWindow(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number, open: boolean): Promise<void> {
+  const league = findLeagueById(ctx.db, leagueId);
+  if (!league || league.guildId !== interaction.guildId) return void (await interaction.reply({ ...NOT_FOUND, ...EPHEMERAL }));
+  await interaction.deferReply(EPHEMERAL);
+  const r = open ? await openTransferWindow(ctx, interaction.guild, league, interaction.user.id) : await closeTransferWindow(ctx, interaction.guild, league, interaction.user.id);
+  if (!r.ok) return void (await interaction.editReply(msg.error(r.error, open ? "Transfer dönemi açılamadı" : "Transfer dönemi kapatılamadı")));
+  const fresh = findLeagueById(ctx.db, league.id)!;
+  const done = open
+    ? ui.success("Transfer dönemi açıldı", `Transfer kanalına butonlu mesaj atıldı: kaptanlar **Oyuncu Transfer Et / Oyuncu Feshle**, oyuncular **Kendini Feshle** kullanabilir. Talepler yetkili onayına düşer.`)
+    : ui.success("Transfer dönemi kapandı", "Transfer kanalındaki butonlar kapatıldı; kapanış mesajı atıldı.");
+  await interaction.editReply({ embeds: [withWarnings(done, r.warning ? [r.warning] : []), buildLeagueCard(fresh, leagueTeamViews(ctx, fresh.id))], components: buildLeagueCardButtons(fresh, leagueTeamViews(ctx, fresh.id).filter((v) => v.slotStatus === "closed").length) });
+  await audit(ctx, interaction.guild, { action: open ? "Transfer dönemi açıldı" : "Transfer dönemi kapandı", actorId: interaction.user.id, lines: [`**Lig:** ${league.name} (#${league.id})`] });
 }
 
 // ---------------------------------------------------------------- Takım kapat

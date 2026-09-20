@@ -5,11 +5,12 @@
 import { PermissionFlagsBits } from "discord.js";
 import type { League, LeagueChannelKey } from "../db/leagues.ts";
 
-export type LeagueChannelGroup = "mac" | "krallik";
+export type LeagueChannelGroup = "mac" | "krallik" | "transfer";
 
 export const LEAGUE_CHANNEL_GROUPS: Record<LeagueChannelGroup, { readonly label: string; readonly description: string }> = {
   mac: { label: "Maç kanalları", description: "Sonuç onay, sonuçlar, saat ayarlama, günün maçları, duyuru" },
   krallik: { label: "Krallık kanalları", description: "Krallık; isteğe bağlı ayrı haftanın oyuncusu / haftanın takımı" },
+  transfer: { label: "Transfer kanalları", description: "Transfer dönemi mesajı ve transferler; isteğe bağlı ayrı fesih kanalı" },
 };
 
 export interface LeagueChannelSetting {
@@ -36,6 +37,8 @@ export const LEAGUE_CHANNEL_SETTINGS: readonly LeagueChannelSetting[] = [
   { key: "kingsChannelId", group: "krallik", label: "Krallık kanalı", description: "Her gün fikstürle gol/asist/CS kralları; ayrı kanal yoksa maçın adamı ve haftanın takımı da.", needs: WITH_FILES },
   { key: "potwChannelId", group: "krallik", label: "Haftanın oyuncusu kanalı (isteğe bağlı)", description: "Maçın adamı görseli buraya düşer; boşsa krallık kanalına.", needs: WITH_FILES, optional: true },
   { key: "totwChannelId", group: "krallik", label: "Haftanın takımı kanalı (isteğe bağlı)", description: "Haftanın takımı görseli buraya düşer; boşsa krallık kanalına.", needs: WITH_FILES, optional: true },
+  { key: "transferChannelId", group: "transfer", label: "Transfer kanalı (isteğe bağlı)", description: "Transfer dönemi mesajı (butonlar) ve transfer talepleri; dönem açmak için gerekir.", needs: VIEW_SEND_EMBED, optional: true },
+  { key: "releaseChannelId", group: "transfer", label: "Fesih kanalı (isteğe bağlı)", description: "Fesihler buraya düşer; boşsa transfer kanalına.", needs: VIEW_SEND_EMBED, optional: true },
 ];
 
 export function leagueChannelsOf(group: LeagueChannelGroup): LeagueChannelSetting[] {
@@ -43,7 +46,7 @@ export function leagueChannelsOf(group: LeagueChannelGroup): LeagueChannelSettin
 }
 
 export function isLeagueChannelGroup(raw: string | undefined): raw is LeagueChannelGroup {
-  return raw === "mac" || raw === "krallik";
+  return raw === "mac" || raw === "krallik" || raw === "transfer";
 }
 
 /** Ligin ayarlanmamış zorunlu kanallarının etiketleri (lig başlatılamaz). (saf) */

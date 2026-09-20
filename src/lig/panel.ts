@@ -55,6 +55,9 @@ export const LIG_IDS = {
   kingsNow: (id: number) => `lig:krallik:${id}`,
   finish: (id: number) => `lig:bitir:${id}`,
   finishConfirm: (id: number) => `lig:bitironay:${id}`,
+  /** Transfer dönemi (lig kartı) */
+  transferOpen: (id: number) => `lig:transferac:${id}`,
+  transferClose: (id: number) => `lig:transferkapat:${id}`,
   /** Lige özel kanallar: grup seçici → form */
   channels: (id: number) => `lig:kanal:${id}`,
   channelsGroup: (id: number, group: LeagueChannelGroup) => `lig:kanalgrup:${id}:${group}`,
@@ -242,6 +245,7 @@ export function buildLeagueCard(league: League, teams: readonly LeagueTeamView[]
         `**Fikstür kanalı:** ${channelMention(league.fixtureChannelId)} · **Puan durumu kanalı:** ${channelMention(league.standingsChannelId)}`,
         leagueChannelsLine(league),
         `**Haklar:** her takım devre başına ${FORFEIT_RIGHTS_PER_HALF} hükmen, ${POSTPONE_RIGHTS_PER_HALF} erteleme`,
+        `**Transfer dönemi:** ${league.transferOpen ? "🟢 açık" : "🔴 kapalı"}`,
       ].join("\n"),
     )
     .setFooter({ text: "TPL Lig Botu" })
@@ -269,6 +273,9 @@ function leagueChannelsLine(league: League): string {
 
 export function buildLeagueCardButtons(league: League, closedSlots = 0): ActionRowBuilder<ButtonBuilder>[] {
   const channels = new ButtonBuilder().setCustomId(LIG_IDS.channels(league.id)).setLabel("Kanallar").setEmoji("📡").setStyle(ButtonStyle.Secondary);
+  const transfer = league.transferOpen
+    ? new ButtonBuilder().setCustomId(LIG_IDS.transferClose(league.id)).setLabel("Transfer Dönemini Kapat").setEmoji("🔒").setStyle(ButtonStyle.Danger)
+    : new ButtonBuilder().setCustomId(LIG_IDS.transferOpen(league.id)).setLabel("Transfer Dönemini Başlat").setEmoji("🔁").setStyle(ButtonStyle.Primary);
   if (league.status === "waiting") {
     return [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -276,6 +283,7 @@ export function buildLeagueCardButtons(league: League, closedSlots = 0): ActionR
         channels,
         new ButtonBuilder().setCustomId(LIG_IDS.start(league.id)).setLabel("Ligi Başlat").setEmoji("▶️").setStyle(ButtonStyle.Success),
       ),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(transfer),
     ];
   }
   if (league.status === "active") {
@@ -298,6 +306,7 @@ export function buildLeagueCardButtons(league: League, closedSlots = 0): ActionR
         new ButtonBuilder().setCustomId(LIG_IDS.kingsNow(league.id)).setLabel("Krallığı Yeniden Hesapla").setEmoji("📊").setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId(LIG_IDS.finish(league.id)).setLabel("Ligi Kapat ve Arşivle").setEmoji("🏁").setStyle(ButtonStyle.Success).setDisabled(league.nextPostAt !== null),
       ),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(transfer),
     ];
   }
   return [];

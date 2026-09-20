@@ -559,4 +559,49 @@ export const migrations: readonly Migration[] = [
         announce_channel_id      = (SELECT g.announce_channel_id      FROM guild_settings g WHERE g.guild_id = leagues.guild_id);
     `,
   },
+  {
+    id: 26,
+    name: "transfers",
+    sql: `
+      -- Transfer sistemi (2026-09-20): lig kartından transfer dönemi açılır/kapanır; transfer ve fesih kanalları lige özel.
+      ALTER TABLE leagues ADD COLUMN transfer_channel_id TEXT;
+      ALTER TABLE leagues ADD COLUMN release_channel_id TEXT;      -- fesih kanalı (boşsa transfer kanalı)
+      ALTER TABLE leagues ADD COLUMN transfer_open INTEGER NOT NULL DEFAULT 0 CHECK (transfer_open IN (0, 1));
+      ALTER TABLE leagues ADD COLUMN transfer_message_id TEXT;     -- transfer kanalındaki butonlu "dönem açık" mesajı
+
+      -- Transfer talepleri: kaptan → bekler → yetkili onaylar (kadroya girer) / reddeder; kaptan iptal edebilir.
+      -- 'forced' = yetkili zorunlu transferi (anında onaylı). Oyuncu başına tek bekleyen talep.
+      CREATE TABLE transfers (
+        id           INTEGER PRIMARY KEY,
+        league_id    INTEGER REFERENCES leagues (id) ON DELETE SET NULL,
+        season_id    INTEGER NOT NULL REFERENCES seasons (id),
+        team_id      INTEGER NOT NULL REFERENCES team_applications (id),
+        player_id    INTEGER NOT NULL REFERENCES players (id),
+        kind         TEXT NOT NULL CHECK (kind IN ('transfer', 'forced')),
+        status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+        requested_by TEXT NOT NULL,
+        decided_by   TEXT,
+        decided_at   TEXT,
+        message_id   TEXT,
+        created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE UNIQUE INDEX transfers_pending_player ON transfers (player_id) WHERE status = 'pending';
+      CREATE INDEX transfers_league_status ON transfers (league_id, status);
+
+      -- Fesihler: kaptan feshi, oyuncunun kendini feshi, yetkili zorunlu feshi. Kadro satırı silinir; kayıt burada kalır.
+      CREATE TABLE releases (
+        id          INTEGER PRIMARY KEY,
+        league_id   INTEGER REFERENCES leagues (id) ON DELETE SET NULL,
+        season_id   INTEGER NOT NULL REFERENCES seasons (id),
+        team_id     INTEGER NOT NULL REFERENCES team_applications (id),
+        player_id   INTEGER NOT NULL REFERENCES players (id),
+        kind        TEXT NOT NULL CHECK (kind IN ('captain', 'self', 'forced')),
+        released_by TEXT NOT NULL,
+        reason      TEXT,
+        message_id  TEXT,
+        created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE INDEX releases_player ON releases (player_id, id);
+    `,
+  },
 ];
