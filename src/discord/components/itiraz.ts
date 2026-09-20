@@ -86,7 +86,7 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
   if (files.length === 0 || files.length > DISPUTE_EVIDENCE_MAX) return void (await fail(`1-${DISPUTE_EVIDENCE_MAX} kanıt dosyası gerekli.`));
   if (!files.every((a) => isImageType(a.contentType) || isVideoType(a.contentType))) return void (await fail("Kanıt resim ya da video olmalı."));
   const settings = getGuildSettings(ctx.db, interaction.guildId);
-  if (!settings.resultReviewChannelId) return void (await fail("Maç sonuç onay kanalı ayarlı değil."));
+  if (!r.league.resultReviewChannelId) return void (await fail("Ligin maç sonuç onay kanalı ayarlı değil (lig kartı → Kanallar)."));
 
   const paths: string[] = [];
   const stamp = Date.now();
@@ -110,7 +110,7 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
   log.info("İtiraz açıldı", { disputeId: dispute.id, reportId, teamId: r.teamId, kind, by: interaction.user.id });
 
   const view = disputeView(ctx, dispute, r.report, r.league);
-  const threadWarning = await openDisputeThread(ctx, interaction.guild, settings.resultReviewChannelId, settings.staffRoleId, view, paths);
+  const threadWarning = await openDisputeThread(ctx, interaction.guild, r.league.resultReviewChannelId, settings.staffRoleId, view, paths);
   await refreshLiveStandings(ctx, interaction.guild, r.league.id);
   await interaction.editReply({
     embeds: [ui.success(`İtiraz #${dispute.id} açıldı`, `Onay kanalında itiraz konusu açıldı; iki takımın kaptanları ve yetkililer etiketlendi. Yetkili karar verene kadar maç puan tablosunda **itirazlı** görünür.${threadWarning ? `\n⚠️ ${threadWarning}` : ""}`)],

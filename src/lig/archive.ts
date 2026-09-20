@@ -201,9 +201,9 @@ export async function postSeasonSummary(ctx: AppContext, guild: Guild, league: L
     log.error("Sezon özeti gönderilemedi", { err, leagueId: league.id });
     warnings.push("Puan kanalına özet gönderilemedi.");
   }
-  if (settings.kingsChannelId) {
+  if (league.kingsChannelId) {
     try {
-      const channel = await guild.channels.fetch(settings.kingsChannelId);
+      const channel = await guild.channels.fetch(league.kingsChannelId);
       const totals = leagueTotals(ctx.db, league.id);
       if (channel && channel.isTextBased() && channel.isSendable()) {
         const files: AttachmentBuilder[] = [];

@@ -1,6 +1,6 @@
 // Yetkili paneli akışları. Bütün cevaplar kişiye özel; asıl kayıt log kanalına düşer (audit).
 // customId'ler: yetkili:yetki | yetkili:yetkiform | yetkili:liste | yetkili:oyuncu | yetkili:oyuncuform
-//               yetkili:takim | yetkili:takimsec | yetkili:takimform:<id> | yetkili:kanal | yetkili:kanal:<grup> | yetkili:kanalform:<grup>
+//               yetkili:takim | yetkili:takimsec | yetkili:takimform:<id> | yetkili:kanal | yetkili:kanalform (genel kanallar)
 //               yetkili:takimad | yetkili:takimadsec | yetkili:takimadform:<id> (takım adı / logo; onaylı takımda rol adı/ikonu, emoji ve duyuru)
 
 import {
@@ -44,7 +44,6 @@ import { validateRosterSelection } from "../../takim/validation.ts";
 import {
   YETKILI_FIELDS,
   YETKILI_IDS,
-  buildChannelGroupChooser,
   buildChannelsModal,
   buildPermissionModal,
   buildPlayerModal,
@@ -52,7 +51,8 @@ import {
   buildTeamIdentityModal,
   buildTeamPicker,
 } from "../../yetkili/panel.ts";
-import { channelSettingsOf, isChannelGroup, type ChannelGroup } from "../../yetkili/channels.ts";
+import { CHANNEL_SETTINGS } from "../../yetkili/channels.ts";
+import { findLeagueForTeam } from "../../db/leagues.ts";
 import { upsertRulesCard } from "../../kurallar/card.ts";
 import { MAIN_ADMIN, PERMISSION_KEYS, isPermission, permissionLabel } from "../../yetkili/permissions.ts";
 import { audit } from "../audit.ts";
@@ -86,9 +86,8 @@ export const yetkiliHandler: ComponentHandler = {
     if (action === "takimadsec" && interaction.isStringSelectMenu()) return handleTeamIdentitySelect(interaction, ctx);
     if (action === "takimadform" && interaction.isModalSubmit() && Number.isInteger(appId)) return handleTeamIdentityForm(interaction, ctx, appId);
     if (action === "kurallar" && interaction.isButton()) return handleRulesCard(interaction, ctx);
-    if (action === "kanal" && interaction.isButton() && arg === undefined) return handleChannelsButton(interaction, ctx);
-    if (action === "kanal" && interaction.isButton() && isChannelGroup(arg)) return handleChannelsGroup(interaction, ctx, arg);
-    if (action === "kanalform" && interaction.isModalSubmit() && isChannelGroup(arg)) return handleChannelsForm(interaction, ctx, arg);
+    if (action === "kanal" && interaction.isButton()) return handleChannelsButton(interaction, ctx);
+    if (action === "kanalform" && interaction.isModalSubmit()) return handleChannelsForm(interaction, ctx);
 
     log.warn("Geçersiz yetkili customId", { customId: interaction.customId, userId: interaction.user.id });
     await interaction.reply({ ...msg.error("Bu buton geçerli değil."), ...EPHEMERAL });
@@ -575,10 +574,13 @@ async function handleTeamIdentityForm(interaction: ModalSubmitInteraction<"cache
     }
     const captains = getRoster(ctx.db, fresh.id).filter((m) => m.role !== "player").map((m) => m.discordUserId);
     const logo = logoFile(ctx, fresh);
-    const w = await postAnnouncement(ctx, interaction.guild, {
-      ...buildTeamRenamedAnnouncement(app.name, { name: fresh.name, roleId: fresh.roleId, captainIds: captains }, { name: nameChanged, logo: Boolean(newLogo) }, logo?.name ?? null),
-      files: logo ? [logo.file] : [],
-    });
+    const league = findLeagueForTeam(ctx.db, fresh.seasonId, fresh.id);
+    const w = league
+      ? await postAnnouncement(ctx, interaction.guild, league, {
+          ...buildTeamRenamedAnnouncement(app.name, { name: fresh.name, roleId: fresh.roleId, captainIds: captains }, { name: nameChanged, logo: Boolean(newLogo) }, logo?.name ?? null),
+          files: logo ? [logo.file] : [],
+        })
+      : "Takım bu sezon bir ligde değil; duyuru atılmadı.";
     if (w) warnings.push(w);
   }
   await refreshTeamStaffCard(interaction, ctx, fresh, Boolean(newLogo));
@@ -617,18 +619,10 @@ async function handleChannelsButton(interaction: ButtonInteraction<"cached">, ct
     await interaction.reply({ ...MAIN_ADMIN_ONLY, ...EPHEMERAL });
     return;
   }
-  await interaction.reply({ ...buildChannelGroupChooser(), ...EPHEMERAL });
+  await interaction.showModal(buildChannelsModal(getGuildSettings(ctx.db, interaction.guildId)));
 }
 
-async function handleChannelsGroup(interaction: ButtonInteraction<"cached">, ctx: AppContext, group: ChannelGroup): Promise<void> {
-  if (!isMainAdmin(interaction.member, ctx.db)) {
-    await interaction.reply({ ...MAIN_ADMIN_ONLY, ...EPHEMERAL });
-    return;
-  }
-  await interaction.showModal(buildChannelsModal(getGuildSettings(ctx.db, interaction.guildId), group));
-}
-
-async function handleChannelsForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, group: ChannelGroup): Promise<void> {
+async function handleChannelsForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext): Promise<void> {
   const guildId = interaction.guildId;
   if (!isMainAdmin(interaction.member, ctx.db)) {
     await interaction.reply({ ...MAIN_ADMIN_ONLY, ...EPHEMERAL });
@@ -640,7 +634,7 @@ async function handleChannelsForm(interaction: ModalSubmitInteraction<"cached">,
   const lines: string[] = [];
   const changed: string[] = [];
   const warnings: string[] = [];
-  for (const s of channelSettingsOf(group)) {
+  for (const s of CHANNEL_SETTINGS) {
     const channel = interaction.fields.getSelectedChannels(s.key, false, [ChannelType.GuildText])?.first();
     if (!channel) continue;
     if (channel.id !== before[s.key]) {

@@ -449,7 +449,7 @@ async function handleUndoForfeit(interaction: ButtonInteraction<"cached">, ctx: 
   await interaction.deferUpdate();
   if (!undoForfeit(ctx.db, matchId, weekOpen)) return void (await interaction.followUp({ ...msg.info("Hükmen az önce geri alınmış."), ...EPHEMERAL }));
   log.info("Hükmen geri alındı", { matchId, by: interaction.user.id, weekOpen });
-  await deleteForfeitResult(ctx, interaction.guild, view.scheduling.resultMessageId);
+  await deleteForfeitResult(ctx, interaction.guild, league.id, view.scheduling.resultMessageId);
   await refreshLiveStandings(ctx, interaction.guild, league.id);
   const fresh = loadMatchView(ctx, matchId)!;
   await interaction.message.edit({ components: [] }).catch(() => null);

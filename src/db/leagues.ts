@@ -25,7 +25,31 @@ export interface League {
   /** Ligi Kapat ile kilitlendiği an */
   readonly finishedAt: string | null;
   readonly createdAt: string;
+  /** Lige özel kanallar (lig kartı → Kanallar); zorunlular ayarlanmadan lig başlatılamaz, isteğe bağlılar boş kalabilir. */
+  readonly resultReviewChannelId: string | null;
+  readonly resultsChannelId: string | null;
+  readonly scheduleChannelId: string | null;
+  readonly dailyMatchesChannelId: string | null;
+  readonly kingsChannelId: string | null;
+  readonly potwChannelId: string | null;
+  readonly totwChannelId: string | null;
+  readonly announceChannelId: string | null;
 }
+
+export type LeagueChannelKey =
+  | "resultReviewChannelId" | "resultsChannelId" | "scheduleChannelId" | "dailyMatchesChannelId"
+  | "kingsChannelId" | "potwChannelId" | "totwChannelId" | "announceChannelId";
+
+const CHANNEL_COLUMN: Record<LeagueChannelKey, string> = {
+  resultReviewChannelId: "result_review_channel_id",
+  resultsChannelId: "results_channel_id",
+  scheduleChannelId: "schedule_channel_id",
+  dailyMatchesChannelId: "daily_matches_channel_id",
+  kingsChannelId: "kings_channel_id",
+  potwChannelId: "potw_channel_id",
+  totwChannelId: "totw_channel_id",
+  announceChannelId: "announce_channel_id",
+};
 
 interface Row {
   id: number;
@@ -43,10 +67,19 @@ interface Row {
   live_standings_message_id: string | null;
   finished_at: string | null;
   created_at: string;
+  result_review_channel_id: string | null;
+  results_channel_id: string | null;
+  schedule_channel_id: string | null;
+  daily_matches_channel_id: string | null;
+  kings_channel_id: string | null;
+  potw_channel_id: string | null;
+  totw_channel_id: string | null;
+  announce_channel_id: string | null;
 }
 
 const COLUMNS =
-  "id, guild_id, season_id, name, team_count, fixture_channel_id, standings_channel_id, status, created_by, started_at, next_post_at, last_posted_round, live_standings_message_id, finished_at, created_at";
+  "id, guild_id, season_id, name, team_count, fixture_channel_id, standings_channel_id, status, created_by, started_at, next_post_at, last_posted_round, live_standings_message_id, finished_at, created_at, " +
+  "result_review_channel_id, results_channel_id, schedule_channel_id, daily_matches_channel_id, kings_channel_id, potw_channel_id, totw_channel_id, announce_channel_id";
 
 function toLeague(row: Row): League {
   return {
@@ -65,7 +98,32 @@ function toLeague(row: Row): League {
     liveStandingsMessageId: row.live_standings_message_id,
     finishedAt: row.finished_at,
     createdAt: row.created_at,
+    resultReviewChannelId: row.result_review_channel_id,
+    resultsChannelId: row.results_channel_id,
+    scheduleChannelId: row.schedule_channel_id,
+    dailyMatchesChannelId: row.daily_matches_channel_id,
+    kingsChannelId: row.kings_channel_id,
+    potwChannelId: row.potw_channel_id,
+    totwChannelId: row.totw_channel_id,
+    announceChannelId: row.announce_channel_id,
   };
+}
+
+/** Lige özel kanalları günceller (yalnızca verilen anahtarlar; bitmiş ligde değişmez). */
+export function setLeagueChannels(db: Database, id: number, patch: Partial<Record<LeagueChannelKey, string>>): boolean {
+  const keys = (Object.keys(patch) as LeagueChannelKey[]).filter((k) => patch[k] !== undefined);
+  if (keys.length === 0) return false;
+  const sets = keys.map((k) => `${CHANNEL_COLUMN[k]} = ?`).join(", ");
+  const r = db
+    .prepare(`UPDATE leagues SET ${sets}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status != 'finished'`)
+    .run(...keys.map((k) => patch[k]!), id);
+  return r.changes > 0;
+}
+
+/** Sunucudaki bitmemiş ligler (bekleyen + aktif); kurulum kontrolü ve panel uyarıları için. */
+export function listOpenLeagues(db: Database, guildId: string): League[] {
+  const rows = db.prepare(`SELECT ${COLUMNS} FROM leagues WHERE guild_id = ? AND status != 'finished' ORDER BY id`).all(guildId) as unknown as Row[];
+  return rows.map(toLeague);
 }
 
 export class LeagueNameTakenError extends Error {
@@ -450,6 +508,18 @@ export function markPosted(db: Database, id: number, lastPostedRound: number, ne
 }
 
 /** Takımın bu sezon aktif slot sahibi olduğu, devam eden lig (yoksa null). */
+/** Takımın bu sezon bulunduğu bitmemiş lig (bekleyen ya da aktif; slot durumu ne olursa olsun) — duyurular için. */
+export function findLeagueForTeam(db: Database, seasonId: number, teamId: number): League | null {
+  const row = db
+    .prepare(
+      `SELECT ${COLUMNS.split(", ").map((c) => `l.${c}`).join(", ")}
+       FROM leagues l JOIN league_teams t ON t.league_id = l.id
+       WHERE t.season_id = ? AND t.team_application_id = ? AND t.status != 'replaced' AND l.status != 'finished'`,
+    )
+    .get(seasonId, teamId) as Row | undefined;
+  return row ? toLeague(row) : null;
+}
+
 export function findActiveLeagueForTeam(db: Database, seasonId: number, teamId: number): League | null {
   const row = db
     .prepare(

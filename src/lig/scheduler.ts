@@ -5,7 +5,7 @@
 // Bu otomatik bir işlemdir; log kanalına düşmez, yalnızca dosya loguna yazılır.
 
 import type { Guild } from "discord.js";
-import { forfeitDueMatches, listLeaguesDueForPost, markPosted, type League } from "../db/leagues.ts";
+import { findLeagueById, forfeitDueMatches, listLeaguesDueForPost, markPosted, type League } from "../db/leagues.ts";
 import { listMatches, listMatchesPlayedIn, maxRound } from "../db/matches.ts";
 import { applyResultDeadline } from "../db/reports.ts";
 import { findScheduling, listProposals, openScheduling, type MatchScheduling } from "../db/scheduling.ts";
@@ -58,11 +58,11 @@ export function unreportedNote(scheduling: Pick<MatchScheduling, "status"> | nul
 
 /** Otomatik kararlaşan (hükmen / süre sonu 0-0) maçları sonuç kanalına yazar; `wasScheduled` içinden artık scheduled olmayanlar. */
 async function announceDecided(ctx: AppContext, guild: Guild, leagueId: number, playRound: number, wasScheduled: ReadonlySet<number>, note: string | "unreported"): Promise<void> {
-  const settings = getGuildSettings(ctx.db, guild.id);
+  const resultsChannelId = findLeagueById(ctx.db, leagueId)?.resultsChannelId ?? null;
   for (const m of listMatchesPlayedIn(ctx.db, leagueId, playRound)) {
     if (!wasScheduled.has(m.id) || m.status === "scheduled" || m.homeScore === null || m.awayScore === null) continue;
     const text = note === "unreported" ? unreportedNote(findScheduling(ctx.db, m.id), listProposals(ctx.db, m.id).length) : note;
-    const r = await postResultMessage(ctx, guild, settings, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note: text });
+    const r = await postResultMessage(ctx, guild, resultsChannelId, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note: text });
     if (r.warning) log.warn("Otomatik sonuç yayınlanamadı", { leagueId, matchId: m.id, warning: r.warning });
   }
 }

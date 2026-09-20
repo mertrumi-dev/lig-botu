@@ -23,6 +23,10 @@ import {
   replaceLeagueTeam,
   slotAliases,
   SlotReplaceError,
+  findLeagueForTeam,
+  finishLeague,
+  listOpenLeagues,
+  setLeagueChannels,
 } from "../src/db/leagues.ts";
 import { computeStandings } from "../src/lig/standings.ts";
 import { listMatches, maxRound } from "../src/db/matches.ts";
@@ -82,6 +86,32 @@ describe("ligler", () => {
   });
   beforeEach(() => {
     db.exec("DELETE FROM matches; DELETE FROM league_teams; DELETE FROM leagues;");
+  });
+
+  it("lige özel kanallar: boş başlar, kısmi güncellenir, bitmiş ligde değişmez; bitmemiş ligler ve takımın ligi bulunur", () => {
+    const l = league("Süper Lig", [teamIds[0]!, teamIds[1]!]);
+    assert.equal(l.scheduleChannelId, null);
+    assert.equal(l.announceChannelId, null);
+    assert.equal(setLeagueChannels(db, l.id, {}), false, "boş yama");
+    assert.equal(setLeagueChannels(db, l.id, { scheduleChannelId: "s1", kingsChannelId: "k1" }), true);
+    let fresh = findLeagueById(db, l.id)!;
+    assert.equal(fresh.scheduleChannelId, "s1");
+    assert.equal(fresh.kingsChannelId, "k1");
+    assert.equal(fresh.resultsChannelId, null, "verilmeyen alan dokunulmaz");
+    assert.equal(setLeagueChannels(db, l.id, { kingsChannelId: "k2" }), true);
+    assert.equal(findLeagueById(db, l.id)!.kingsChannelId, "k2");
+    assert.equal(findLeagueById(db, l.id)!.scheduleChannelId, "s1");
+    assert.deepEqual(listOpenLeagues(db, GUILD).map((x) => x.id), [l.id]);
+    assert.equal(findLeagueForTeam(db, seasonId, teamIds[0]!)?.id, l.id, "bekleyen ligdeki takım");
+    assert.equal(findLeagueForTeam(db, seasonId, teamIds[2]!), null);
+    startLeague(db, l.id, generateDoubleRoundRobin([teamIds[0]!, teamIds[1]!]), new Date());
+    markPosted(db, l.id, 2, null);
+    assert.equal(finishLeague(db, l.id), true);
+    assert.equal(setLeagueChannels(db, l.id, { scheduleChannelId: "s9" }), false, "bitmiş lig");
+    assert.deepEqual(listOpenLeagues(db, GUILD), []);
+    assert.equal(findLeagueForTeam(db, seasonId, teamIds[0]!), null, "bitmiş lig sayılmaz");
+    fresh = findLeagueById(db, l.id)!;
+    assert.equal(fresh.scheduleChannelId, "s1");
   });
 
   it("lig oluşturur, bekler, takımları sıralı döner", () => {

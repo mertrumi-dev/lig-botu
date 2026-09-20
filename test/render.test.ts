@@ -10,6 +10,7 @@ import { computeStandings } from "../src/lig/standings.ts";
 const league: League = {
   id: 1, guildId: "g", seasonId: 1, name: "Süper Lig", teamCount: 5, fixtureChannelId: "cf", standingsChannelId: "cs",
   status: "active", createdBy: "o", startedAt: null, nextPostAt: null, lastPostedRound: 0, liveStandingsMessageId: null, finishedAt: null, createdAt: "x",
+  resultReviewChannelId: null, resultsChannelId: null, scheduleChannelId: null, dailyMatchesChannelId: null, kingsChannelId: null, potwChannelId: null, totwChannelId: null, announceChannelId: null,
 };
 const ids = [1, 2, 3, 4, 5];
 const teams = new Map(ids.map((id) => [id, { name: id === 1 ? "Çok Uzun Bir Takım Adı Burada Gerçekten Uzun" : `Takım ${id}`, roleId: id === 2 ? "r2" : null, logoPath: null }]));

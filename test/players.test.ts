@@ -139,19 +139,11 @@ describe("guild ayarları", () => {
         logChannelId: null,
         captainRoleId: null,
         idChannelId: null,
-        resultReviewChannelId: null,
-        resultsChannelId: null,
         goalEmoji: null,
         assistEmoji: null,
         csEmoji: null,
-        scheduleChannelId: null,
-        dailyMatchesChannelId: null,
-        kingsChannelId: null,
         rulesChannelId: null,
         rulesMessageId: null,
-        announceChannelId: null,
-        potwChannelId: null,
-        totwChannelId: null,
       });
       setGuildSetting(db, GUILD, "staffChannelId", "c1");
       setGuildSetting(db, GUILD, "registeredRoleId", "r1");
@@ -159,8 +151,7 @@ describe("guild ayarları", () => {
       setGuildSetting(db, GUILD, "logChannelId", "c9");
       setGuildSetting(db, GUILD, "captainRoleId", "r5");
       setGuildSetting(db, GUILD, "idChannelId", "c7");
-      setGuildSetting(db, GUILD, "resultReviewChannelId", "c8");
-      setGuildSetting(db, GUILD, "dailyMatchesChannelId", "c10");
+      setGuildSetting(db, GUILD, "rulesChannelId", "c8");
       assert.deepEqual(getGuildSettings(db, GUILD), {
         guildId: GUILD,
         staffChannelId: "c2",
@@ -169,19 +160,11 @@ describe("guild ayarları", () => {
         logChannelId: "c9",
         captainRoleId: "r5",
         idChannelId: "c7",
-        resultReviewChannelId: "c8",
-        resultsChannelId: null,
         goalEmoji: null,
         assistEmoji: null,
         csEmoji: null,
-        scheduleChannelId: null,
-        dailyMatchesChannelId: "c10",
-        kingsChannelId: null,
-        rulesChannelId: null,
+        rulesChannelId: "c8",
         rulesMessageId: null,
-        announceChannelId: null,
-        potwChannelId: null,
-        totwChannelId: null,
       });
     } finally {
       db.close();

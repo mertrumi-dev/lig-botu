@@ -6,7 +6,7 @@ import { AttachmentBuilder, PermissionFlagsBits, type Guild } from "discord.js";
 import { existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { AppContext } from "../discord/types.ts";
-import type { GuildSettings } from "../db/settings.ts";
+import { getGuildSettings, type GuildSettings } from "../db/settings.ts";
 import type { StatRow } from "../db/reports.ts";
 import { findApplicationById, setTeamEmojiId, type TeamApplication } from "../db/teams.ts";
 import { log } from "../logger.ts";
@@ -75,11 +75,12 @@ export interface ResultPost {
   readonly messageId: string | null;
 }
 
-/** Sonucu sonuç kanalına yazar; `editMessageId` verilmişse (yeniden onay) o mesajı düzenler, bulunamazsa yeni atar. */
-export async function postResultMessage(ctx: AppContext, guild: Guild, settings: GuildSettings, m: DecidedMatch, editMessageId: string | null = null): Promise<ResultPost> {
-  if (!settings.resultsChannelId) return { warning: "Maç sonuçları kanalı ayarlı değil; sonuç kanala yayınlanmadı.", messageId: null };
+/** Sonucu ligin sonuç kanalına yazar; `editMessageId` verilmişse (yeniden onay) o mesajı düzenler, bulunamazsa yeni atar. */
+export async function postResultMessage(ctx: AppContext, guild: Guild, resultsChannelId: string | null, m: DecidedMatch, editMessageId: string | null = null): Promise<ResultPost> {
+  if (!resultsChannelId) return { warning: "Ligin maç sonuçları kanalı ayarlı değil (lig kartı → Kanallar); sonuç kanala yayınlanmadı.", messageId: null };
+  const settings = getGuildSettings(ctx.db, guild.id);
   try {
-    const channel = await guild.channels.fetch(settings.resultsChannelId);
+    const channel = await guild.channels.fetch(resultsChannelId);
     if (!channel || !channel.isTextBased() || !channel.isSendable()) return { warning: "Maç sonuçları kanalı bulunamadı ya da bot yazamıyor.", messageId: null };
     const homeApp = findApplicationById(ctx.db, m.homeTeamId);
     const awayApp = findApplicationById(ctx.db, m.awayTeamId);

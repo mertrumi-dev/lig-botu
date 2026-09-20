@@ -22,7 +22,8 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 
 - `/durum` — botun ayakta olduğunu, gecikmeyi ve veritabanı sağlığını gösterir.
 - `/ayar yetkili-rol | kayitli-rol | kaptan-rol | goster` — yetkili rolü, kayıtlı oyuncu rolü, kaptan rolü; `goster` kanalları da listeler.
-  Kanallar (yetkili, log, ID) yetkili panelindeki **Kanal Ayarla** formundan seçilir.
+  Sunucu geneli kanallar (yetkili, log, ID, kurallar) yetkili panelindeki **Kanal Ayarla** formundan; maç, krallık ve duyuru kanalları
+  her ligin kartındaki **Kanallar** butonundan seçilir (her ligin kendi kategorisi/kanalları vardır).
 - `/panel kayit` — bulunulan kanala "Lige Kayıt Ol" butonu.
 - `/panel takim` — bulunulan kanala "Takım Başvurusu Yap" / "Başvurumu Düzenle" butonları.
 - `/panel mac` — bulunulan kanala "Maç Sonucu Bildir" butonu (haftalık fikstür mesajında da bulunur).
@@ -52,17 +53,19 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - **Kural kartı (ana yönetici):** panelden **Kural Kartı** → kurallar kanalına sabit kart atılır/yenilenir: takvim ve saat ayarlama
   (süreler koddan), sonuç/itiraz/sıralama, TPL oyun kuralları (4v4, 7+7 dk, 3 P, 3 kişi/5 gol, KK, kanıt) ve disiplin skalası.
 - **Takım adı / logo (yetkili):** panelden **Takım Adı / Logo** → takım seçilir → yeni ad ve isteğe bağlı yeni logo. Onaylı takımda
-  rol adı/ikonu ve sonuç emojisi yenilenir, yetkili kanalındaki kart güncellenir ve **duyuru kanalına** (Kanal Ayarla → Genel, isteğe
-  bağlı) "X takım adını ve logosunu Y olarak güncellemiştir" duyurusu düşer (kaptanlar etiketli, logo ekli). Aynı kanala Takım Geçir
-  ("X yerine Y lige dahil olmuştur") ve lig başlarken "N. Sezon Takımları" listesi de düşer.
+  rol adı/ikonu ve sonuç emojisi yenilenir, yetkili kanalındaki kart güncellenir ve takımın liginin **duyuru kanalına** (lig kartı →
+  Kanallar, isteğe bağlı) "X takım adını ve logosunu Y olarak güncellemiştir" duyurusu düşer (kaptanlar etiketli, logo ekli). Aynı
+  kanala Takım Geçir ("X yerine Y lige dahil olmuştur") ve lig başlarken "N. Sezon Takımları" listesi de düşer.
 - **Takım kadrosu düzenleme (yetkili):** panelden mevcut sezonun takımı seçilir (bekleyen veya onaylı), C1/C2/oyuncular
   mevcut kadroyla dolu gelen formda değiştirilir. Kadro kuralları aynen ("gönderen kaptan olmalı" hariç). Onaylı takımda
   takım rolü çıkanlardan alınır, girenlere verilir; kaptan rolü kaptanlığa göre eklenir/alınır. Ad ve logo buradan değişmez.
   Seçim listesi en fazla 25 takım gösterir.
 - **Lig (ana yönetici):** panelden **Lig Ayarla** → lig listesi; **Lig Oluştur** formu: ad, takım sayısı, takımlar (sezonun onaylı ve
   boşta takımları; her seçeneğin altında kadrosu), fikstür kanalı, puan durumu kanalı. Lig "bekliyor" olarak kaydolur; listeden seçilip
-  kartında takımlar/kadrolar görülür, **Düzenle** ile takımlar ve kanallar değiştirilir (yalnızca bekleyen ligde). Bir takım sezonda tek
-  ligde; lig adı sezonda tekil. Sezonda birden çok lig olabilir (1. Lig, 2. Lig…). Her takımın devre başına 3 hükmen, 3 erteleme hakkı vardır (saat ayarlamadaki Hükmen Ver / Ertele).
+  kartında takımlar/kadrolar görülür, **Düzenle** ile takımlar ve fikstür/puan kanalları değiştirilir (yalnızca bekleyen ligde).
+  **Kanallar** (bekleyen ve aktif ligde): ligin maç sonuç onay, maç sonuçları, saat ayarlama, günün maçları, duyuru (isteğe bağlı) ve
+  krallık, haftanın oyuncusu/takımı (isteğe bağlı) kanalları — her lig kendi kategorisindeki kanalları kullanır; zorunlu kanallar
+  ayarlanmadan lig başlatılamaz. Bir takım sezonda tek ligde; lig adı sezonda tekil. Sezonda birden çok lig olabilir (1. Lig, 2. Lig…). Her takımın devre başına 3 hükmen, 3 erteleme hakkı vardır (saat ayarlamadaki Hükmen Ver / Ertele).
 - **Ligi başlat:** lig kartında **Ligi Başlat** → onay sorusu → çift devreli fikstür üretilir (Berger tablosu, ev/deplasman dengeli;
   tek sayıda takımda haftalık "bay"), tüm program fikstür kanalına, başlangıç puan durumu (0) puan durumu kanalına atılır.
   Mamoball'da **1 hafta = 1 gün**: 1. hafta, başlatmadan sonraki ilk **02:00 (TR)**; sonra her gün aynı saatte sıradaki hafta +
@@ -95,7 +98,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   "Rakip Gelmedi" → yetkili onaylarsa 3-0 hükmen. Yetkili konudan hükmeni/ertelemeyi geri alabilir; lig kartında Telafi Günü ve
   "şimdi işlet/at/hesapla" araçları. Taraflar anlaşamazsa yetkili konudaki **Saat Ata (yetkili)** ile saati doğrudan belirler
   (kaptan teklifleri yerine geçer; günün maçlarına "saat yetkili tarafından belirlendi" notuyla düşer).
-- **Krallık (istatistik):** her gün fikstürle birlikte **krallık kanalına** (Kanal Ayarla → Krallık kanalları; isteğe bağlı ayrı
+- **Krallık (istatistik):** her gün fikstürle birlikte ligin **krallık kanalına** (lig kartı → Kanallar; isteğe bağlı ayrı
   "haftanın oyuncusu" ve "haftanın takımı" kanalları ayarlanırsa maçın adamı / haftanın takımı oraya düşer) biten haftanın onaylı
   sonuçlarından üç görsel grubu: Gol / Asist / CS Kralı (sezon toplamı, ilk 3), **Maçın Adamı** (haftanın en çok gol+asist+CS yapanı,
   profil resmiyle), **Haftanın Takımı** (mevki başına 2: ilk 4 sahada, 4 yedek; kaleci CS'ye, diğerleri gol+asist'e göre). Kullanıcının

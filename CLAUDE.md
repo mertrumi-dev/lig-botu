@@ -44,8 +44,12 @@ bot aynı anda yalnızca bir makinede çalışır.
 - Takım başvurusu: tek form (ad, logo PNG/JPG ≤256 KB, C1, C2, 2-5 oyuncu); gönderen kaptan olmalı; herkes onaylı kayıtlı; oyuncu
   sezonda tek takımda. Kapanışta toplu onay; onayda takım rolü (logo rol ikonu — sunucu Boost 2+ ise), rol kadroya, kaptan rolü C1/C2'ye.
 - Yetki: kişiye verilir. Ana yönetici = sunucu sahibi + `/ayar ana-yonetici`. Panelden Yetki Yönet (oyuncu-duzenle, takim-duzenle).
-  Onay/red yetkisi = yetkili rolü veya Sunucuyu Yönet. Kanallar panelden Kanal Ayarla (form 5 alan sınırı → **Genel** / **Maç**
-  kanalları iki form + **Krallık** kanalları); `/ayar` yalnızca roller. İsteğe bağlı kanallar (duyuru, haftanın oyuncusu/takımı) formda boş bırakılabilir.
+  Onay/red yetkisi = yetkili rolü veya Sunucuyu Yönet. **Sunucu geneli kanallar** (yetkili, log, ID, kurallar) panelden Kanal Ayarla (tek
+  form); `/ayar` yalnızca roller. **Maç, krallık ve duyuru kanalları lige özeldir** (kullanıcı kararı 2026-09-20: her ligin kendi
+  kategorisi var — TPL'de Premier Lig / Championship / League One): lig kartı → **Kanallar** → "Maç kanalları" (sonuç onay, sonuçlar,
+  saat ayarlama, günün maçları, duyuru) / "Krallık kanalları" (krallık, haftanın oyuncusu, haftanın takımı); `leagues.*_channel_id`
+  (migration 25; eski `guild_settings` sütunları okunmaz, mevcut liglere bir kez kopyalandı). Zorunlular ayarlanmadan lig başlatılamaz;
+  isteğe bağlılar (duyuru, haftanın oyuncusu/takımı) boş bırakılabilir. Katalog: `src/lig/channels.ts`; /durum her bitmemiş ligi kontrol eder.
 - Discord kişi seçici filtrelenemez (kayıtsızlar listede görünür, gönderimde reddedilir) — kullanıcı "olduğu gibi kalsın" dedi.
 - **Kural kartı (yetkili paneli → Kural Kartı; 2026-09-20):** kurallar kanalında sabit 4 embed: takvim/saat (sayılar koddan), sonuç/itiraz/
   sıralama, **oyun kuralları** ve **disiplin** (TPL kural kitabı metni; bot uygulamaz, yetkili uygular). Toplam ≤ 6000 karakter (test).
@@ -53,8 +57,9 @@ bot aynı anda yalnızca bir makinede çalışır.
 - **Takım adı / logo (yetkili, 2026-09-20; TPL pl・duyuru pratiği):** yetkili paneli → Takım Adı / Logo → takım seç → form (ad, isteğe bağlı
   logo). Bekleyen ya da onaylı takımda (`updateTeamIdentity`); onaylıda rol adı/ikonu güncellenir, logo değiştiyse eski emoji silinir
   (yenisi ilk sonuçta oluşur), yetkili kanalındaki kart yenilenir ve **duyuru kanalına** "X takım adını ve logosunu Y olarak güncellemiştir"
-  (kaptanlar + takım rolü etiketli, logo ekli). **Duyuru kanalı** isteğe bağlıdır (Kanal Ayarla → Genel; `announce_channel_id`); ayarlı
-  değilse yalnızca uyarı. Aynı kanala **Takım Geçir** ("X yerine Y lige dahil olmuştur") ve lig başlarken **"N. Sezon Takımları"** düşer.
+  (kaptanlar + takım rolü etiketli, logo ekli). Duyuru **ligin** duyuru kanalına gider (lig kartı → Kanallar; isteğe bağlı); takım bu
+  sezon bir ligde değilse ya da kanal ayarlı değilse yalnızca uyarı. Aynı kanala **Takım Geçir** ("X yerine Y lige dahil olmuştur") ve
+  lig başlarken **"N. Sezon Takımları"** düşer.
 - Lig: ana yönetici Lig Ayarla → oluştur (ad, takım sayısı, takımlar + kadro, fikstür/puan kanalları), bekleyen ligde düzenle, başlat →
   çift devreli fikstür. **Sezonda birden çok lig olabilir** (1. Lig, 2. Lig…; kullanıcı kararı 2026-09-20 — tek lig kısıtı migration 16 ile
   kaldırıldı); bir takım sezonda tek ligde, lig adı sezonda tekil. **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta + puan durumu. Her takım devre başına 3 hükmen,
@@ -76,8 +81,8 @@ bot aynı anda yalnızca bir makinede çalışır.
   rakip kaptanlar etiketlenir. Her kaptan kendi kadrosundan oyuncu başına gol/asist/CS girer (sınırsız satır, isteğe bağlı), **Tamam** der;
   girilen gol skoru aşamaz; KK = skor − girilen gol. Yetkili (yetkili rolü / Sunucuyu Yönet) **Onayla** (veya **Skoru Düzelt**) →
   maç puan tablosuna işlenir ve **maç sonuçları kanalına** skor + KK + istatistikler + görüntüler düşer. Süre: 01:59 — 02:00'de
-  sıradaki hafta atılırken bildirilmemiş maç 0-0 biter, o haftanın girişleri kapanır; bekleyen bildirim onayı bekler. Kanallar
-  sunucu geneli (Kanal Ayarla). Test: `seed:test -- --kaptan ID1,ID2` gerçek kullanıcıları sırayla test takımlarının C1'i yapar.
+  sıradaki hafta atılırken bildirilmemiş maç 0-0 biter, o haftanın girişleri kapanır; bekleyen bildirim onayı bekler. Onay ve sonuç
+  kanalları lige özel (lig kartı → Kanallar). Test: `seed:test -- --kaptan ID1,ID2` gerçek kullanıcıları sırayla test takımlarının C1'i yapar.
 - **Sonuç kanalı formatı** (kullanıcının elle yazdığı format, embed değil): `Ev <emoji> 3 – 1 <emoji> Dep`, boş satır, takım başına
   `<emoji> | Oyuncu ⚽⚽🅰️` satırları (KK satırı dahil), takımlar arası `– – – – – –`, altında `assets/brand/sonuc-cizgi.png`.
   Ekran görüntüsü sonuç kanalına GİTMEZ. Hükmen ve süre sonu 0-0 maçlar da aynı formatta `( Hükmen )` / `( Sonuç bildirilmedi )` (hiç saat teklifi yapılmamışsa `( Saat önerisi yapılmadı )`).
@@ -105,8 +110,8 @@ bot aynı anda yalnızca bir makinede çalışır.
   (sonuç kanalına `( Hükmen )`), iki taraf da verdiyse ortası, teklif yoksa hiçbir şey (02:00'de mevcut 0-0 kuralı). Hükmen Ver → veren
   3-0 kaybeder. Ertele → `matches.play_round = round+1` (fikstür/tablo `round`'u kullanır; "bu haftanın maçı" `play_round`'a göre),
   günün maçlarına "ertelendi (X tarafından)", sıradaki hafta açılınca yeniden açılır, tekrar ertelenemez; o hafta iki maç → sonuç
-  bildiriminde seçim butonu. Hafta kapanırken (02:00) hâlâ açık maçlar önce zorla karara bağlanır, sonra 0-0 kuralı. Kanallar:
-  Kanal Ayarla → Maç kanalları (saat ayarlama, günün maçları).
+  bildiriminde seçim butonu. Hafta kapanırken (02:00) hâlâ açık maçlar önce zorla karara bağlanır, sonra 0-0 kuralı. Saat ayarlama ve
+  günün maçları kanalları lige özel (lig kartı → Kanallar).
   **Maç konuları (2026-09-20):** hafta açılınca saat kanalında her maç için "H{n} · A vs B" thread'i (`match_scheduling.thread_id`);
   teklif, erteleme talebi, rakip gelmedi ve kapanış mesajları oraya düşer ("DM'deki anlaşma geçersiz"). Hükmen/erteleme/süre doldu →
   arşiv; anlaşılan maç açık kalır. Hafta kapanınca hepsi arşivlenir. Konu açılamazsa (izin) kanala yazılır.
@@ -129,8 +134,8 @@ bot aynı anda yalnızca bir makinede çalışır.
   (mevki başına 2: ilk 4 sahada, 4 yedek soldaki şeritlerde; kaleci CS → gol → asist, diğerleri gol+asist+CS → gol → asist; mevkisiz ya da
   istatistiksiz oyuncu giremez). Veri yoksa görsel atılmaz. Şablonlar `assets/brand/*-sablon.jpg`; koordinatlar `src/istatistik/image.ts`.
   Onay bekleyen bildirimlerin istatistikleri o günün görsellerine girmez (sonuç sistemiyle aynı mantık). 4v4: takım ilk 4 + yedekler.
-  **Kanallar (2026-09-20):** Kanal Ayarla → Krallık kanalları: krallık (zorunlu) + isteğe bağlı haftanın oyuncusu (`potw_channel_id`) ve
-  haftanın takımı (`totw_channel_id`) kanalları (TPL'deki ayrı kanallar); boşsa hepsi krallık kanalına.
+  **Kanallar (2026-09-20):** lig kartı → Kanallar → Krallık kanalları: krallık (zorunlu) + isteğe bağlı haftanın oyuncusu
+  (`leagues.potw_channel_id`) ve haftanın takımı (`leagues.totw_channel_id`) kanalları (TPL'deki ayrı kanallar); boşsa hepsi krallık kanalına.
 
 ## Sunucu (2026-09-18'den itibaren bot burada çalışır)
 

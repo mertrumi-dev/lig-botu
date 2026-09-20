@@ -1,6 +1,6 @@
 // Yetkili panelinin görünümü (embed + butonlar) ve formları. Tek yerde üretilir.
 // customId'ler: yetkili:yetki | yetkili:yetkiform | yetkili:liste | yetkili:oyuncu | yetkili:oyuncuform
-//               yetkili:takim | yetkili:takimsec | yetkili:takimform:<id> | yetkili:kanal | yetkili:kanal:<grup> | yetkili:kanalform:<grup>
+//               yetkili:takim | yetkili:takimsec | yetkili:takimform:<id> | yetkili:kanal | yetkili:kanalform (genel kanallar)
 //               yetkili:takimad | yetkili:takimadsec | yetkili:takimadform:<id> (takım adı / logo değişikliği)
 
 import {
@@ -25,7 +25,7 @@ import { POSITIONS, POSITION_KEYS } from "../kayit/positions.ts";
 import { GAME_NAME_MAX } from "../kayit/validation.ts";
 import { LOGO_MAX_BYTES, PLAYERS_MAX, PLAYERS_MIN, TEAM_NAME_MAX, TEAM_NAME_MIN } from "../takim/validation.ts";
 import { LIG_IDS } from "../lig/panel.ts";
-import { CHANNEL_GROUPS, channelSettingsOf, type ChannelGroup } from "./channels.ts";
+import { CHANNEL_SETTINGS } from "./channels.ts";
 import { PERMISSIONS, PERMISSION_KEYS } from "./permissions.ts";
 
 export const YETKILI_IDS = {
@@ -41,9 +41,8 @@ export const YETKILI_IDS = {
   teamIdentitySelect: "yetkili:takimadsec",
   teamIdentityForm: (appId: number) => `yetkili:takimadform:${appId}`,
   channels: "yetkili:kanal",
+  channelsForm: "yetkili:kanalform",
   rules: "yetkili:kurallar",
-  channelsGroup: (group: ChannelGroup) => `yetkili:kanal:${group}`,
-  channelsForm: (group: ChannelGroup) => `yetkili:kanalform:${group}`,
 } as const;
 
 export const YETKILI_FIELDS = {
@@ -78,8 +77,8 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         `🏷️ **Takım Adı / Logo** — takımın adını ve/veya logosunu değiştirir; rol adı/ikonu güncellenir, onaylı takımda duyuru kanalına duyurulur *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         "🔑 **Yetki Yönet** — bir kişiye bot yetkilerini verir/alır *(yalnızca ana yönetici)*",
         "📋 **Yetkili Listesi** — kimde hangi yetki var *(yalnızca ana yönetici)*",
-        "📡 **Kanal Ayarla** — genel (yetkili, log, ID, kurallar, duyuru) ve maç (sonuç onay, sonuçlar, saat ayarlama, günün maçları, krallık) kanallarını seçer *(yalnızca ana yönetici)*",
-        "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, ligi başlat, kapat/arşivle *(yalnızca ana yönetici)*",
+        "📡 **Kanal Ayarla** — sunucu geneli kanallar: yetkili, log, ID, kurallar *(yalnızca ana yönetici)*. Maç, krallık ve duyuru kanalları her ligin kendi kartında (**Kanallar**).",
+        "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, kanallarını ayarla, ligi başlat, kapat/arşivle *(yalnızca ana yönetici)*",
         "📜 **Kural Kartı** — kurallar kanalındaki sabit kural kartını atar/yeniler *(yalnızca ana yönetici)*",
         "",
         "Yetkisi olmayan kişi butona bastığında **Yetki yok** görür.",
@@ -256,24 +255,10 @@ export function buildTeamIdentityModal(app: TeamApplication): ModalBuilder {
     );
 }
 
-/** Kanal Ayarla: önce grup seçilir (bir form en fazla 5 alan alır). */
-export function buildChannelGroupChooser(): { embeds: EmbedBuilder[]; components: ActionRowBuilder<ButtonBuilder>[] } {
-  const groups = Object.entries(CHANNEL_GROUPS) as Array<[ChannelGroup, { label: string; description: string }]>;
-  const embed = new EmbedBuilder()
-    .setColor(PANEL_COLOR)
-    .setTitle("📡 Kanal Ayarla")
-    .setDescription(groups.map(([, g]) => `**${g.label}** — ${g.description}`).join("\n"))
-    .setFooter({ text: "TPL Lig Botu" });
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    ...groups.map(([key, g]) => new ButtonBuilder().setCustomId(YETKILI_IDS.channelsGroup(key)).setLabel(g.label).setStyle(ButtonStyle.Primary)),
-  );
-  return { embeds: [embed], components: [row] };
-}
-
-/** Kanal ayarları formu (grup): her ayar için bir kanal seçici; mevcut kanal seçili gelir. */
-export function buildChannelsModal(settings: GuildSettings, group: ChannelGroup): ModalBuilder {
-  const modal = new ModalBuilder().setCustomId(YETKILI_IDS.channelsForm(group)).setTitle(`Kanal Ayarla — ${CHANNEL_GROUPS[group].label}`.slice(0, 45));
-  for (const s of channelSettingsOf(group)) {
+/** Sunucu geneli kanal ayarları formu: her ayar için bir kanal seçici; mevcut kanal seçili gelir. (Lig kanalları: lig kartı → Kanallar.) */
+export function buildChannelsModal(settings: GuildSettings): ModalBuilder {
+  const modal = new ModalBuilder().setCustomId(YETKILI_IDS.channelsForm).setTitle("Kanal Ayarla — Genel kanallar");
+  for (const s of CHANNEL_SETTINGS) {
     const select = new ChannelSelectMenuBuilder()
       .setCustomId(s.key)
       .setChannelTypes(ChannelType.GuildText)
@@ -281,7 +266,6 @@ export function buildChannelsModal(settings: GuildSettings, group: ChannelGroup)
       .setMaxValues(1);
     const current = settings[s.key];
     if (current) select.setDefaultChannels(current);
-    if (s.optional) select.setRequired(false);
     modal.addLabelComponents(new LabelBuilder().setLabel(s.label).setDescription(s.description).setChannelSelectMenuComponent(select));
   }
   return modal;

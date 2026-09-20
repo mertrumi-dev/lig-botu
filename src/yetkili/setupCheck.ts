@@ -1,8 +1,11 @@
-// Kurulum kontrolü (/durum): ayarlanmamış kanallar, kanal başına eksik bot izinleri, sunucu izinleri ve rol hiyerarşisi.
+// Kurulum kontrolü (/durum): ayarlanmamış kanallar (sunucu geneli + bitmemiş liglerin kanalları), kanal başına eksik bot izinleri,
+// sunucu izinleri ve rol hiyerarşisi.
 // Yalnızca rapor eder; hiçbir şeyi değiştirmez.
 
 import { PermissionFlagsBits, channelMention, type Guild } from "discord.js";
+import { listOpenLeagues } from "../db/leagues.ts";
 import { getGuildSettings } from "../db/settings.ts";
+import { LEAGUE_CHANNEL_SETTINGS } from "../lig/channels.ts";
 import type { AppContext } from "../discord/types.ts";
 import { CHANNEL_SETTINGS } from "./channels.ts";
 
@@ -27,19 +30,25 @@ export async function runSetupCheck(ctx: AppContext, guild: Guild): Promise<stri
   const settings = getGuildSettings(ctx.db, guild.id);
   const me = guild.members.me ?? (await guild.members.fetchMe().catch(() => null));
 
-  for (const s of CHANNEL_SETTINGS) {
-    const id = settings[s.key];
+  const checkChannel = async (label: string, id: string | null, needs: readonly bigint[], optional: boolean): Promise<void> => {
     if (!id) {
-      lines.push(s.optional ? `ℹ️ ${s.label}: ayarlanmamış` : `⚠️ ${s.label}: ayarlanmamış`);
-      continue;
+      lines.push(optional ? `ℹ️ ${label}: ayarlanmamış` : `⚠️ ${label}: ayarlanmamış`);
+      return;
     }
     const channel = await guild.channels.fetch(id).catch(() => null);
     if (!channel || !channel.isTextBased()) {
-      lines.push(`⚠️ ${s.label}: kanal bulunamadı (${channelMention(id)})`);
-      continue;
+      lines.push(`⚠️ ${label}: kanal bulunamadı (${channelMention(id)})`);
+      return;
     }
-    const missing = me ? s.needs.filter((p) => !channel.permissionsFor(me).has(p)) : [];
-    lines.push(missing.length === 0 ? `✅ ${s.label}: ${channelMention(id)}` : `⚠️ ${s.label}: ${channelMention(id)} — eksik izin: ${missing.map(permName).join(", ")}`);
+    const missing = me ? needs.filter((p) => !channel.permissionsFor(me).has(p)) : [];
+    lines.push(missing.length === 0 ? `✅ ${label}: ${channelMention(id)}` : `⚠️ ${label}: ${channelMention(id)} — eksik izin: ${missing.map(permName).join(", ")}`);
+  };
+  for (const s of CHANNEL_SETTINGS) await checkChannel(s.label, settings[s.key], s.needs, false);
+  // Lige özel kanallar: bitmemiş her lig için (lig kartı → Kanallar).
+  for (const league of listOpenLeagues(ctx.db, guild.id)) {
+    await checkChannel(`${league.name} · Fikstür`, league.fixtureChannelId, [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.AttachFiles], false);
+    await checkChannel(`${league.name} · Puan durumu`, league.standingsChannelId, [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.AttachFiles], false);
+    for (const s of LEAGUE_CHANNEL_SETTINGS) await checkChannel(`${league.name} · ${s.label.replace(" (isteğe bağlı)", "")}`, league[s.key], s.needs, Boolean(s.optional));
   }
 
   if (me) {

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ComponentType } from "discord.js";
 import type { League } from "../src/db/leagues.ts";
-import { LIG_FIELDS, LIG_IDS, buildLeagueCard, buildLeagueCardButtons, buildLeagueManager, buildLeagueModal } from "../src/lig/panel.ts";
+import { missingLeagueChannels } from "../src/lig/channels.ts";
+import { LIG_FIELDS, LIG_IDS, buildLeagueCard, buildLeagueCardButtons, buildLeagueChannelChooser, buildLeagueChannelsModal, buildLeagueManager, buildLeagueModal } from "../src/lig/panel.ts";
 
 const league: League = {
   id: 4,
@@ -20,11 +21,43 @@ const league: League = {
   liveStandingsMessageId: null,
   finishedAt: null,
   createdAt: "2026-09-18T00:00:00Z",
+  resultReviewChannelId: null, resultsChannelId: null, scheduleChannelId: null, dailyMatchesChannelId: null, kingsChannelId: null, potwChannelId: null, totwChannelId: null, announceChannelId: null,
 };
 
 interface LabelJson {
   component: { type: number; custom_id: string; value?: string; options?: Array<{ value: string; description?: string; default?: boolean }>; default_values?: Array<{ id: string }> };
 }
+
+describe("lig kanalları", () => {
+  it("kart butonları: bekleyen ligde Kanallar butonu; eksik zorunlu kanallar listelenir", () => {
+    const ids = buildLeagueCardButtons(league).flatMap((row) => row.toJSON().components.map((c) => (c as { custom_id: string }).custom_id));
+    assert.deepEqual(ids, [LIG_IDS.edit(4), LIG_IDS.channels(4), LIG_IDS.start(4)]);
+    assert.deepEqual(missingLeagueChannels(league), ["Maç sonuç onay kanalı", "Maç sonuçları kanalı", "Saat ayarlama kanalı", "Günün maçları kanalı", "Krallık kanalı"]);
+    const full = { ...league, resultReviewChannelId: "a", resultsChannelId: "b", scheduleChannelId: "c", dailyMatchesChannelId: "d", kingsChannelId: "e" };
+    assert.deepEqual(missingLeagueChannels(full), [], "isteğe bağlılar (duyuru, haftanın oyuncusu/takımı) aranmaz");
+    assert.match(buildLeagueCard(league, []).toJSON().description ?? "", /⚠️ Maç sonuç onay: —/);
+    assert.match(buildLeagueCard(full, []).toJSON().description ?? "", /Krallık: <#e>/);
+  });
+
+  it("grup seçici iki buton; formlar en fazla 5 alan, mevcut kanal seçili, isteğe bağlılar boş bırakılabilir", () => {
+    const chooser = buildLeagueChannelChooser(league);
+    assert.deepEqual(chooser.components[0]!.toJSON().components.map((c) => (c as { custom_id: string }).custom_id), [LIG_IDS.channelsGroup(4, "mac"), LIG_IDS.channelsGroup(4, "krallik")]);
+    type Comp = { component: { type: number; custom_id: string; required?: boolean; default_values?: Array<{ id: string }> } };
+    const withTotw = { ...league, totwChannelId: "t1", resultsChannelId: "r1" };
+    const mac = buildLeagueChannelsModal(withTotw, "mac").toJSON();
+    assert.equal(mac.custom_id, LIG_IDS.channelsForm(4, "mac"));
+    const macComps = mac.components as unknown as Comp[];
+    assert.deepEqual(macComps.map((c) => [c.component.custom_id, (c.component.default_values ?? []).map((d) => d.id)]), [
+      ["resultReviewChannelId", []], ["resultsChannelId", ["r1"]], ["scheduleChannelId", []], ["dailyMatchesChannelId", []], ["announceChannelId", []],
+    ]);
+    assert.equal(macComps.find((c) => c.component.custom_id === "announceChannelId")!.component.required, false);
+    const krallik = buildLeagueChannelsModal(withTotw, "krallik").toJSON().components as unknown as Comp[];
+    assert.deepEqual(krallik.map((c) => [c.component.custom_id, c.component.required === false, (c.component.default_values ?? []).map((d) => d.id)]), [
+      ["kingsChannelId", false, []], ["potwChannelId", true, []], ["totwChannelId", true, ["t1"]],
+    ]);
+    assert.ok(macComps.length <= 5 && krallik.length <= 5, "Discord form sınırı");
+  });
+});
 
 describe("lig formu", () => {
   it("5 alan: ad, sayı, takımlar (kadro açıklamalı), fikstür kanalı, puan durumu kanalı; varsayılanlar dolu gelir", () => {
@@ -82,15 +115,15 @@ describe("lig yönetimi mesajı ve kartı", () => {
     assert.match(embed.fields?.[0]?.value ?? "", /<@&r1>[\s\S]*C1 Ali#a1/);
     assert.match(embed.description ?? "", /3 hükmen, 3 erteleme/);
     const buttons = buildLeagueCardButtons(league)[0]!.toJSON().components.map((c) => (c as { custom_id: string }).custom_id);
-    assert.deepEqual(buttons, [LIG_IDS.edit(4), LIG_IDS.start(4)]);
+    assert.deepEqual(buttons, [LIG_IDS.edit(4), LIG_IDS.channels(4), LIG_IDS.start(4)]);
   });
 
   it("devam eden ligde Takım Kapat + Takım Geçir + Telafi Günü (ve yetkili araçları satırı); kapalı slot yoksa Geçir pasif; kapalı/devredilmiş slotlar kartta", () => {
     const active = { ...league, status: "active" as const };
     const rows = buildLeagueCardButtons(active, 0)[0]!.toJSON().components as Array<{ custom_id: string; disabled?: boolean }>;
-    assert.deepEqual(rows.map((c) => c.custom_id), [LIG_IDS.close(4), LIG_IDS.replace(4), LIG_IDS.makeup(4)]);
-    assert.equal(rows[1]!.disabled, true);
-    assert.equal((buildLeagueCardButtons(active, 1)[0]!.toJSON().components[1] as { disabled?: boolean }).disabled, false);
+    assert.deepEqual(rows.map((c) => c.custom_id), [LIG_IDS.channels(4), LIG_IDS.close(4), LIG_IDS.replace(4), LIG_IDS.makeup(4)]);
+    assert.equal(rows[2]!.disabled, true);
+    assert.equal((buildLeagueCardButtons(active, 1)[0]!.toJSON().components[2] as { disabled?: boolean }).disabled, false);
     assert.equal(buildLeagueCardButtons(active, 0).length, 2, "ikinci satır: yetkili araçları");
     assert.deepEqual(buildLeagueCardButtons({ ...league, status: "finished" }), []);
 

@@ -7,7 +7,6 @@ import {
   YETKILI_IDS,
   buildPermissionModal,
   buildPlayerModal,
-  buildChannelGroupChooser,
   buildChannelsModal,
   buildRosterModal,
   buildTeamPicker,
@@ -107,7 +106,7 @@ describe("yetkili paneli", () => {
   });
 });
 
-describe("kanal ayarları formu", () => {
+describe("kanal ayarları formu (sunucu geneli)", () => {
   const settings = {
     guildId: "g",
     staffChannelId: "c1",
@@ -116,51 +115,26 @@ describe("kanal ayarları formu", () => {
     logChannelId: null,
     captainRoleId: null,
     idChannelId: "c3",
-    resultReviewChannelId: null,
-    resultsChannelId: "c5",
     goalEmoji: null,
     assistEmoji: null,
     csEmoji: null,
-    scheduleChannelId: "c6",
-    dailyMatchesChannelId: null,
-    kingsChannelId: null,
     rulesChannelId: null,
     rulesMessageId: null,
-    announceChannelId: null,
-    potwChannelId: null,
-    totwChannelId: "c9",
   };
   type Comp = { component: { type: number; custom_id: string; required?: boolean; default_values?: Array<{ id: string }> } };
-  const comps = (group: "genel" | "mac" | "krallik") => buildChannelsModal(settings, group).toJSON().components as unknown as Comp[];
-  const rows = (group: "genel" | "mac" | "krallik") => comps(group).map((c) => [c.component.type, c.component.custom_id, (c.component.default_values ?? []).map((d) => d.id)]);
 
-  it("her grup için kanal seçicileri üretir (en fazla 5), mevcut kanal seçili gelir; duyuru kanalı isteğe bağlı", () => {
-    assert.deepEqual(rows("genel"), [
-      [ComponentType.ChannelSelect, "staffChannelId", ["c1"]],
-      [ComponentType.ChannelSelect, "logChannelId", []],
-      [ComponentType.ChannelSelect, "idChannelId", ["c3"]],
-      [ComponentType.ChannelSelect, "rulesChannelId", []],
-      [ComponentType.ChannelSelect, "announceChannelId", []],
-    ]);
-    const announce = comps("genel").find((c) => c.component.custom_id === "announceChannelId")!;
-    assert.equal(announce.component.required, false, "isteğe bağlı kanal boş bırakılabilir");
-    assert.notEqual(comps("genel").find((c) => c.component.custom_id === "staffChannelId")!.component.required, false);
-    assert.deepEqual(rows("mac"), [
-      [ComponentType.ChannelSelect, "resultReviewChannelId", []],
-      [ComponentType.ChannelSelect, "resultsChannelId", ["c5"]],
-      [ComponentType.ChannelSelect, "scheduleChannelId", ["c6"]],
-      [ComponentType.ChannelSelect, "dailyMatchesChannelId", []],
-    ]);
-    assert.deepEqual(rows("krallik"), [
-      [ComponentType.ChannelSelect, "kingsChannelId", []],
-      [ComponentType.ChannelSelect, "potwChannelId", []],
-      [ComponentType.ChannelSelect, "totwChannelId", ["c9"]],
-    ]);
-    assert.equal(comps("krallik").find((c) => c.component.custom_id === "totwChannelId")!.component.required, false, "haftanın takımı kanalı isteğe bağlı");
-    assert.ok(rows("genel").length <= 5 && rows("mac").length <= 5 && rows("krallik").length <= 5, "Discord form sınırı");
-  });
-  it("grup seçici üç buton verir", () => {
-    const row = buildChannelGroupChooser().components[0]!.toJSON();
-    assert.deepEqual(row.components.map((c) => (c as { custom_id: string }).custom_id), ["yetkili:kanal:genel", "yetkili:kanal:mac", "yetkili:kanal:krallik"]);
+  it("yalnızca genel kanallar (yetkili, log, ID, kurallar); mevcut kanal seçili gelir; maç/krallık kanalları burada yok", () => {
+    const modal = buildChannelsModal(settings).toJSON();
+    assert.equal(modal.custom_id, YETKILI_IDS.channelsForm);
+    const comps = modal.components as unknown as Comp[];
+    assert.deepEqual(
+      comps.map((c) => [c.component.type, c.component.custom_id, (c.component.default_values ?? []).map((d) => d.id)]),
+      [
+        [ComponentType.ChannelSelect, "staffChannelId", ["c1"]],
+        [ComponentType.ChannelSelect, "logChannelId", []],
+        [ComponentType.ChannelSelect, "idChannelId", ["c3"]],
+        [ComponentType.ChannelSelect, "rulesChannelId", []],
+      ],
+    );
   });
 });

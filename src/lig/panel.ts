@@ -19,6 +19,7 @@ import {
   roleMention,
 } from "discord.js";
 import type { League, LeagueStatus, SlotStatus } from "../db/leagues.ts";
+import { LEAGUE_CHANNEL_GROUPS, LEAGUE_CHANNEL_SETTINGS, leagueChannelsOf, type LeagueChannelGroup } from "./channels.ts";
 import type { RosterEntry } from "../db/teams.ts";
 import {
   FORFEIT_RIGHTS_PER_HALF,
@@ -54,6 +55,10 @@ export const LIG_IDS = {
   kingsNow: (id: number) => `lig:krallik:${id}`,
   finish: (id: number) => `lig:bitir:${id}`,
   finishConfirm: (id: number) => `lig:bitironay:${id}`,
+  /** Lige özel kanallar: grup seçici → form */
+  channels: (id: number) => `lig:kanal:${id}`,
+  channelsGroup: (id: number, group: LeagueChannelGroup) => `lig:kanalgrup:${id}:${group}`,
+  channelsForm: (id: number, group: LeagueChannelGroup) => `lig:kanalform:${id}:${group}`,
 } as const;
 
 export const LIG_FIELDS = {
@@ -235,6 +240,7 @@ export function buildLeagueCard(league: League, teams: readonly LeagueTeamView[]
         `**Durum:** ${STATUS_LABEL[league.status]}`,
         `**Takım:** ${shown.length}/${league.teamCount}${closed > 0 ? ` · ⛔ ${closed} kapalı slot (yerine takım bekliyor)` : ""}`,
         `**Fikstür kanalı:** ${channelMention(league.fixtureChannelId)} · **Puan durumu kanalı:** ${channelMention(league.standingsChannelId)}`,
+        leagueChannelsLine(league),
         `**Haklar:** her takım devre başına ${FORFEIT_RIGHTS_PER_HALF} hükmen, ${POSTPONE_RIGHTS_PER_HALF} erteleme`,
       ].join("\n"),
     )
@@ -250,11 +256,24 @@ export function buildLeagueCard(league: League, teams: readonly LeagueTeamView[]
   return embed;
 }
 
+/** Kartta lige özel kanallar: ayarlı olanlar etiket, zorunlu eksikler ⚠️. */
+function leagueChannelsLine(league: League): string {
+  const parts = LEAGUE_CHANNEL_SETTINGS.map((s) => {
+    const id = league[s.key];
+    const short = s.label.replace(" kanalı", "").replace(" (isteğe bağlı)", "");
+    if (id) return `${short}: ${channelMention(id)}`;
+    return s.optional ? null : `⚠️ ${short}: —`;
+  }).filter((p): p is string => p !== null);
+  return `**Lig kanalları:** ${parts.join(" · ")}`;
+}
+
 export function buildLeagueCardButtons(league: League, closedSlots = 0): ActionRowBuilder<ButtonBuilder>[] {
+  const channels = new ButtonBuilder().setCustomId(LIG_IDS.channels(league.id)).setLabel("Kanallar").setEmoji("📡").setStyle(ButtonStyle.Secondary);
   if (league.status === "waiting") {
     return [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(LIG_IDS.edit(league.id)).setLabel("Düzenle").setEmoji("✏️").setStyle(ButtonStyle.Secondary),
+        channels,
         new ButtonBuilder().setCustomId(LIG_IDS.start(league.id)).setLabel("Ligi Başlat").setEmoji("▶️").setStyle(ButtonStyle.Success),
       ),
     ];
@@ -262,6 +281,7 @@ export function buildLeagueCardButtons(league: League, closedSlots = 0): ActionR
   if (league.status === "active") {
     return [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
+        channels,
         new ButtonBuilder().setCustomId(LIG_IDS.close(league.id)).setLabel("Takım Kapat").setEmoji("⛔").setStyle(ButtonStyle.Danger),
         new ButtonBuilder()
           .setCustomId(LIG_IDS.replace(league.id))
@@ -281,6 +301,35 @@ export function buildLeagueCardButtons(league: League, closedSlots = 0): ActionR
     ];
   }
   return [];
+}
+
+// ---------------------------------------------------------------- Lig kanalları
+
+/** Kanallar: önce grup seçilir (bir form en fazla 5 alan alır). */
+export function buildLeagueChannelChooser(league: League) {
+  const groups = Object.entries(LEAGUE_CHANNEL_GROUPS) as Array<[LeagueChannelGroup, { label: string; description: string }]>;
+  const embed = new EmbedBuilder()
+    .setColor(LEAGUE_COLOR)
+    .setTitle(`📡 ${league.name} — Kanallar`)
+    .setDescription([leagueChannelsLine(league), "", ...groups.map(([, g]) => `**${g.label}** — ${g.description}`)].join("\n"))
+    .setFooter({ text: "TPL Lig Botu" });
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    ...groups.map(([key, g]) => new ButtonBuilder().setCustomId(LIG_IDS.channelsGroup(league.id, key)).setLabel(g.label).setStyle(ButtonStyle.Primary)),
+  );
+  return { embeds: [embed], components: [row] };
+}
+
+/** Lig kanalları formu (grup): her ayar için kanal seçici; mevcut kanal seçili gelir; isteğe bağlılar boş bırakılabilir. */
+export function buildLeagueChannelsModal(league: League, group: LeagueChannelGroup): ModalBuilder {
+  const modal = new ModalBuilder().setCustomId(LIG_IDS.channelsForm(league.id, group)).setTitle(`${league.name} — ${LEAGUE_CHANNEL_GROUPS[group].label}`.slice(0, 45));
+  for (const s of leagueChannelsOf(group)) {
+    const select = new ChannelSelectMenuBuilder().setCustomId(s.key).setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);
+    const current = league[s.key];
+    if (current) select.setDefaultChannels(current);
+    if (s.optional) select.setRequired(false);
+    modal.addLabelComponents(new LabelBuilder().setLabel(s.label).setDescription(s.description).setChannelSelectMenuComponent(select));
+  }
+  return modal;
 }
 
 // ---------------------------------------------------------------- Takım kapat / geçir

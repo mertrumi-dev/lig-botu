@@ -1,10 +1,10 @@
-// Duyuru kanalı (isteğe bağlı; Kanal Ayarla → Genel kanallar): TPL "pl・duyuru" pratiği — takım adı/logo değişikliği, kapanan takım
+// Ligin duyuru kanalı (isteğe bağlı; lig kartı → Kanallar): TPL "pl・duyuru" pratiği — takım adı/logo değişikliği, kapanan takım
 // yerine yeni takım, lig başlarken "N. Sezon Takımları". Kaptanlar etiketlenir, takım rolü anılır, yeni logo küçük resim olarak eklenir.
 // Kanal ayarlı değilse ya da yazılamıyorsa akış durmaz; uyarı metni döner.
 
 import { AttachmentBuilder, EmbedBuilder, roleMention, userMention, type Guild, type MessageCreateOptions } from "discord.js";
 import { existsSync } from "node:fs";
-import { getGuildSettings } from "../db/settings.ts";
+import type { League } from "../db/leagues.ts";
 import type { TeamApplication } from "../db/teams.ts";
 import type { AppContext } from "../discord/types.ts";
 import { UI_COLORS } from "../discord/ui.ts";
@@ -65,10 +65,10 @@ export function logoFile(ctx: AppContext, app: TeamApplication): { file: Attachm
   return { file: new AttachmentBuilder(path, { name }), name };
 }
 
-/** Duyuru kanalına yazar; uyarı metni döner (null → tamam). */
-export async function postAnnouncement(ctx: AppContext, guild: Guild, payload: MessageCreateOptions): Promise<string | null> {
-  const { announceChannelId } = getGuildSettings(ctx.db, guild.id);
-  if (!announceChannelId) return "Duyuru kanalı ayarlı değil (Kanal Ayarla → Genel kanallar); duyuru atılmadı.";
+/** Ligin duyuru kanalına yazar; uyarı metni döner (null → tamam). */
+export async function postAnnouncement(ctx: AppContext, guild: Guild, league: Pick<League, "name" | "announceChannelId">, payload: MessageCreateOptions): Promise<string | null> {
+  const { announceChannelId } = league;
+  if (!announceChannelId) return `${league.name} için duyuru kanalı ayarlı değil (lig kartı → Kanallar); duyuru atılmadı.`;
   try {
     const channel = await guild.channels.fetch(announceChannelId);
     if (!channel || !channel.isTextBased() || !channel.isSendable()) return `Duyuru kanalı bulunamadı ya da bot yazamıyor (<#${announceChannelId}>).`;

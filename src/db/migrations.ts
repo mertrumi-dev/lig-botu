@@ -534,4 +534,29 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE guild_settings ADD COLUMN totw_channel_id TEXT;
     `,
   },
+  {
+    id: 25,
+    name: "league_channels",
+    sql: `
+      -- Maç/krallık/duyuru kanalları lige özel (her ligin kendi kategorisi var; kullanıcı kararı 2026-09-20). Lig kartı → Kanallar.
+      -- guild_settings'teki eski sütunlar kullanılmaz; mevcut liglere bir kez kopyalanır (geçiş).
+      ALTER TABLE leagues ADD COLUMN result_review_channel_id TEXT;
+      ALTER TABLE leagues ADD COLUMN results_channel_id TEXT;
+      ALTER TABLE leagues ADD COLUMN schedule_channel_id TEXT;
+      ALTER TABLE leagues ADD COLUMN daily_matches_channel_id TEXT;
+      ALTER TABLE leagues ADD COLUMN kings_channel_id TEXT;
+      ALTER TABLE leagues ADD COLUMN potw_channel_id TEXT;
+      ALTER TABLE leagues ADD COLUMN totw_channel_id TEXT;
+      ALTER TABLE leagues ADD COLUMN announce_channel_id TEXT;
+      UPDATE leagues SET
+        result_review_channel_id = (SELECT g.result_review_channel_id FROM guild_settings g WHERE g.guild_id = leagues.guild_id),
+        results_channel_id       = (SELECT g.results_channel_id       FROM guild_settings g WHERE g.guild_id = leagues.guild_id),
+        schedule_channel_id      = (SELECT g.schedule_channel_id      FROM guild_settings g WHERE g.guild_id = leagues.guild_id),
+        daily_matches_channel_id = (SELECT g.daily_matches_channel_id FROM guild_settings g WHERE g.guild_id = leagues.guild_id),
+        kings_channel_id         = (SELECT g.kings_channel_id         FROM guild_settings g WHERE g.guild_id = leagues.guild_id),
+        potw_channel_id          = (SELECT g.potw_channel_id          FROM guild_settings g WHERE g.guild_id = leagues.guild_id),
+        totw_channel_id          = (SELECT g.totw_channel_id          FROM guild_settings g WHERE g.guild_id = leagues.guild_id),
+        announce_channel_id      = (SELECT g.announce_channel_id      FROM guild_settings g WHERE g.guild_id = leagues.guild_id);
+    `,
+  },
 ];

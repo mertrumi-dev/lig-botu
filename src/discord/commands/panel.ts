@@ -14,6 +14,7 @@ import {
   channelMention,
 } from "discord.js";
 import { getCurrentSeason } from "../../db/seasons.ts";
+import { listOpenLeagues } from "../../db/leagues.ts";
 import { getGuildSettings } from "../../db/settings.ts";
 import { KAYIT_IDS } from "../../kayit/staffMessage.ts";
 import { KIMLIK_IDS } from "../components/kimlik.ts";
@@ -51,12 +52,10 @@ export const panel: SlashCommand = {
       await channel.send(buildMatchPanel());
       log.info("Maç sonucu paneli gönderildi", { channelId: channel.id, by: interaction.user.id });
 
-      const settings = getGuildSettings(ctx.db, interaction.guildId);
       const confirm = ui.success("Maç sonucu paneli gönderildi");
-      withWarnings(confirm, [
-        ...(settings.resultReviewChannelId ? [] : ["Maç sonuç onay kanalı ayarlı değil; Kanal Ayarla ile seçilene kadar buton çalışmaz."]),
-        ...(settings.resultsChannelId ? [] : ["Maç sonuçları kanalı ayarlı değil; onaylanan sonuçlar yayınlanamaz."]),
-      ]);
+      // Maç kanalları lige özel: bitmemiş liglerden kanalı eksik olanlar uyarılır.
+      const incomplete = listOpenLeagues(ctx.db, interaction.guildId).filter((l) => !l.resultReviewChannelId || !l.resultsChannelId).map((l) => l.name);
+      withWarnings(confirm, incomplete.length > 0 ? [`Şu liglerde maç sonuç onay / sonuç kanalı ayarlı değil (lig kartı → Kanallar): ${incomplete.join(", ")}`] : []);
       await interaction.reply({ embeds: [confirm], ...EPHEMERAL });
       await audit(ctx, interaction.guild, {
         action: "Panel gönderildi",

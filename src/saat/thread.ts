@@ -2,8 +2,8 @@
 // kapanış mesajları buraya düşer. Konu yoksa (izin yok / kanal metin değil) mesajlar kanala düşer — akış durmaz.
 
 import { ChannelType, ThreadAutoArchiveDuration, type Guild, type MessageCreateOptions, type TextBasedChannel } from "discord.js";
+import { findLeagueById } from "../db/leagues.ts";
 import { listOpenScheduling, setSchedulingThread } from "../db/scheduling.ts";
-import { getGuildSettings } from "../db/settings.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { loadMatchView } from "./state.ts";
@@ -11,11 +11,11 @@ import { buildThreadClosing, buildThreadOpening, type MatchView } from "./view.t
 
 /** Hafta açılınca: o haftanın açık maçları için konu açar (varsa atlar). */
 export async function openMatchThreads(ctx: AppContext, guild: Guild, leagueId: number, playRound: number): Promise<void> {
-  const settings = getGuildSettings(ctx.db, guild.id);
-  if (!settings.scheduleChannelId) return;
+  const league = findLeagueById(ctx.db, leagueId);
+  if (!league?.scheduleChannelId) return;
   let channel;
   try {
-    channel = await guild.channels.fetch(settings.scheduleChannelId);
+    channel = await guild.channels.fetch(league.scheduleChannelId);
   } catch {
     channel = null;
   }
@@ -51,10 +51,10 @@ export async function matchChannel(ctx: AppContext, guild: Guild, v: MatchView):
       log.warn("Maç konusu bulunamadı; kanala yazılacak", { err, matchId: v.match.id });
     }
   }
-  const settings = getGuildSettings(ctx.db, guild.id);
-  if (!settings.scheduleChannelId) return null;
+  const league = findLeagueById(ctx.db, v.match.leagueId);
+  if (!league?.scheduleChannelId) return null;
   try {
-    const channel = await guild.channels.fetch(settings.scheduleChannelId);
+    const channel = await guild.channels.fetch(league.scheduleChannelId);
     return channel && channel.isTextBased() && channel.isSendable() ? channel : null;
   } catch {
     return null;

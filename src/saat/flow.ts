@@ -43,7 +43,7 @@ import {
 } from "./view.ts";
 
 async function sendTo(guild: Guild, channelId: string | null, what: string, payload: MessageCreateOptions): Promise<{ message: Message | null; warning: string | null }> {
-  if (!channelId) return { message: null, warning: `${what} kanalı ayarlı değil (Kanal Ayarla → Maç kanalları).` };
+  if (!channelId) return { message: null, warning: `${what} kanalı ayarlı değil (lig kartı → Kanallar).` };
   try {
     const channel = await guild.channels.fetch(channelId);
     if (!channel || !channel.isTextBased() || !channel.isSendable()) return { message: null, warning: `${what} kanalı bulunamadı ya da bot yazamıyor (<#${channelId}>).` };
@@ -61,14 +61,14 @@ export async function postScheduleStart(ctx: AppContext, guild: Guild, league: L
   const postponed = listMatchesPlayedIn(ctx.db, league.id, round)
     .filter((m) => m.round < round && m.status === "scheduled")
     .map((m) => `${name(m.homeTeamId)} 🆚 ${name(m.awayTeamId)} (${m.round}. hafta)`);
-  const r = await sendTo(guild, settings.scheduleChannelId, "Saat ayarlama", buildScheduleStartMessage(league.name, league.id, round, deadline, postponed));
+  const r = await sendTo(guild, league.scheduleChannelId, "Saat ayarlama", buildScheduleStartMessage(league.name, league.id, round, deadline, postponed));
   return r.warning;
 }
 
 /** Maçın konusuna (yoksa saat kanalına) mesaj atar. */
 export async function sendToMatch(ctx: AppContext, guild: Guild, v: MatchView, payload: MessageCreateOptions): Promise<{ message: Message | null; warning: string | null }> {
   const target = await matchChannel(ctx, guild, v);
-  if (!target) return { message: null, warning: "Saat ayarlama kanalı ayarlı değil ya da bot yazamıyor." };
+  if (!target) return { message: null, warning: "Ligin saat ayarlama kanalı ayarlı değil ya da bot yazamıyor (lig kartı → Kanallar)." };
   try {
     return { message: (await target.send(payload)) as Message, warning: null };
   } catch (err) {
@@ -113,8 +113,8 @@ export async function finishMatchThread(ctx: AppContext, guild: Guild, matchId: 
 }
 
 export async function postDailyMatch(ctx: AppContext, guild: Guild, v: MatchView, info: DailyKind): Promise<string | null> {
-  const settings = getGuildSettings(ctx.db, guild.id);
-  const r = await sendTo(guild, settings.dailyMatchesChannelId, "Günün maçları", buildDailyMatchMessage(v.leagueName, v.match.playRound, v.home.name, v.away.name, info));
+  const league = findLeagueById(ctx.db, v.match.leagueId);
+  const r = await sendTo(guild, league?.dailyMatchesChannelId ?? null, "Günün maçları", buildDailyMatchMessage(v.leagueName, v.match.playRound, v.home.name, v.away.name, info));
   return r.warning;
 }
 
@@ -122,18 +122,18 @@ export async function postDailyMatch(ctx: AppContext, guild: Guild, v: MatchView
 export async function postForfeitResult(ctx: AppContext, guild: Guild, matchId: number): Promise<string | null> {
   const m = findMatchById(ctx.db, matchId);
   if (!m || m.homeScore === null || m.awayScore === null) return "Hükmen skoru bulunamadı; sonuç yayınlanmadı.";
-  const settings = getGuildSettings(ctx.db, guild.id);
-  const r = await postResultMessage(ctx, guild, settings, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note: "Hükmen" });
+  const league = findLeagueById(ctx.db, m.leagueId);
+  const r = await postResultMessage(ctx, guild, league?.resultsChannelId ?? null, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note: "Hükmen" });
   if (r.messageId) setForfeitResultMessage(ctx.db, matchId, r.messageId);
   return r.warning;
 }
 
-/** Hükmen geri alınınca sonuç kanalındaki hükmen mesajı silinir. */
-export async function deleteForfeitResult(ctx: AppContext, guild: Guild, messageId: string | null): Promise<void> {
-  const settings = getGuildSettings(ctx.db, guild.id);
-  if (!messageId || !settings.resultsChannelId) return;
+/** Hükmen geri alınınca ligin sonuç kanalındaki hükmen mesajı silinir. */
+export async function deleteForfeitResult(ctx: AppContext, guild: Guild, leagueId: number, messageId: string | null): Promise<void> {
+  const league = findLeagueById(ctx.db, leagueId);
+  if (!messageId || !league?.resultsChannelId) return;
   try {
-    const channel = await guild.channels.fetch(settings.resultsChannelId);
+    const channel = await guild.channels.fetch(league.resultsChannelId);
     if (!channel || !channel.isTextBased()) return;
     const message = await channel.messages.fetch(messageId);
     await message.delete();

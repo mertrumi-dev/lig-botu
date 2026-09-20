@@ -153,10 +153,10 @@ function reviewView(ctx: AppContext, report: MatchReport, league: League): Revie
   };
 }
 
-async function fetchReviewMessage(guild: Guild, settings: GuildSettings, report: MatchReport): Promise<Message | null> {
-  if (!settings.resultReviewChannelId || !report.reviewMessageId) return null;
+async function fetchReviewMessage(guild: Guild, league: League, report: MatchReport): Promise<Message | null> {
+  if (!league.resultReviewChannelId || !report.reviewMessageId) return null;
   try {
-    const channel = await guild.channels.fetch(settings.resultReviewChannelId);
+    const channel = await guild.channels.fetch(league.resultReviewChannelId);
     if (!channel || !channel.isTextBased()) return null;
     return await channel.messages.fetch(report.reviewMessageId);
   } catch {
@@ -173,8 +173,7 @@ async function refreshReview(ctx: AppContext, guild: Guild, reportId: number): P
   const report = findReportById(ctx.db, reportId);
   const league = report ? findLeagueById(ctx.db, report.leagueId) : null;
   if (!report || !league) return;
-  const settings = getGuildSettings(ctx.db, guild.id);
-  const message = await fetchReviewMessage(guild, settings, report);
+  const message = await fetchReviewMessage(guild, league, report);
   if (!message) return;
   const view = reviewView(ctx, report, league);
   try {
@@ -199,11 +198,10 @@ function captainStatsPayload(ctx: AppContext, report: MatchReport, teamId: numbe
 async function handleReportButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, chosenMatchId: number | null): Promise<void> {
   const cap = captainContext(ctx, interaction.guildId, interaction.user.id);
   if (!cap) return void (await respond(interaction, NOT_CAPTAIN));
-  const settings = getGuildSettings(ctx.db, interaction.guildId);
-  if (!settings.resultReviewChannelId) return void (await respond(interaction, NOT_CONFIGURED));
 
   const league = findActiveLeagueForTeam(ctx.db, cap.seasonId, cap.teamId);
   if (!league) return void (await respond(interaction, msg.error("Takımın devam eden bir ligde değil.", "Maç bulunamadı")));
+  if (!league.resultReviewChannelId) return void (await respond(interaction, NOT_CONFIGURED));
   if (league.lastPostedRound === 0) return void (await respond(interaction, msg.info("Henüz haftanın fikstürü paylaşılmadı", "İlk hafta 02:00'de paylaşılır; sonra sonuç bildirilebilir.")));
 
   const round = league.lastPostedRound;
@@ -277,13 +275,12 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
 
   const cap = captainContext(ctx, interaction.guildId, interaction.user.id);
   if (!cap) return void (await interaction.editReply(NOT_CAPTAIN));
-  const settings = getGuildSettings(ctx.db, interaction.guildId);
-  if (!settings.resultReviewChannelId) return void (await interaction.editReply(NOT_CONFIGURED));
 
   // Maç hâlâ bu haftanın maçı mı ve kaptan bu maçta mı?
   const league = findActiveLeagueForTeam(ctx.db, cap.seasonId, cap.teamId);
   const match: Match | undefined = league ? listMatchesPlayedIn(ctx.db, league.id, league.lastPostedRound).find((m) => m.id === matchId) : undefined;
   if (!league || !match) return void (await interaction.editReply(DEADLINE_PASSED));
+  if (!league.resultReviewChannelId) return void (await interaction.editReply(NOT_CONFIGURED));
   if (match.homeTeamId !== cap.teamId && match.awayTeamId !== cap.teamId) return void (await fail("Bu maç senin takımının maçı değil."));
   if (match.status !== "scheduled") return void (await fail("Bu maç zaten sonuçlanmış."));
   if (findReportByMatch(ctx.db, match.id)) return void (await fail("Bu maç için sonuç az önce bildirildi; **İstatistik Gir** ile devam et."));
@@ -326,7 +323,7 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
   }
   log.info("Maç sonucu bildirildi", { reportId: report.id, matchId: match.id, leagueId: league.id, by: interaction.user.id, score: score.value });
 
-  const posted = await postReview(ctx, interaction.guild, settings, report, league);
+  const posted = await postReview(ctx, interaction.guild, report, league);
   if (!posted) {
     await interaction.editReply({
       embeds: [ui.warning("Sonuç kaydedildi ama onay kanalına gönderilemedi", "Yetkililere haber ver; kanal izinlerini kontrol etsinler. İstatistiklerini yine girebilirsin.")],
@@ -340,11 +337,11 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
   }
 }
 
-async function postReview(ctx: AppContext, guild: Guild, settings: GuildSettings, report: MatchReport, league: League): Promise<boolean> {
+async function postReview(ctx: AppContext, guild: Guild, report: MatchReport, league: League): Promise<boolean> {
   try {
-    const channel = await guild.channels.fetch(settings.resultReviewChannelId!);
+    const channel = await guild.channels.fetch(league.resultReviewChannelId!);
     if (!channel || !channel.isTextBased() || !channel.isSendable()) {
-      log.error("Maç sonuç onay kanalı bulunamadı veya yazılabilir değil", { channelId: settings.resultReviewChannelId });
+      log.error("Maç sonuç onay kanalı bulunamadı veya yazılabilir değil", { channelId: league.resultReviewChannelId, leagueId: league.id });
       return false;
     }
     const view = reviewView(ctx, report, league);
@@ -468,10 +465,10 @@ async function handleAddVideoForm(interaction: ModalSubmitInteraction<"cached">,
   log.info("KK videosu eklendi", { reportId, teamId, count: media.length, by: interaction.user.id });
 
   // Onay kanalına videoları ayrı mesajla ekle, kartı güncelle.
-  const settings = getGuildSettings(ctx.db, interaction.guildId);
+  const reviewChannelId = findLeagueById(ctx.db, report.leagueId)?.resultReviewChannelId ?? null;
   let posted = false;
   try {
-    const channel = settings.resultReviewChannelId ? await interaction.guild.channels.fetch(settings.resultReviewChannelId) : null;
+    const channel = reviewChannelId ? await interaction.guild.channels.fetch(reviewChannelId) : null;
     if (channel && channel.isTextBased() && channel.isSendable()) {
       const files = media.map((m) => new AttachmentBuilder(uploadAbsolutePath(ctx.config.dataDir, m.path)));
       for (let i = 0; i < files.length; i += FILES_PER_MESSAGE) {
@@ -505,7 +502,7 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   log.info("Maç sonucu onaylandı", { reportId, matchId: report.matchId, by: interaction.user.id });
 
   await refreshReview(ctx, interaction.guild, reportId);
-  const posted = await postResultMessage(ctx, interaction.guild, settings, {
+  const posted = await postResultMessage(ctx, interaction.guild, league.resultsChannelId, {
     homeTeamId: fresh.homeTeamId,
     awayTeamId: fresh.awayTeamId,
     homeScore: fresh.homeScore,

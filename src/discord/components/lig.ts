@@ -5,6 +5,7 @@
 //               lig:kapat:<id> | lig:kapatsec:<id> | lig:kapatonay:<id>:<takım> | lig:gecir:<id> | lig:gecirform:<id>
 //               lig:telafi:<id> | lig:telafionay:<id> (telafi günü) | lig:sureler:<id> | lig:simdiat:<id> | lig:simdiatonay:<id> | lig:krallik:<id> (yetkili araçları)
 //               lig:bitir:<id> | lig:bitironay:<id> (ligi kapat ve arşivle)
+//               lig:kanal:<id> | lig:kanalgrup:<id>:<grup> | lig:kanalform:<id>:<grup> (lige özel kanallar)
 
 import {
   ActionRowBuilder,
@@ -32,9 +33,12 @@ import {
   startLeague,
   teamsInLeagues,
   updateLeague,
+  setLeagueChannels,
   type League,
+  type LeagueChannelKey,
   type LeagueInput,
 } from "../../db/leagues.ts";
+import { isLeagueChannelGroup, leagueChannelsOf, missingLeagueChannels, type LeagueChannelGroup } from "../../lig/channels.ts";
 import { listMatches } from "../../db/matches.ts";
 import { getCurrentSeason, type Season } from "../../db/seasons.ts";
 import { findApplicationById, getRoster, listApplications } from "../../db/teams.ts";
@@ -45,6 +49,8 @@ import {
   buildCloseTeamSelect,
   buildLeagueCard,
   buildLeagueCardButtons,
+  buildLeagueChannelChooser,
+  buildLeagueChannelsModal,
   buildLeagueManager,
   buildLeagueModal,
   buildReplaceModal,
@@ -122,6 +128,9 @@ export const ligHandler: ComponentHandler = {
     if (action === "krallik" && interaction.isButton() && Number.isInteger(leagueId)) return handleKingsNow(interaction, ctx, leagueId);
     if (action === "bitir" && interaction.isButton() && Number.isInteger(leagueId)) return handleFinishAsk(interaction, ctx, leagueId);
     if (action === "bitironay" && interaction.isButton() && Number.isInteger(leagueId)) return handleFinish(interaction, ctx, leagueId);
+    if (action === "kanal" && interaction.isButton() && Number.isInteger(leagueId)) return handleChannelsButton(interaction, ctx, leagueId);
+    if (action === "kanalgrup" && interaction.isButton() && Number.isInteger(leagueId) && isLeagueChannelGroup(arg2)) return handleChannelsGroup(interaction, ctx, leagueId, arg2);
+    if (action === "kanalform" && interaction.isModalSubmit() && Number.isInteger(leagueId) && isLeagueChannelGroup(arg2)) return handleChannelsForm(interaction, ctx, leagueId, arg2);
     if (action === "yoksay" && interaction.isButton() && Number.isInteger(leagueId) && Number.isInteger(teamArg)) {
       // Hükmen birikimi kartı: butonlar kalkar, kim yok saydı yazılır.
       await interaction.update({ components: [] });
@@ -372,6 +381,10 @@ async function handleStart(interaction: ButtonInteraction<"cached">, ctx: AppCon
   if (teamIds.length < 2 || teamIds.length !== league.teamCount) {
     return void (await interaction.editReply(msg.error("Takım sayısı ile ligdeki takımlar eşleşmiyor; önce **Düzenle**.", "Lig başlatılamadı")));
   }
+  const missingChannels = missingLeagueChannels(league);
+  if (missingChannels.length > 0) {
+    return void (await interaction.editReply(msg.error(`Ligin kanalları eksik: ${missingChannels.join(", ")}. Önce lig kartındaki **Kanallar** ile ayarla.`, "Lig başlatılamadı")));
+  }
 
   const fixture = generateDoubleRoundRobin(teamIds);
   const firstPostAt = nextPostAt(new Date());
@@ -387,7 +400,7 @@ async function handleStart(interaction: ButtonInteraction<"cached">, ctx: AppCon
   const w = await postStandings(interaction.guild, ctx, started, 0);
   if (w) warnings.push(w);
   // Duyuru kanalına "N. Sezon Takımları" (TPL takımlar listesi pratiği); kanal ayarlı değilse yalnızca uyarı.
-  const wa = await postAnnouncement(ctx, interaction.guild, buildSeasonTeamsAnnouncement(started.name, getSeasonById(ctx.db, started.seasonId)?.number ?? 0, leagueTeamViews(ctx, started.id).map(announcedTeam)));
+  const wa = await postAnnouncement(ctx, interaction.guild, started, buildSeasonTeamsAnnouncement(started.name, getSeasonById(ctx.db, started.seasonId)?.number ?? 0, leagueTeamViews(ctx, started.id).map(announcedTeam)));
   if (wa) warnings.push(wa);
 
   const rounds = totalRounds(teamIds.length);
@@ -402,6 +415,71 @@ async function handleStart(interaction: ButtonInteraction<"cached">, ctx: AppCon
       `**Fikstür:** ${channelMention(league.fixtureChannelId)} · **Puan durumu:** ${channelMention(league.standingsChannelId)}`,
       ...warnings.map((w) => `⚠️ ${w}`),
     ],
+  });
+}
+
+// ---------------------------------------------------------------- Lig kanalları (ana yönetici)
+
+/** Bitmemiş lig (bekleyen ya da aktif); kanallar her ikisinde de değiştirilebilir. */
+async function requireOpenLeague(interaction: Replyable, ctx: AppContext, leagueId: number): Promise<League | null> {
+  const league = findLeagueById(ctx.db, leagueId);
+  if (!league || league.guildId !== interaction.guildId) {
+    await interaction.reply({ ...NOT_FOUND, ...EPHEMERAL });
+    return null;
+  }
+  if (league.status === "finished") {
+    await interaction.reply({ ...msg.info("Lig kapatılmış", "Arşivlenmiş ligin kanalları değiştirilemez."), ...EPHEMERAL });
+    return null;
+  }
+  return league;
+}
+
+async function handleChannelsButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = await requireOpenLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  await interaction.reply({ ...buildLeagueChannelChooser(league), ...EPHEMERAL });
+}
+
+async function handleChannelsGroup(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number, group: LeagueChannelGroup): Promise<void> {
+  const league = await requireOpenLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  await interaction.showModal(buildLeagueChannelsModal(league, group));
+}
+
+async function handleChannelsForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, leagueId: number, group: LeagueChannelGroup): Promise<void> {
+  const league = await requireOpenLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  const me = interaction.guild.members.me;
+  const patch: Partial<Record<LeagueChannelKey, string>> = {};
+  const lines: string[] = [];
+  const changed: string[] = [];
+  const warnings: string[] = [];
+  for (const s of leagueChannelsOf(group)) {
+    const channel = interaction.fields.getSelectedChannels(s.key, false, [ChannelType.GuildText])?.first();
+    if (!channel) continue; // isteğe bağlı alan boş bırakıldı → mevcut değer kalır
+    if (channel.id !== league[s.key]) {
+      patch[s.key] = channel.id;
+      changed.push(`**${s.label}:** ${channelMention(channel.id)}`);
+    }
+    lines.push(`**${s.label}:** ${channelMention(channel.id)}`);
+    const missing = me ? s.needs.filter((p) => !channel.permissionsFor(me).has(p)) : [];
+    if (missing.length > 0) warnings.push(`${s.label} (${channelMention(channel.id)}): botun görme/yazma/dosya/konu izni eksik görünüyor; kanal izinlerini kontrol edin.`);
+  }
+  if (changed.length === 0) {
+    await interaction.reply({ ...msg.info("Değişiklik yok", lines.join("\n") || "Kanal seçilmedi."), ...EPHEMERAL });
+    return;
+  }
+  if (!setLeagueChannels(ctx.db, league.id, patch)) {
+    await interaction.reply({ ...msg.error("Lig kanalları kaydedilemedi (lig kapatılmış olabilir)."), ...EPHEMERAL });
+    return;
+  }
+  log.info("Lig kanalları ayarlandı", { leagueId: league.id, group, changed: changed.length, by: interaction.user.id });
+  const fresh = findLeagueById(ctx.db, league.id)!;
+  await interaction.reply({ embeds: [withWarnings(ui.success(`${league.name} — kanallar ayarlandı`, lines.join("\n")), warnings), buildLeagueCard(fresh, leagueTeamViews(ctx, fresh.id))], ...EPHEMERAL });
+  await audit(ctx, interaction.guild, {
+    action: "Lig kanalları ayarlandı",
+    actorId: interaction.user.id,
+    lines: [`**Lig:** ${league.name} (#${league.id})`, ...changed, ...warnings.map((w) => `⚠️ ${w}`)],
   });
 }
 
@@ -625,7 +703,7 @@ async function handleReplaceForm(interaction: ModalSubmitInteraction<"cached">, 
   // Duyuru: "X takımı yerine Y takımı lige dahil olmuştur" (yeni takımın kaptanları etiketli, logo ekli).
   const newView = leagueTeamViews(ctx, league.id).find((v) => v.id === newId);
   const logo = logoFile(ctx, newApp);
-  const wa = await postAnnouncement(ctx, interaction.guild, {
+  const wa = await postAnnouncement(ctx, interaction.guild, league, {
     ...buildTeamReplacedAnnouncement(league.name, closedApp.name, newView ? announcedTeam(newView) : { name: newApp.name, roleId: newApp.roleId, captainIds: [] }, logo?.name ?? null),
     files: logo ? [logo.file] : [],
   });
