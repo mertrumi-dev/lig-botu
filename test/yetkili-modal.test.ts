@@ -24,7 +24,7 @@ describe("yetkili paneli", () => {
   it("panel butonları doğru customId ile üretilir", () => {
     const panel = buildYetkiliPanel();
     const ids = panel.components.flatMap((row) => row.toJSON().components.map((c) => (c as { custom_id: string }).custom_id));
-    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.team, "lig:panel", YETKILI_IDS.manage, YETKILI_IDS.list, YETKILI_IDS.channels]);
+    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.team, "lig:panel", YETKILI_IDS.manage, YETKILI_IDS.list, YETKILI_IDS.channels, YETKILI_IDS.rules]);
     assert.equal(panel.embeds.length, 1);
   });
 
@@ -107,6 +107,8 @@ describe("kanal ayarları formu", () => {
     scheduleChannelId: "c6",
     dailyMatchesChannelId: null,
     kingsChannelId: null,
+    rulesChannelId: null,
+    rulesMessageId: null,
   };
   type Comp = { component: { type: number; custom_id: string; default_values?: Array<{ id: string }> } };
   const rows = (group: "genel" | "mac") =>
@@ -117,6 +119,7 @@ describe("kanal ayarları formu", () => {
       [ComponentType.ChannelSelect, "staffChannelId", ["c1"]],
       [ComponentType.ChannelSelect, "logChannelId", []],
       [ComponentType.ChannelSelect, "idChannelId", ["c3"]],
+      [ComponentType.ChannelSelect, "rulesChannelId", []],
     ]);
     assert.deepEqual(rows("mac"), [
       [ComponentType.ChannelSelect, "resultReviewChannelId", []],

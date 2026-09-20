@@ -1,4 +1,4 @@
-// /durum — botun ayakta olup olmadığını, gecikmeyi ve veritabanı sağlığını gösterir.
+// /durum — botun ayakta olup olmadığını, gecikmeyi, veritabanı sağlığını ve kurulum kontrolünü (kanallar, izinler, roller) gösterir.
 // Yalnızca "Sunucuyu Yönet" yetkisi olanlara görünür; cevap kanalda herkese açıktır.
 
 import {
@@ -8,6 +8,7 @@ import {
   version as discordJsVersion,
 } from "discord.js";
 import { currentSchemaVersion, pingDatabase } from "../../db/index.ts";
+import { runSetupCheck } from "../../yetkili/setupCheck.ts";
 import type { SlashCommand } from "../types.ts";
 import { UI_COLORS, ui } from "../ui.ts";
 
@@ -32,6 +33,7 @@ export const durum: SlashCommand = {
     .toJSON(),
 
   async execute(interaction, ctx) {
+    await interaction.deferReply();
     const dbHealthy = pingDatabase(ctx.db);
     const schemaVersion = dbHealthy ? currentSchemaVersion(ctx.db) : null;
     const wsPing = ctx.client.ws.ping;
@@ -46,7 +48,11 @@ export const durum: SlashCommand = {
         { name: "Veritabanı", value: dbHealthy ? `Sağlıklı · şema v${schemaVersion}` : "YANIT VERMİYOR", inline: true },
         { name: "Sürüm", value: `Node ${process.version} · discord.js ${discordJsVersion}`, inline: true },
       );
+    const check = await runSetupCheck(ctx, interaction.guild);
+    const problems = check.filter((l) => l.startsWith("⚠️"));
+    embed.addFields({ name: `Kurulum kontrolü (${problems.length === 0 ? "sorun yok" : `${problems.length} uyarı`})`, value: (problems.length === 0 ? check : problems).join("\n").slice(0, 1024) || "—" });
+    if (problems.length > 0 && dbHealthy) embed.setColor(UI_COLORS.warning);
 
-    await interaction.reply({ embeds: [embed] });
+    await interaction.editReply({ embeds: [embed] });
   },
 };

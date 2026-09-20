@@ -16,6 +16,7 @@ import {
 import { getCurrentSeason } from "../../db/seasons.ts";
 import { getGuildSettings } from "../../db/settings.ts";
 import { KAYIT_IDS } from "../../kayit/staffMessage.ts";
+import { KIMLIK_IDS } from "../components/kimlik.ts";
 import { log } from "../../logger.ts";
 import { TAKIM_IDS } from "../../takim/staffMessage.ts";
 import { TEAM_SIZE_MAX, TEAM_SIZE_MIN } from "../../takim/validation.ts";
@@ -123,11 +124,12 @@ export const panel: SlashCommand = {
           "**Lige Kayıt Ol** butonuna bas; oyun içi ismini, `#` ile başlayan oyun içi ID'ni ve profil resmini gir.",
           "Kaydın yetkililer tarafından onaylandığında haber verilir.",
           "",
-          "⚠️ İsim ve ID sonradan değiştirilemez; doğru girdiğinden emin ol.",
+          "⚠️ İsim/ID sezonda yalnızca **1 kez**, yetkili onayıyla değiştirilebilir (**İsim/ID Değişikliği İste**); doğru girdiğinden emin ol.",
         ].join("\n"),
       );
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder().setCustomId(KAYIT_IDS.apply).setLabel("Lige Kayıt Ol").setEmoji("🪪").setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(KIMLIK_IDS.request).setLabel("İsim/ID Değişikliği İste").setEmoji("✏️").setStyle(ButtonStyle.Secondary),
     );
     await channel.send({ embeds: [embed], components: [row] });
     log.info("Kayıt paneli gönderildi", { channelId: channel.id, by: interaction.user.id });

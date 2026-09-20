@@ -22,6 +22,8 @@ export interface League {
   readonly lastPostedRound: number;
   /** Canlı puan durumu mesajı (puan kanalında sabit) */
   readonly liveStandingsMessageId: string | null;
+  /** Ligi Kapat ile kilitlendiği an */
+  readonly finishedAt: string | null;
   readonly createdAt: string;
 }
 
@@ -39,11 +41,12 @@ interface Row {
   next_post_at: string | null;
   last_posted_round: number;
   live_standings_message_id: string | null;
+  finished_at: string | null;
   created_at: string;
 }
 
 const COLUMNS =
-  "id, guild_id, season_id, name, team_count, fixture_channel_id, standings_channel_id, status, created_by, started_at, next_post_at, last_posted_round, live_standings_message_id, created_at";
+  "id, guild_id, season_id, name, team_count, fixture_channel_id, standings_channel_id, status, created_by, started_at, next_post_at, last_posted_round, live_standings_message_id, finished_at, created_at";
 
 function toLeague(row: Row): League {
   return {
@@ -60,6 +63,7 @@ function toLeague(row: Row): League {
     nextPostAt: row.next_post_at,
     lastPostedRound: row.last_posted_round,
     liveStandingsMessageId: row.live_standings_message_id,
+    finishedAt: row.finished_at,
     createdAt: row.created_at,
   };
 }
@@ -392,6 +396,15 @@ export function listLeaguesDueForPost(db: Database, now: Date): League[] {
     .prepare(`SELECT ${COLUMNS} FROM leagues WHERE status = 'active' AND next_post_at IS NOT NULL AND next_post_at <= ? ORDER BY id`)
     .all(now.toISOString()) as unknown as Row[];
   return rows.map(toLeague);
+}
+
+/** Ligi kapat (kilit): yalnızca tüm haftalar atılmış (next_post_at NULL) aktif lig. */
+export function finishLeague(db: Database, id: number): boolean {
+  const r = db
+    .prepare(`UPDATE leagues SET status = 'finished', finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+              WHERE id = ? AND status = 'active' AND next_post_at IS NULL`)
+    .run(id);
+  return r.changes === 1;
 }
 
 export function setLiveStandingsMessageId(db: Database, id: number, messageId: string): void {

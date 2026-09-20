@@ -36,6 +36,7 @@ export const YETKILI_IDS = {
   teamSelect: "yetkili:takimsec",
   teamForm: (appId: number) => `yetkili:takimform:${appId}`,
   channels: "yetkili:kanal",
+  rules: "yetkili:kurallar",
   channelsGroup: (group: ChannelGroup) => `yetkili:kanal:${group}`,
   channelsForm: (group: ChannelGroup) => `yetkili:kanalform:${group}`,
 } as const;
@@ -70,7 +71,8 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         "🔑 **Yetki Yönet** — bir kişiye bot yetkilerini verir/alır *(yalnızca ana yönetici)*",
         "📋 **Yetkili Listesi** — kimde hangi yetki var *(yalnızca ana yönetici)*",
         "📡 **Kanal Ayarla** — genel (yetkili, log, ID) ve maç (sonuç onay, sonuçlar, saat ayarlama, günün maçları) kanallarını seçer *(yalnızca ana yönetici)*",
-        "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, ligi başlat *(yalnızca ana yönetici)*",
+        "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, ligi başlat, kapat/arşivle *(yalnızca ana yönetici)*",
+        "📜 **Kural Kartı** — kurallar kanalındaki sabit kural kartını atar/yeniler *(yalnızca ana yönetici)*",
         "",
         "Yetkisi olmayan kişi butona bastığında **Yetki yok** görür.",
       ].join("\n"),
@@ -86,6 +88,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
     new ButtonBuilder().setCustomId(YETKILI_IDS.manage).setLabel("Yetki Yönet").setEmoji("🔑").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(YETKILI_IDS.list).setLabel("Yetkili Listesi").setEmoji("📋").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(YETKILI_IDS.channels).setLabel("Kanal Ayarla").setEmoji("📡").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(YETKILI_IDS.rules).setLabel("Kural Kartı").setEmoji("📜").setStyle(ButtonStyle.Secondary),
   );
   return { embeds: [embed], components: [actions, admin] };
 }

@@ -52,6 +52,8 @@ export const LIG_IDS = {
   postNow: (id: number) => `lig:simdiat:${id}`,
   postNowConfirm: (id: number) => `lig:simdiatonay:${id}`,
   kingsNow: (id: number) => `lig:krallik:${id}`,
+  finish: (id: number) => `lig:bitir:${id}`,
+  finishConfirm: (id: number) => `lig:bitironay:${id}`,
 } as const;
 
 export const LIG_FIELDS = {
@@ -274,6 +276,7 @@ export function buildLeagueCardButtons(league: League, closedSlots = 0): ActionR
         new ButtonBuilder().setCustomId(LIG_IDS.settleNow(league.id)).setLabel("Saat Sürelerini Şimdi İşlet").setEmoji("⏱️").setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId(LIG_IDS.postNow(league.id)).setLabel("Sıradaki Haftayı Şimdi At").setEmoji("⏩").setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId(LIG_IDS.kingsNow(league.id)).setLabel("Krallığı Yeniden Hesapla").setEmoji("📊").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(LIG_IDS.finish(league.id)).setLabel("Ligi Kapat ve Arşivle").setEmoji("🏁").setStyle(ButtonStyle.Success).setDisabled(league.nextPostAt !== null),
       ),
     ];
   }

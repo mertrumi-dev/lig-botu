@@ -643,6 +643,7 @@ async function handleRevoke(interaction: ButtonInteraction<"cached">, ctx: AppCo
   if (report.status !== "approved") return void (await respond(interaction, msg.info("Bu sonuç zaten onay bekliyor.")));
   const league = findLeagueById(ctx.db, report.leagueId);
   if (!league) return void (await respond(interaction, msg.error("Lig bulunamadı.")));
+  if (league.status === "finished") return void (await respond(interaction, msg.error("Lig kapatılıp arşivlendi; sonuçlar kilitli.", "Kilitli")));
   const match = findMatchById(ctx.db, report.matchId);
   if (!match || match.status !== "played") return void (await respond(interaction, msg.error("Bu maç başka yoldan sonuçlanmış (hükmen); onay geri alınamaz.")));
 

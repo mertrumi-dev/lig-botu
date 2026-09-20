@@ -41,6 +41,7 @@ import {
   buildTeamPicker,
 } from "../../yetkili/panel.ts";
 import { channelSettingsOf, isChannelGroup, type ChannelGroup } from "../../yetkili/channels.ts";
+import { upsertRulesCard } from "../../kurallar/card.ts";
 import { MAIN_ADMIN, PERMISSION_KEYS, isPermission, permissionLabel } from "../../yetkili/permissions.ts";
 import { audit } from "../audit.ts";
 import { setMemberNickname } from "../nickname.ts";
@@ -69,6 +70,7 @@ export const yetkiliHandler: ComponentHandler = {
     if (action === "takimform" && interaction.isModalSubmit() && Number.isInteger(appId)) {
       return handleTeamForm(interaction, ctx, appId);
     }
+    if (action === "kurallar" && interaction.isButton()) return handleRulesCard(interaction, ctx);
     if (action === "kanal" && interaction.isButton() && arg === undefined) return handleChannelsButton(interaction, ctx);
     if (action === "kanal" && interaction.isButton() && isChannelGroup(arg)) return handleChannelsGroup(interaction, ctx, arg);
     if (action === "kanalform" && interaction.isModalSubmit() && isChannelGroup(arg)) return handleChannelsForm(interaction, ctx, arg);
@@ -410,6 +412,21 @@ async function handleTeamForm(interaction: ModalSubmitInteraction<"cached">, ctx
       ...warnings.map((w) => `⚠️ ${w}`),
     ],
   });
+}
+
+// ---------------------------------------------------------------- Kural kartı (ana yönetici)
+
+async function handleRulesCard(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
+  if (!isMainAdmin(interaction.member, ctx.db)) {
+    await interaction.reply({ ...MAIN_ADMIN_ONLY, ...EPHEMERAL });
+    return;
+  }
+  await interaction.deferReply(EPHEMERAL);
+  const warning = await upsertRulesCard(ctx, interaction.guild);
+  if (warning) return void (await interaction.editReply(msg.error(warning, "Kural kartı atılamadı")));
+  log.info("Kural kartı yenilendi", { by: interaction.user.id });
+  await interaction.editReply(msg.success("Kural kartı güncel", "Kurallar kanalındaki sabit kart atıldı/yenilendi."));
+  await audit(ctx, interaction.guild, { action: "Kural kartı yenilendi", actorId: interaction.user.id });
 }
 
 // ---------------------------------------------------------------- Kanal ayarları (ana yönetici)

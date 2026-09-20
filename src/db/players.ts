@@ -16,6 +16,8 @@ export interface Player {
   readonly position: Position | null;
   /** Kapatılan takımın kaptanıydı: bu sezon numarasına kadar (dahil) kaptan olamaz */
   readonly captainBanUntilSeason: number | null;
+  /** Oyuncunun kendi isteğiyle isim/ID değiştirdiği son sezon (sezonda 1 hak) */
+  readonly identityChangeSeason: number | null;
   readonly status: PlayerStatus;
   readonly staffMessageId: string | null;
   readonly decidedBy: string | null;
@@ -35,6 +37,7 @@ interface Row {
   avatar_path: string;
   position: Position | null;
   captain_ban_until_season: number | null;
+  identity_change_season: number | null;
   status: PlayerStatus;
   staff_message_id: string | null;
   decided_by: string | null;
@@ -45,7 +48,7 @@ interface Row {
 }
 
 const COLUMNS =
-  "id, guild_id, discord_user_id, game_name, game_id, avatar_path, position, captain_ban_until_season, status, staff_message_id, decided_by, decided_at, reject_reason, id_log_message_id, created_at";
+  "id, guild_id, discord_user_id, game_name, game_id, avatar_path, position, captain_ban_until_season, identity_change_season, status, staff_message_id, decided_by, decided_at, reject_reason, id_log_message_id, created_at";
 
 function toPlayer(row: Row): Player {
   return {
@@ -57,6 +60,7 @@ function toPlayer(row: Row): Player {
     avatarPath: row.avatar_path,
     position: row.position,
     captainBanUntilSeason: row.captain_ban_until_season,
+    identityChangeSeason: row.identity_change_season,
     status: row.status,
     staffMessageId: row.staff_message_id,
     decidedBy: row.decided_by,
@@ -205,6 +209,10 @@ export function updateIdentity(db: Database, id: number, gameName: string, gameI
     }
     throw err;
   }
+}
+
+export function setIdentityChangeSeason(db: Database, id: number, seasonNumber: number): void {
+  db.prepare("UPDATE players SET identity_change_season = ? WHERE id = ?").run(seasonNumber, id);
 }
 
 /** Kapatılan takımın kaptanına sonraki sezon kaptanlık yasağı (untilSeason dahil). */

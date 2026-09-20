@@ -12,6 +12,7 @@ describe("ID kartı", () => {
       gameId: "#c48f57",
       position: "fw",
       captainBanUntilSeason: null,
+      identityChangeSeason: null,
       avatarPath: "uploads/players/u1.png",
       status: "approved",
       staffMessageId: null,

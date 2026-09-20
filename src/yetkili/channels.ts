@@ -8,14 +8,14 @@ import type { SettingKey } from "../db/settings.ts";
 export type ChannelGroup = "genel" | "mac";
 
 export const CHANNEL_GROUPS: Record<ChannelGroup, { readonly label: string; readonly description: string }> = {
-  genel: { label: "Genel kanallar", description: "Yetkili, log ve ID kanalları" },
+  genel: { label: "Genel kanallar", description: "Yetkili, log, ID ve kurallar kanalları" },
   mac: { label: "Maç kanalları", description: "Sonuç onay, sonuçlar, saat ayarlama, günün maçları, krallık" },
 };
 
 export interface ChannelSetting {
   readonly key: Extract<
     SettingKey,
-    "staffChannelId" | "logChannelId" | "idChannelId" | "resultReviewChannelId" | "resultsChannelId" | "scheduleChannelId" | "dailyMatchesChannelId" | "kingsChannelId"
+    "staffChannelId" | "logChannelId" | "idChannelId" | "resultReviewChannelId" | "resultsChannelId" | "scheduleChannelId" | "dailyMatchesChannelId" | "kingsChannelId" | "rulesChannelId"
   >;
   readonly group: ChannelGroup;
   readonly label: string;
@@ -32,6 +32,7 @@ export const CHANNEL_SETTINGS: readonly ChannelSetting[] = [
   { key: "staffChannelId", group: "genel", label: "Yetkili kanalı", description: "Kayıt ve takım başvuruları Onayla/Reddet ile buraya düşer.", needs: WITH_FILES },
   { key: "logChannelId", group: "genel", label: "Log kanalı", description: "Yetkililerin bot üzerindeki her işleminin kaydı.", needs: VIEW_SEND_EMBED },
   { key: "idChannelId", group: "genel", label: "ID kanalı", description: "Onaylanan oyuncuların profil resmi + isim + ID kartları.", needs: WITH_FILES },
+  { key: "rulesChannelId", group: "genel", label: "Kurallar kanalı", description: "Bot tarafından güncellenen sabit kural kartı (yetkili paneli → Kural Kartı).", needs: [...VIEW_SEND_EMBED, PermissionFlagsBits.ManageMessages] },
   { key: "resultReviewChannelId", group: "mac", label: "Maç sonuç onay kanalı", description: "Kaptan sonuç bildirimleri; yetkili onaylar; itiraz konuları burada açılır.", needs: WITH_THREADS },
   { key: "resultsChannelId", group: "mac", label: "Maç sonuçları kanalı", description: "Onaylanan sonuçlar istatistikleriyle burada yayınlanır.", needs: WITH_FILES },
   { key: "scheduleChannelId", group: "mac", label: "Saat ayarlama kanalı", description: "Haftalık Saat Ayarla mesajı; her maç için konu (thread) açılır, teklifler orada.", needs: WITH_THREADS },

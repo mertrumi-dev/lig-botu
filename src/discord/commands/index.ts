@@ -5,9 +5,10 @@ import type { SlashCommand } from "../types.ts";
 import { ayar } from "./ayar.ts";
 import { basvuru } from "./basvuru.ts";
 import { durum } from "./durum.ts";
+import { gecmis } from "./gecmis.ts";
 import { panel } from "./panel.ts";
 
-export const slashCommands: readonly SlashCommand[] = [durum, ayar, panel, basvuru];
+export const slashCommands: readonly SlashCommand[] = [durum, ayar, panel, basvuru, gecmis];
 
 export function buildCommandMap(): ReadonlyMap<string, SlashCommand> {
   const map = new Map<string, SlashCommand>();

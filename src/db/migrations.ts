@@ -467,4 +467,45 @@ export const migrations: readonly Migration[] = [
       CREATE UNIQUE INDEX noshow_claims_open ON noshow_claims (match_id) WHERE status = 'open';
     `,
   },
+  {
+    id: 21,
+    name: "rules_card_identity_requests_season_archive",
+    sql: `
+      -- Kural kartı: kurallar kanalında sabit mesaj (yetkili paneli → Kural Kartı ile atılır/yenilenir).
+      ALTER TABLE guild_settings ADD COLUMN rules_channel_id TEXT;
+      ALTER TABLE guild_settings ADD COLUMN rules_message_id TEXT;
+      -- Oyuncunun isim/ID değişikliği talebi: sezonda 1 hak (onaylanan değişikliğin sezon numarası).
+      ALTER TABLE players ADD COLUMN identity_change_season INTEGER;
+      CREATE TABLE identity_requests (
+        id               INTEGER PRIMARY KEY,
+        player_id        INTEGER NOT NULL REFERENCES players (id) ON DELETE CASCADE,
+        season_number    INTEGER NOT NULL,
+        new_name         TEXT,
+        new_id           TEXT,
+        reason           TEXT NOT NULL,
+        status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+        staff_message_id TEXT,
+        decided_by       TEXT,
+        decided_at       TEXT,
+        created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE UNIQUE INDEX identity_requests_pending ON identity_requests (player_id) WHERE status = 'pending';
+      -- Sezon kapanışı: lig kilitlenir ('finished'), özet arşive yazılır; /gecmis buradan okur.
+      ALTER TABLE leagues ADD COLUMN finished_at TEXT;
+      CREATE TABLE season_archive (
+        id               INTEGER PRIMARY KEY,
+        league_id        INTEGER NOT NULL REFERENCES leagues (id) ON DELETE CASCADE,
+        season_number    INTEGER NOT NULL,
+        league_name      TEXT NOT NULL,
+        champion_team_id INTEGER,
+        champion_name    TEXT,
+        standings_json   TEXT NOT NULL,   -- [{teamId, name, played, won, drawn, lost, gf, ga, points}]
+        leaders_json     TEXT NOT NULL,   -- {goals:[{name, team, value}], assists:[...], cleanSheets:[...]}
+        season_team_json TEXT NOT NULL,   -- {gk:{name, team}, def:..., os:..., fw:...}
+        mvp_counts_json  TEXT NOT NULL,   -- [{name, team, count}]
+        created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        UNIQUE (league_id)
+      );
+    `,
+  },
 ];

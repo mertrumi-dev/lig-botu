@@ -92,7 +92,7 @@ export const kayitHandler: ComponentHandler = {
 // ---------------------------------------------------------------- Oyuncu tarafı
 
 const ALREADY_APPROVED = (p: Player) =>
-  msg.info("🪪 Zaten kayıtlısın", `Kayıtlı bilgin: **${p.gameName}${p.gameId}**\nİsim/ID değişikliği için yetkililere başvur.`);
+  msg.info("🪪 Zaten kayıtlısın", `Kayıtlı bilgin: **${p.gameName}${p.gameId}**\nİsim/ID değişikliği için kayıt panelindeki **İsim/ID Değişikliği İste** butonunu kullan (sezonda 1 hak).`);
 const PENDING = msg.warning("Kaydın onay bekliyor", "Yetkililer onayladığında sana haber verilecek.");
 
 async function handleApply(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {

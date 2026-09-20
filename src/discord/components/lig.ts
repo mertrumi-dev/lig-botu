@@ -4,6 +4,7 @@
 //               lig:baslat:<id> (onay sorusu) | lig:baslatonay:<id> (fikstür üret, kanallara gönder)
 //               lig:kapat:<id> | lig:kapatsec:<id> | lig:kapatonay:<id>:<takım> | lig:gecir:<id> | lig:gecirform:<id>
 //               lig:telafi:<id> | lig:telafionay:<id> (telafi günü) | lig:sureler:<id> | lig:simdiat:<id> | lig:simdiatonay:<id> | lig:krallik:<id> (yetkili araçları)
+//               lig:bitir:<id> | lig:bitironay:<id> (ligi kapat ve arşivle)
 
 import {
   ActionRowBuilder,
@@ -66,6 +67,8 @@ import { listMatchesPlayedIn } from "../../db/matches.ts";
 import { postScheduleStart, settleOpenForRound } from "../../saat/flow.ts";
 import { openMatchThreads } from "../../saat/thread.ts";
 import { scheduleDeadline } from "../../saat/time.ts";
+import { archiveLeague, closeBlockers, postSeasonSummary } from "../../lig/archive.ts";
+import { maxRound } from "../../db/matches.ts";
 import { getSeasonById } from "../../db/seasons.ts";
 import { setCaptainBan } from "../../db/players.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
@@ -116,6 +119,8 @@ export const ligHandler: ComponentHandler = {
     if (action === "simdiat" && interaction.isButton() && Number.isInteger(leagueId)) return handlePostNowAsk(interaction, ctx, leagueId);
     if (action === "simdiatonay" && interaction.isButton() && Number.isInteger(leagueId)) return handlePostNow(interaction, ctx, leagueId);
     if (action === "krallik" && interaction.isButton() && Number.isInteger(leagueId)) return handleKingsNow(interaction, ctx, leagueId);
+    if (action === "bitir" && interaction.isButton() && Number.isInteger(leagueId)) return handleFinishAsk(interaction, ctx, leagueId);
+    if (action === "bitironay" && interaction.isButton() && Number.isInteger(leagueId)) return handleFinish(interaction, ctx, leagueId);
     if (action === "yoksay" && interaction.isButton() && Number.isInteger(leagueId) && Number.isInteger(teamArg)) {
       // Hükmen birikimi kartı: butonlar kalkar, kim yok saydı yazılır.
       await interaction.update({ components: [] });
@@ -546,6 +551,36 @@ async function handleKingsNow(interaction: ButtonInteraction<"cached">, ctx: App
   const warnings = await postKings(ctx, interaction.guild, league, round, { late: true });
   await interaction.editReply({ embeds: [withWarnings(ui.success("Krallık yeniden hesaplandı", `${round}. hafta ödülleri ve sezon liderleri krallık kanalına yeniden atıldı.`), warnings)] });
   await audit(ctx, interaction.guild, { action: "Krallık elle yeniden hesaplandı", actorId: interaction.user.id, lines: [`**Lig:** ${league.name} · ${round}. hafta`] });
+}
+
+// ---------------------------------------------------------------- Ligi kapat ve arşivle (ana yönetici)
+
+async function handleFinishAsk(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = await requireActiveLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  const blockers = closeBlockers(ctx.db, league);
+  if (blockers.length > 0) return void (await interaction.reply({ ...msg.error(blockers.map((b) => `• ${b}`).join("\n"), "Lig henüz kapatılamaz"), ...EPHEMERAL }));
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(LIG_IDS.finishConfirm(league.id)).setLabel("Evet, kapat ve arşivle").setEmoji("🏁").setStyle(ButtonStyle.Success),
+  );
+  await interaction.reply({
+    ...msg.warning("Lig kapatılsın mı?", "Tablo kilitlenir (onay geri alma / itiraz kapanır), final tablo + şampiyon + krallar + sezonun takımı arşive yazılır ve puan/krallık kanallarına sezon özeti atılır. Geri alınamaz."),
+    components: [row],
+    ...EPHEMERAL,
+  });
+}
+
+async function handleFinish(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
+  const league = await requireActiveLeague(interaction, ctx, leagueId);
+  if (!league) return;
+  await interaction.deferUpdate();
+  const rounds = maxRound(ctx.db, league.id);
+  const archive = archiveLeague(ctx.db, league, rounds);
+  if (!archive) return void (await interaction.followUp({ ...msg.error(closeBlockers(ctx.db, league).map((b) => `• ${b}`).join("\n") || "Lig az önce kapatılmış.", "Lig kapatılamadı"), ...EPHEMERAL }));
+  log.info("Lig kapatıldı ve arşivlendi", { leagueId: league.id, champion: archive.championName, by: interaction.user.id });
+  const warnings = await postSeasonSummary(ctx, interaction.guild, findLeagueById(ctx.db, league.id)!, archive, rounds);
+  await interaction.followUp({ embeds: [withWarnings(ui.success("Lig kapatıldı ve arşivlendi", `Şampiyon: **${archive.championName ?? "—"}**. Onur listesi: \`/gecmis sezon:${archive.seasonNumber}\``), warnings)], ...EPHEMERAL });
+  await audit(ctx, interaction.guild, { action: "Lig kapatıldı ve arşivlendi", actorId: interaction.user.id, kind: "success", lines: [`**Lig:** ${league.name} · Sezon ${archive.seasonNumber} · Şampiyon: ${archive.championName ?? "—"}`] });
 }
 
 // ---------------------------------------------------------------- Takım geçir
