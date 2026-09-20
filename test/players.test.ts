@@ -149,6 +149,7 @@ describe("guild ayarları", () => {
         kingsChannelId: null,
         rulesChannelId: null,
         rulesMessageId: null,
+        announceChannelId: null,
       });
       setGuildSetting(db, GUILD, "staffChannelId", "c1");
       setGuildSetting(db, GUILD, "registeredRoleId", "r1");
@@ -176,6 +177,7 @@ describe("guild ayarları", () => {
         kingsChannelId: null,
         rulesChannelId: null,
         rulesMessageId: null,
+        announceChannelId: null,
       });
     } finally {
       db.close();

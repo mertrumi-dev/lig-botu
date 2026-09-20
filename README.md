@@ -49,6 +49,10 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - **Oyuncu isim/ID güncelleme (yetkili):** panelden oyuncu seçilir, yeni isim ve/veya ID girilir (boş bırakılan değişmez).
   Kayıt kuralları ve ID tekilliği aynen geçerli; isim değiştiyse takma ad, her durumda ID kanalındaki kart güncellenir.
   Yalnızca onaylı oyuncular.
+- **Takım adı / logo (yetkili):** panelden **Takım Adı / Logo** → takım seçilir → yeni ad ve isteğe bağlı yeni logo. Onaylı takımda
+  rol adı/ikonu ve sonuç emojisi yenilenir, yetkili kanalındaki kart güncellenir ve **duyuru kanalına** (Kanal Ayarla → Genel, isteğe
+  bağlı) "X takım adını ve logosunu Y olarak güncellemiştir" duyurusu düşer (kaptanlar etiketli, logo ekli). Aynı kanala Takım Geçir
+  ("X yerine Y lige dahil olmuştur") ve lig başlarken "N. Sezon Takımları" listesi de düşer.
 - **Takım kadrosu düzenleme (yetkili):** panelden mevcut sezonun takımı seçilir (bekleyen veya onaylı), C1/C2/oyuncular
   mevcut kadroyla dolu gelen formda değiştirilir. Kadro kuralları aynen ("gönderen kaptan olmalı" hariç). Onaylı takımda
   takım rolü çıkanlardan alınır, girenlere verilir; kaptan rolü kaptanlığa göre eklenir/alınır. Ad ve logo buradan değişmez.

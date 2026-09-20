@@ -1,6 +1,7 @@
 // Yetkili panelinin görünümü (embed + butonlar) ve formları. Tek yerde üretilir.
 // customId'ler: yetkili:yetki | yetkili:yetkiform | yetkili:liste | yetkili:oyuncu | yetkili:oyuncuform
 //               yetkili:takim | yetkili:takimsec | yetkili:takimform:<id> | yetkili:kanal | yetkili:kanal:<grup> | yetkili:kanalform:<grup>
+//               yetkili:takimad | yetkili:takimadsec | yetkili:takimadform:<id> (takım adı / logo değişikliği)
 
 import {
   ActionRowBuilder,
@@ -9,6 +10,7 @@ import {
   ChannelSelectMenuBuilder,
   ChannelType,
   EmbedBuilder,
+  FileUploadBuilder,
   LabelBuilder,
   ModalBuilder,
   StringSelectMenuBuilder,
@@ -18,10 +20,10 @@ import {
   UserSelectMenuBuilder,
 } from "discord.js";
 import type { GuildSettings } from "../db/settings.ts";
-import type { RosterEntry, TeamStatus } from "../db/teams.ts";
+import type { RosterEntry, TeamApplication, TeamStatus } from "../db/teams.ts";
 import { POSITIONS, POSITION_KEYS } from "../kayit/positions.ts";
 import { GAME_NAME_MAX } from "../kayit/validation.ts";
-import { PLAYERS_MAX, PLAYERS_MIN } from "../takim/validation.ts";
+import { LOGO_MAX_BYTES, PLAYERS_MAX, PLAYERS_MIN, TEAM_NAME_MAX, TEAM_NAME_MIN } from "../takim/validation.ts";
 import { LIG_IDS } from "../lig/panel.ts";
 import { CHANNEL_GROUPS, channelSettingsOf, type ChannelGroup } from "./channels.ts";
 import { PERMISSIONS, PERMISSION_KEYS } from "./permissions.ts";
@@ -35,6 +37,9 @@ export const YETKILI_IDS = {
   team: "yetkili:takim",
   teamSelect: "yetkili:takimsec",
   teamForm: (appId: number) => `yetkili:takimform:${appId}`,
+  teamIdentity: "yetkili:takimad",
+  teamIdentitySelect: "yetkili:takimadsec",
+  teamIdentityForm: (appId: number) => `yetkili:takimadform:${appId}`,
   channels: "yetkili:kanal",
   rules: "yetkili:kurallar",
   channelsGroup: (group: ChannelGroup) => `yetkili:kanal:${group}`,
@@ -51,6 +56,8 @@ export const YETKILI_FIELDS = {
   c1: "c1",
   c2: "c2",
   players: "oyuncular",
+  teamName: "takimad",
+  teamLogo: "takimlogo",
 } as const;
 
 /** Discord'un bir seçim listesinde gösterebildiği en fazla seçenek. */
@@ -68,9 +75,10 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         "",
         `🪪 **Oyuncu İsim/ID Güncelle** — onaylı oyuncunun oyun içi ismini/ID'sini/mevkisini ve takma adını değiştirir *(yetki: ${PERMISSIONS["oyuncu-duzenle"].label})*`,
         `👥 **Takım Kadrosu Düzenle** — mevcut sezondaki bir takımın C1/C2/oyuncularını değiştirir *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
+        `🏷️ **Takım Adı / Logo** — takımın adını ve/veya logosunu değiştirir; rol adı/ikonu güncellenir, onaylı takımda duyuru kanalına duyurulur *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         "🔑 **Yetki Yönet** — bir kişiye bot yetkilerini verir/alır *(yalnızca ana yönetici)*",
         "📋 **Yetkili Listesi** — kimde hangi yetki var *(yalnızca ana yönetici)*",
-        "📡 **Kanal Ayarla** — genel (yetkili, log, ID) ve maç (sonuç onay, sonuçlar, saat ayarlama, günün maçları) kanallarını seçer *(yalnızca ana yönetici)*",
+        "📡 **Kanal Ayarla** — genel (yetkili, log, ID, kurallar, duyuru) ve maç (sonuç onay, sonuçlar, saat ayarlama, günün maçları, krallık) kanallarını seçer *(yalnızca ana yönetici)*",
         "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, ligi başlat, kapat/arşivle *(yalnızca ana yönetici)*",
         "📜 **Kural Kartı** — kurallar kanalındaki sabit kural kartını atar/yeniler *(yalnızca ana yönetici)*",
         "",
@@ -82,6 +90,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
   const actions = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(YETKILI_IDS.player).setLabel("Oyuncu İsim/ID Güncelle").setEmoji("🪪").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(YETKILI_IDS.team).setLabel("Takım Kadrosu Düzenle").setEmoji("👥").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(YETKILI_IDS.teamIdentity).setLabel("Takım Adı / Logo").setEmoji("🏷️").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(LIG_IDS.panel).setLabel("Lig Ayarla").setEmoji("🏆").setStyle(ButtonStyle.Primary),
   );
   const admin = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -172,14 +181,17 @@ export interface TeamChoice {
 
 const STATUS_LABEL: Record<TeamStatus, string> = { pending: "Bekliyor", approved: "Onaylı", rejected: "Reddedildi" };
 
+export type TeamPickerPurpose = "roster" | "identity";
+
 /** Takım seçici (kişiye özel mesaj): mevcut sezonun aktif takımları. 25'ten fazlası listeye sığmaz; uyarı gösterilir. */
 export function buildTeamPicker(
   seasonNumber: number,
   teams: readonly TeamChoice[],
+  purpose: TeamPickerPurpose = "roster",
 ): { embeds: EmbedBuilder[]; components: ActionRowBuilder<StringSelectMenuBuilder>[] } {
   const shown = teams.slice(0, TEAM_PICKER_MAX);
   const select = new StringSelectMenuBuilder()
-    .setCustomId(YETKILI_IDS.teamSelect)
+    .setCustomId(purpose === "identity" ? YETKILI_IDS.teamIdentitySelect : YETKILI_IDS.teamSelect)
     .setPlaceholder("Düzenlenecek takımı seç")
     .setMinValues(1)
     .setMaxValues(1)
@@ -193,11 +205,13 @@ export function buildTeamPicker(
     );
   const embed = new EmbedBuilder()
     .setColor(PANEL_COLOR)
-    .setTitle(`👥 Sezon ${seasonNumber} — Kadro Düzenle`)
+    .setTitle(purpose === "identity" ? `🏷️ Sezon ${seasonNumber} — Takım Adı / Logo` : `👥 Sezon ${seasonNumber} — Kadro Düzenle`)
     .setDescription(
       teams.length > TEAM_PICKER_MAX
         ? `Takımı seç. ⚠️ ${teams.length} takım var; liste yalnızca ilk ${TEAM_PICKER_MAX} takımı gösterebiliyor.`
-        : "Takımı seç; mevcut kadro formda dolu gelir.",
+        : purpose === "identity"
+          ? "Takımı seç; formda yeni ad ve isteğe bağlı yeni logo girilir."
+          : "Takımı seç; mevcut kadro formda dolu gelir.",
     );
   return { embeds: [embed], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)] };
 }
@@ -222,6 +236,23 @@ export function buildRosterModal(appId: number, teamName: string, roster: readon
         .setLabel("Oyuncular")
         .setDescription(`Kaptanlar hariç ${PLAYERS_MIN}-${PLAYERS_MAX} oyuncu. Herkes lige kayıtlı olmalı; bir oyuncu tek takımda.`)
         .setUserSelectMenuComponent(players),
+    );
+}
+
+/** Takım adı / logo formu: ad mevcut değerle dolu gelir; logo isteğe bağlı (boşsa mevcut logo kalır). */
+export function buildTeamIdentityModal(app: TeamApplication): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId(YETKILI_IDS.teamIdentityForm(app.id))
+    .setTitle(`Ad / Logo — ${app.name}`.slice(0, 45))
+    .addLabelComponents(
+      new LabelBuilder()
+        .setLabel("Takım adı")
+        .setDescription(`${TEAM_NAME_MIN}-${TEAM_NAME_MAX} karakter; sezonda tekil.`)
+        .setTextInputComponent(new TextInputBuilder().setCustomId(YETKILI_FIELDS.teamName).setStyle(TextInputStyle.Short).setMinLength(TEAM_NAME_MIN).setMaxLength(TEAM_NAME_MAX).setValue(app.name).setRequired(true)),
+      new LabelBuilder()
+        .setLabel("Yeni logo (isteğe bağlı)")
+        .setDescription(`Boş bırakırsan mevcut logo kalır. PNG/JPG, en fazla ${LOGO_MAX_BYTES / 1024} KB; rol ikonu ve sonuç emojisi yenilenir.`)
+        .setFileUploadComponent(new FileUploadBuilder().setCustomId(YETKILI_FIELDS.teamLogo).setMinValues(0).setMaxValues(1).setRequired(false)),
     );
 }
 
@@ -250,6 +281,7 @@ export function buildChannelsModal(settings: GuildSettings, group: ChannelGroup)
       .setMaxValues(1);
     const current = settings[s.key];
     if (current) select.setDefaultChannels(current);
+    if (s.optional) select.setRequired(false);
     modal.addLabelComponents(new LabelBuilder().setLabel(s.label).setDescription(s.description).setChannelSelectMenuComponent(select));
   }
   return modal;

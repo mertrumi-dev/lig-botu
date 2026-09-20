@@ -27,6 +27,8 @@ export interface GuildSettings {
   /** Kurallar kanalı ve oradaki sabit kural kartı mesajı */
   readonly rulesChannelId: string | null;
   readonly rulesMessageId: string | null;
+  /** Duyuru kanalı (isteğe bağlı): takım adı/logo değişikliği, takım geçişi, sezon takımları */
+  readonly announceChannelId: string | null;
 }
 
 interface Row {
@@ -47,13 +49,14 @@ interface Row {
   kings_channel_id: string | null;
   rules_channel_id: string | null;
   rules_message_id: string | null;
+  announce_channel_id: string | null;
 }
 
 export function getGuildSettings(db: Database, guildId: string): GuildSettings {
   const row = db
     .prepare(
       `SELECT guild_id, staff_channel_id, staff_role_id, registered_role_id, log_channel_id, captain_role_id, id_channel_id,
-              result_review_channel_id, results_channel_id, goal_emoji, assist_emoji, cs_emoji, schedule_channel_id, daily_matches_channel_id, kings_channel_id, rules_channel_id, rules_message_id
+              result_review_channel_id, results_channel_id, goal_emoji, assist_emoji, cs_emoji, schedule_channel_id, daily_matches_channel_id, kings_channel_id, rules_channel_id, rules_message_id, announce_channel_id
        FROM guild_settings WHERE guild_id = ?`,
     )
     .get(guildId) as Row | undefined;
@@ -75,13 +78,14 @@ export function getGuildSettings(db: Database, guildId: string): GuildSettings {
     kingsChannelId: row?.kings_channel_id ?? null,
     rulesChannelId: row?.rules_channel_id ?? null,
     rulesMessageId: row?.rules_message_id ?? null,
+    announceChannelId: row?.announce_channel_id ?? null,
   };
 }
 
 export type SettingKey =
   | "staffChannelId" | "staffRoleId" | "registeredRoleId" | "logChannelId" | "captainRoleId" | "idChannelId"
   | "resultReviewChannelId" | "resultsChannelId" | "goalEmoji" | "assistEmoji" | "csEmoji"
-  | "scheduleChannelId" | "dailyMatchesChannelId" | "kingsChannelId" | "rulesChannelId" | "rulesMessageId";
+  | "scheduleChannelId" | "dailyMatchesChannelId" | "kingsChannelId" | "rulesChannelId" | "rulesMessageId" | "announceChannelId";
 
 const COLUMN: Record<SettingKey, string> = {
   staffChannelId: "staff_channel_id",
@@ -100,6 +104,7 @@ const COLUMN: Record<SettingKey, string> = {
   kingsChannelId: "kings_channel_id",
   rulesChannelId: "rules_channel_id",
   rulesMessageId: "rules_message_id",
+  announceChannelId: "announce_channel_id",
 };
 
 export function setGuildSetting(db: Database, guildId: string, key: SettingKey, value: string): void {

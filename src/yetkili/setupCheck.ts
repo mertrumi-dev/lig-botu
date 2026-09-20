@@ -30,7 +30,7 @@ export async function runSetupCheck(ctx: AppContext, guild: Guild): Promise<stri
   for (const s of CHANNEL_SETTINGS) {
     const id = settings[s.key];
     if (!id) {
-      lines.push(`⚠️ ${s.label}: ayarlanmamış`);
+      lines.push(s.optional ? `ℹ️ ${s.label}: ayarlanmamış` : `⚠️ ${s.label}: ayarlanmamış`);
       continue;
     }
     const channel = await guild.channels.fetch(id).catch(() => null);

@@ -1,15 +1,18 @@
 // Yetkili paneli akışları. Bütün cevaplar kişiye özel; asıl kayıt log kanalına düşer (audit).
 // customId'ler: yetkili:yetki | yetkili:yetkiform | yetkili:liste | yetkili:oyuncu | yetkili:oyuncuform
 //               yetkili:takim | yetkili:takimsec | yetkili:takimform:<id> | yetkili:kanal | yetkili:kanal:<grup> | yetkili:kanalform:<grup>
+//               yetkili:takimad | yetkili:takimadsec | yetkili:takimadform:<id> (takım adı / logo; onaylı takımda rol adı/ikonu, emoji ve duyuru)
 
 import {
   ChannelType,
+  GuildFeature,
   channelMention,
   userMention,
   type ButtonInteraction,
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from "discord.js";
+import { unlink } from "node:fs/promises";
 import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, findById, updateIdentity, updatePosition } from "../../db/players.ts";
 import { parsePosition, positionLabel } from "../../kayit/positions.ts";
 import { getCurrentSeason } from "../../db/seasons.ts";
@@ -17,12 +20,20 @@ import { getGuildSettings, setGuildSetting } from "../../db/settings.ts";
 import { hasGrant, listGrants, setGrants } from "../../db/staff.ts";
 import {
   PlayerAlreadyInTeamError,
+  TeamNameTakenError,
   findApplicationById,
   getRoster,
   listApplications,
   replaceRoster,
+  setTeamEmojiId,
+  updateTeamIdentity,
   type TeamApplication,
 } from "../../db/teams.ts";
+import { imageExtension } from "../../kayit/validation.ts";
+import { buildTeamRenamedAnnouncement, logoFile, postAnnouncement } from "../../lig/announce.ts";
+import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
+import { buildTeamStaffEmbed, type TeamDecisionInfo } from "../../takim/staffMessage.ts";
+import { LOGO_MAX_BYTES, teamNameKey, validateLogo, validateTeamName } from "../../takim/validation.ts";
 import { upsertIdCard } from "../../kayit/idCard.ts";
 import { validateGameId, validateGameName } from "../../kayit/validation.ts";
 import { log } from "../../logger.ts";
@@ -38,6 +49,7 @@ import {
   buildPermissionModal,
   buildPlayerModal,
   buildRosterModal,
+  buildTeamIdentityModal,
   buildTeamPicker,
 } from "../../yetkili/panel.ts";
 import { channelSettingsOf, isChannelGroup, type ChannelGroup } from "../../yetkili/channels.ts";
@@ -70,6 +82,9 @@ export const yetkiliHandler: ComponentHandler = {
     if (action === "takimform" && interaction.isModalSubmit() && Number.isInteger(appId)) {
       return handleTeamForm(interaction, ctx, appId);
     }
+    if (action === "takimad" && interaction.isButton()) return handleTeamIdentityButton(interaction, ctx);
+    if (action === "takimadsec" && interaction.isStringSelectMenu()) return handleTeamIdentitySelect(interaction, ctx);
+    if (action === "takimadform" && interaction.isModalSubmit() && Number.isInteger(appId)) return handleTeamIdentityForm(interaction, ctx, appId);
     if (action === "kurallar" && interaction.isButton()) return handleRulesCard(interaction, ctx);
     if (action === "kanal" && interaction.isButton() && arg === undefined) return handleChannelsButton(interaction, ctx);
     if (action === "kanal" && interaction.isButton() && isChannelGroup(arg)) return handleChannelsGroup(interaction, ctx, arg);
@@ -411,6 +426,172 @@ async function handleTeamForm(interaction: ModalSubmitInteraction<"cached">, ctx
       `**Sonra:**\n${rosterLines(after)}`,
       ...warnings.map((w) => `⚠️ ${w}`),
     ],
+  });
+}
+
+// ---------------------------------------------------------------- Takım adı / logo (yetkili)
+
+async function removeFile(path: string): Promise<void> {
+  try {
+    await unlink(path);
+  } catch (err) {
+    log.warn("Dosya silinemedi", { err, path });
+  }
+}
+
+async function handleTeamIdentityButton(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
+  if (!hasPermission(interaction.member, ctx.db, "takim-duzenle")) {
+    log.warn("Yetkisiz takım adı/logo denemesi", { userId: interaction.user.id });
+    await interaction.reply({ ...NO_PERMISSION, ...EPHEMERAL });
+    return;
+  }
+  const season = getCurrentSeason(ctx.db, interaction.guildId);
+  if (!season) {
+    await interaction.reply({ ...msg.error("Henüz sezon yok; önce `/basvuru ac sezon:<numara>`.", TEAM_FAILED), ...EPHEMERAL });
+    return;
+  }
+  const teams = listApplications(ctx.db, season.id)
+    .filter((a) => a.status !== "rejected")
+    .map((a) => ({ id: a.id, name: a.name, status: a.status, size: getRoster(ctx.db, a.id).length }));
+  if (teams.length === 0) {
+    await interaction.reply({ ...msg.info("Düzenlenecek takım yok", `Sezon ${season.number} için bekleyen veya onaylı takım yok.`), ...EPHEMERAL });
+    return;
+  }
+  await interaction.reply({ ...buildTeamPicker(season.number, teams, "identity"), ...EPHEMERAL });
+}
+
+async function handleTeamIdentitySelect(interaction: StringSelectMenuInteraction<"cached">, ctx: AppContext): Promise<void> {
+  if (!hasPermission(interaction.member, ctx.db, "takim-duzenle")) {
+    await interaction.reply({ ...NO_PERMISSION, ...EPHEMERAL });
+    return;
+  }
+  const app = loadEditableTeam(ctx, interaction.guildId, Number.parseInt(interaction.values[0] ?? "", 10));
+  if (!app) {
+    await interaction.reply({ ...msg.error("Takım bulunamadı ya da artık düzenlenemiyor (reddedilmiş).", TEAM_FAILED), ...EPHEMERAL });
+    return;
+  }
+  await interaction.showModal(buildTeamIdentityModal(app));
+}
+
+/** Yetkili kanalındaki başvuru kartını yeni ad/logo ile günceller (butonlara dokunmaz). */
+async function refreshTeamStaffCard(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, app: TeamApplication, logoChanged: boolean): Promise<void> {
+  const { staffChannelId } = getGuildSettings(ctx.db, interaction.guildId);
+  if (!staffChannelId || !app.staffMessageId) return;
+  try {
+    const channel = await interaction.guild.channels.fetch(staffChannelId);
+    if (!channel || !channel.isTextBased()) return;
+    const message = await channel.messages.fetch(app.staffMessageId);
+    const decision: TeamDecisionInfo | undefined =
+      app.status === "approved" ? { status: "approved", decidedBy: app.decidedBy ?? interaction.user.id, ...(app.roleId ? { roleId: app.roleId } : {}) } : undefined;
+    const embed = buildTeamStaffEmbed(app, getRoster(ctx.db, app.id), decision);
+    const logo = logoChanged ? logoFile(ctx, app) : null;
+    await message.edit(logo ? { embeds: [embed], files: [logo.file], attachments: [] } : { embeds: [embed] });
+  } catch (err) {
+    log.warn("Takım yetkili kartı güncellenemedi", { err, appId: app.id });
+  }
+}
+
+async function handleTeamIdentityForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, appId: number): Promise<void> {
+  // Logo indirme + rol/emoji/duyuru ağ işlemleri; önce "bekle".
+  await interaction.deferReply(EPHEMERAL);
+  const fail = (text: string) => interaction.editReply(msg.error(text, "Takım güncellenemedi"));
+  if (!hasPermission(interaction.member, ctx.db, "takim-duzenle")) {
+    log.warn("Yetkisiz takım adı/logo denemesi", { userId: interaction.user.id });
+    await interaction.editReply(NO_PERMISSION);
+    return;
+  }
+  const app = loadEditableTeam(ctx, interaction.guildId, appId);
+  if (!app) return void (await fail("Takım bulunamadı ya da artık düzenlenemiyor (reddedilmiş)."));
+
+  const name = validateTeamName(interaction.fields.getTextInputValue(YETKILI_FIELDS.teamName));
+  if (!name.ok) return void (await fail(name.error));
+  const logoAttachment = interaction.fields.getUploadedFiles(YETKILI_FIELDS.teamLogo)?.first() ?? null;
+  if (logoAttachment) {
+    const image = validateLogo(logoAttachment.contentType, logoAttachment.size);
+    if (!image.ok) return void (await fail(image.error));
+  }
+  const nameChanged = name.value !== app.name;
+  if (!nameChanged && !logoAttachment) {
+    await interaction.editReply(msg.info("Değişiklik yok", `**${app.name}** adı aynı; yeni logo yüklenmedi.`));
+    return;
+  }
+
+  let newLogo: { relativePath: string; absolutePath: string } | null = null;
+  if (logoAttachment) {
+    const fileName = `${app.seasonId}-yetkili-${app.id}-${Date.now()}.${imageExtension(logoAttachment.contentType!)}`;
+    try {
+      newLogo = await saveUploadFromUrl(ctx.config.dataDir, "teams", fileName, logoAttachment.url, LOGO_MAX_BYTES);
+    } catch (err) {
+      if (err instanceof UploadError) return void (await fail(err.message));
+      throw err;
+    }
+  }
+  try {
+    const ok = updateTeamIdentity(ctx.db, app.id, { name: name.value, nameKey: teamNameKey(name.value), ...(newLogo ? { logoPath: newLogo.relativePath } : {}) });
+    if (!ok) {
+      if (newLogo) await removeFile(newLogo.absolutePath);
+      return void (await fail("Takım artık düzenlenemiyor (durumu değişmiş)."));
+    }
+  } catch (err) {
+    if (newLogo) await removeFile(newLogo.absolutePath);
+    if (err instanceof TeamNameTakenError) return void (await fail(`**${name.value}** adı bu sezonda başka bir takım tarafından kullanılıyor.`));
+    throw err;
+  }
+  if (newLogo && newLogo.relativePath !== app.logoPath) await removeFile(uploadAbsolutePath(ctx.config.dataDir, app.logoPath));
+  const fresh = findApplicationById(ctx.db, app.id)!;
+
+  // Onaylı takım: rol adı/ikonu, eski emoji (logo değiştiyse; yenisi ilk sonuç mesajında oluşur) ve duyuru. Sorunlar uyarı; değişiklik geri alınmaz.
+  const warnings: string[] = [];
+  const reason = `Takım adı/logo değişikliği #${app.id} (yetkili: ${interaction.user.tag})`;
+  if (fresh.status === "approved") {
+    if (fresh.roleId) {
+      const role = await interaction.guild.roles.fetch(fresh.roleId).catch(() => null);
+      if (!role) warnings.push("Takım rolü bulunamadı; rol adı/ikonu güncellenmedi.");
+      else {
+        if (nameChanged) {
+          try {
+            await role.setName(fresh.name, reason);
+          } catch (err) {
+            log.warn("Takım rolünün adı değiştirilemedi", { err, appId: app.id });
+            warnings.push("Takım rolünün adı değiştirilemedi (Rolleri Yönet izni / rol sırası).");
+          }
+        }
+        if (newLogo) {
+          if (!interaction.guild.features.includes(GuildFeature.RoleIcons)) warnings.push("Sunucu rol ikonlarını desteklemiyor (Boost seviye 2 gerekir); rol ikonu güncellenmedi.");
+          else {
+            try {
+              await role.setIcon(uploadAbsolutePath(ctx.config.dataDir, fresh.logoPath), reason);
+            } catch (err) {
+              log.warn("Takım rolü ikonu güncellenemedi", { err, appId: app.id });
+              warnings.push("Yeni logo rol ikonu olarak eklenemedi (dosya biçimi/boyutu).");
+            }
+          }
+        }
+      }
+    }
+    if (newLogo && fresh.emojiId) {
+      await interaction.guild.emojis.delete(fresh.emojiId, reason).catch((err: unknown) => log.warn("Eski takım emojisi silinemedi", { err, appId: app.id }));
+      setTeamEmojiId(ctx.db, fresh.id, null);
+    }
+    const captains = getRoster(ctx.db, fresh.id).filter((m) => m.role !== "player").map((m) => m.discordUserId);
+    const logo = logoFile(ctx, fresh);
+    const w = await postAnnouncement(ctx, interaction.guild, {
+      ...buildTeamRenamedAnnouncement(app.name, { name: fresh.name, roleId: fresh.roleId, captainIds: captains }, { name: nameChanged, logo: Boolean(newLogo) }, logo?.name ?? null),
+      files: logo ? [logo.file] : [],
+    });
+    if (w) warnings.push(w);
+  }
+  await refreshTeamStaffCard(interaction, ctx, fresh, Boolean(newLogo));
+
+  log.info("Takım adı/logo güncellendi", { appId: app.id, by: interaction.user.id, from: app.name, to: fresh.name, logoChanged: Boolean(newLogo), warnings });
+  const changes = [...(nameChanged ? [`🏷️ Ad: **${app.name}** → **${fresh.name}**`] : []), ...(newLogo ? ["🖼️ Logo yenilendi"] : [])].join("\n");
+  const done = ui.success("Takım güncellendi", `**${fresh.name}** (${fresh.status === "approved" ? "onaylı" : "bekleyen"})\n${changes}`);
+  await interaction.editReply({ embeds: [withWarnings(done, warnings)] });
+  await audit(ctx, interaction.guild, {
+    action: "Takım adı/logo değiştirildi",
+    actorId: interaction.user.id,
+    kind: "success",
+    lines: [`**Takım:** #${app.id} (${fresh.status === "approved" ? "onaylı" : "bekleyen"})`, changes, ...warnings.map((w) => `⚠️ ${w}`)],
   });
 }
 

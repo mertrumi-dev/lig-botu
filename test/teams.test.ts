@@ -18,6 +18,7 @@ import {
   rejectApplication,
   replaceRoster,
   updateApplication,
+  updateTeamIdentity,
 } from "../src/db/teams.ts";
 import { setLevel } from "../src/logger.ts";
 import { teamNameKey } from "../src/takim/validation.ts";
@@ -113,6 +114,25 @@ describe("takım başvuruları", () => {
       [["c1", "u1"], ["c2", "u2"], ["player", "u3"], ["player", "u4"]],
     );
     assert.equal(findActiveByPlayer(db, seasonId, playerIds.u3!)?.role, "player");
+  });
+
+  it("ad/logo değişikliği: bekleyen ve onaylı takımda; ad çakışırsa hata; reddedilmişte olmaz; kadro değişmez", () => {
+    const a = app("Kartal FC", [playerIds.u1!, playerIds.u2!, playerIds.u3!, playerIds.u4!]);
+    const b = app("Aslan FC", [playerIds.u5!, playerIds.u6!, playerIds.u7!, playerIds.u8!]);
+    approveApplication(db, a.id, "staff");
+    assert.equal(updateTeamIdentity(db, a.id, { name: "Kartal SK", nameKey: teamNameKey("Kartal SK") }), true, "onaylı: yalnızca ad");
+    let fresh = findApplicationById(db, a.id)!;
+    assert.equal(fresh.name, "Kartal SK");
+    assert.equal(fresh.logoPath, "logo.png", "logo verilmedi → aynı kalır");
+    assert.equal(fresh.status, "approved");
+    assert.equal(getRoster(db, a.id).length, 4);
+    assert.equal(updateTeamIdentity(db, b.id, { name: "Aslan FC", nameKey: teamNameKey("Aslan FC"), logoPath: "teams/yeni.png" }), true, "bekleyen: yalnızca logo");
+    assert.equal(findApplicationById(db, b.id)!.logoPath, "teams/yeni.png");
+    assert.throws(() => updateTeamIdentity(db, b.id, { name: "KARTAL sk", nameKey: teamNameKey("KARTAL sk") }), TeamNameTakenError, "ad sezonda tekil");
+    rejectApplication(db, b.id, "staff", "sebep");
+    assert.equal(updateTeamIdentity(db, b.id, { name: "Yeni", nameKey: "yeni" }), false, "reddedilmiş takım düzenlenmez");
+    fresh = findApplicationById(db, a.id)!;
+    assert.equal(fresh.name, "Kartal SK");
   });
 
   it("aynı takım adını (büyük/küçük harf farkıyla) engeller", () => {

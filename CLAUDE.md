@@ -47,6 +47,11 @@ bot aynı anda yalnızca bir makinede çalışır.
   Onay/red yetkisi = yetkili rolü veya Sunucuyu Yönet. Kanallar panelden Kanal Ayarla (form 5 alan sınırı → **Genel** / **Maç**
   kanalları iki form); `/ayar` yalnızca roller.
 - Discord kişi seçici filtrelenemez (kayıtsızlar listede görünür, gönderimde reddedilir) — kullanıcı "olduğu gibi kalsın" dedi.
+- **Takım adı / logo (yetkili, 2026-09-20; TPL pl・duyuru pratiği):** yetkili paneli → Takım Adı / Logo → takım seç → form (ad, isteğe bağlı
+  logo). Bekleyen ya da onaylı takımda (`updateTeamIdentity`); onaylıda rol adı/ikonu güncellenir, logo değiştiyse eski emoji silinir
+  (yenisi ilk sonuçta oluşur), yetkili kanalındaki kart yenilenir ve **duyuru kanalına** "X takım adını ve logosunu Y olarak güncellemiştir"
+  (kaptanlar + takım rolü etiketli, logo ekli). **Duyuru kanalı** isteğe bağlıdır (Kanal Ayarla → Genel; `announce_channel_id`); ayarlı
+  değilse yalnızca uyarı. Aynı kanala **Takım Geçir** ("X yerine Y lige dahil olmuştur") ve lig başlarken **"N. Sezon Takımları"** düşer.
 - Lig: ana yönetici Lig Ayarla → oluştur (ad, takım sayısı, takımlar + kadro, fikstür/puan kanalları), bekleyen ligde düzenle, başlat →
   çift devreli fikstür. **Sezonda birden çok lig olabilir** (1. Lig, 2. Lig…; kullanıcı kararı 2026-09-20 — tek lig kısıtı migration 16 ile
   kaldırıldı); bir takım sezonda tek ligde, lig adı sezonda tekil. **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta + puan durumu. Her takım devre başına 3 hükmen,

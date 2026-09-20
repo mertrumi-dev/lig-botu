@@ -517,4 +517,12 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE match_scheduling ADD COLUMN staff_set INTEGER NOT NULL DEFAULT 0 CHECK (staff_set IN (0, 1));
     `,
   },
+  {
+    id: 23,
+    name: "announce_channel",
+    sql: `
+      -- Duyuru kanalı (isteğe bağlı): takım adı/logo değişikliği, kapanan takım yerine yeni takım, sezon takımları (TPL pl・duyuru).
+      ALTER TABLE guild_settings ADD COLUMN announce_channel_id TEXT;
+    `,
+  },
 ];

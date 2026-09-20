@@ -231,6 +231,31 @@ export function updateApplication(db: Database, id: number, update: ApplicationU
   }
 }
 
+export interface TeamIdentityUpdate {
+  readonly name: string;
+  readonly nameKey: string;
+  /** undefined → logo değişmez */
+  readonly logoPath?: string;
+}
+
+/** Ad ve/veya logo değişikliği (yetkili işlemi). Bekleyen veya onaylı takım; kadro ve durum değişmez. Ad çakışırsa TeamNameTakenError. */
+export function updateTeamIdentity(db: Database, id: number, update: TeamIdentityUpdate): boolean {
+  const app = findApplicationById(db, id);
+  if (!app || app.status === "rejected") return false;
+  try {
+    const r = db
+      .prepare(
+        `UPDATE team_applications
+         SET name = ?, name_key = ?, logo_path = COALESCE(?, logo_path), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ? AND status != 'rejected'`,
+      )
+      .run(update.name, update.nameKey, update.logoPath ?? null, id);
+    return r.changes > 0;
+  } catch (err) {
+    throw mapConstraintError(err, [], db, app.seasonId, id);
+  }
+}
+
 /** Kadroyu tamamen değiştirir (yetkili işlemi). Bekleyen veya onaylı başvuru; durum, ad ve logo değişmez. */
 export function replaceRoster(db: Database, id: number, roster: readonly RosterInput[]): boolean {
   const app = findApplicationById(db, id);
