@@ -1,21 +1,25 @@
-// Sunucu geneli kanal ayarları kataloğu: genel (yetkili, log, ID, kurallar) ve ELO/Ranked (Rush kuyruk, Ranked lobi, maç konuları,
-// sonuçlar+cezalar, liderlik). Yetkili panelindeki "Kanal Ayarla" bu listeyi kullanır; bir form en fazla 5 alan alır.
+// Sunucu geneli kanal ayarları kataloğu — üç grup: genel (yetkili, log, ID, kurallar), ELO (Rush kuyruk, maç konuları, sonuçlar +
+// cezalar, liderlik) ve Ranked (lobi paneli, maç konuları, sonuçlar + cezalar, liderlik). ELO ve Ranked AYRI sistemlerdir (kullanıcı
+// kararı 2026-09-21): kanalları da ayrıdır. Yetkili panelindeki "Kanal Ayarla" bu listeyi kullanır; bir form en fazla 5 alan alır.
 // Maç / krallık / duyuru / transfer kanalları lige özeldir (`src/lig/channels.ts`, lig kartı → Kanallar).
 
 import { PermissionFlagsBits } from "discord.js";
 import type { SettingKey } from "../db/settings.ts";
 
-export type ChannelGroup = "genel" | "elo";
+export type ChannelGroup = "genel" | "elo" | "ranked";
 
 export const CHANNEL_GROUPS: Record<ChannelGroup, { readonly label: string; readonly description: string }> = {
   genel: { label: "Genel kanallar", description: "Yetkili, log, ID ve kurallar kanalları" },
-  elo: { label: "ELO / Ranked kanalları", description: "Rush kuyruğu, Ranked lobileri, maç konuları, sonuçlar ve cezalar, liderlik tablosu" },
+  elo: { label: "ELO kanalları", description: "Rush kuyruğu, ELO maç konuları, ELO sonuçları ve cezaları, ELO liderlik tablosu" },
+  ranked: { label: "Ranked kanalları", description: "Ranked lobileri, Ranked maç konuları, Ranked sonuçları ve cezaları, Ranked liderlik tablosu" },
 };
 
 export interface ChannelSetting {
   readonly key: Extract<
     SettingKey,
-    "staffChannelId" | "logChannelId" | "idChannelId" | "rulesChannelId" | "eloQueueChannelId" | "rankedChannelId" | "eloMatchChannelId" | "eloResultsChannelId" | "eloLeaderboardChannelId"
+    | "staffChannelId" | "logChannelId" | "idChannelId" | "rulesChannelId"
+    | "eloQueueChannelId" | "eloMatchChannelId" | "eloResultsChannelId" | "eloLeaderboardChannelId"
+    | "rankedChannelId" | "rankedMatchChannelId" | "rankedResultsChannelId" | "rankedLeaderboardChannelId"
   >;
   readonly group: ChannelGroup;
   readonly label: string;
@@ -36,10 +40,13 @@ export const CHANNEL_SETTINGS: readonly ChannelSetting[] = [
   { key: "idChannelId", group: "genel", label: "ID kanalı", description: "Onaylanan oyuncuların profil resmi + isim + ID kartları.", needs: WITH_FILES },
   { key: "rulesChannelId", group: "genel", label: "Kurallar kanalı", description: "Bot tarafından güncellenen sabit kural kartı (yetkili paneli → Kural Kartı).", needs: [...VIEW_SEND_EMBED, PermissionFlagsBits.ManageMessages] },
   { key: "eloQueueChannelId", group: "elo", label: "Rush kuyruk kanalı", description: "Butonlu Rush kuyruk mesajı (Kaleci / Hücum olarak gir, çık).", needs: VIEW_SEND_EMBED, optional: true },
-  { key: "rankedChannelId", group: "elo", label: "Ranked lobi kanalı", description: "1v1–4v4 lobi paneli ve lobi kartları (kabul, eşleşme ara).", needs: VIEW_SEND_EMBED, optional: true },
-  { key: "eloMatchChannelId", group: "elo", label: "ELO maç kanalı", description: "Her maç için konu: takımlar, oda bilgisi, sonuç bildirimi ve onay.", needs: WITH_THREADS, optional: true },
-  { key: "eloResultsChannelId", group: "elo", label: "ELO sonuç kanalı", description: "Kesinleşen sonuçlar (SS ile) ve cezalar.", needs: WITH_FILES, optional: true },
-  { key: "eloLeaderboardChannelId", group: "elo", label: "ELO liderlik kanalı", description: "Sabit liderlik tablosu mesajı (Rush + Ranked modları).", needs: VIEW_SEND_EMBED, optional: true },
+  { key: "eloMatchChannelId", group: "elo", label: "ELO maç kanalı", description: "Her Rush maçı için konu: takımlar, oda bilgisi, sonuç bildirimi ve onay.", needs: WITH_THREADS, optional: true },
+  { key: "eloResultsChannelId", group: "elo", label: "ELO sonuç kanalı", description: "Kesinleşen Rush sonuçları (SS ile) ve ELO cezaları.", needs: WITH_FILES, optional: true },
+  { key: "eloLeaderboardChannelId", group: "elo", label: "ELO liderlik kanalı", description: "Sabit ELO liderlik tablosu mesajı (Rush).", needs: VIEW_SEND_EMBED, optional: true },
+  { key: "rankedChannelId", group: "ranked", label: "Ranked lobi kanalı", description: "1v1–4v4 lobi paneli ve lobi kartları (kabul, eşleşme ara).", needs: VIEW_SEND_EMBED, optional: true },
+  { key: "rankedMatchChannelId", group: "ranked", label: "Ranked maç kanalı", description: "Her Ranked maçı için konu: takımlar, oda bilgisi, sonuç bildirimi ve onay.", needs: WITH_THREADS, optional: true },
+  { key: "rankedResultsChannelId", group: "ranked", label: "Ranked sonuç kanalı", description: "Kesinleşen Ranked sonuçları (SS ile) ve Ranked cezaları.", needs: WITH_FILES, optional: true },
+  { key: "rankedLeaderboardChannelId", group: "ranked", label: "Ranked liderlik kanalı", description: "Sabit Ranked liderlik tablosu mesajı (1v1, 2v2, 3v3, 4v4).", needs: VIEW_SEND_EMBED, optional: true },
 ];
 
 export function channelSettingsOf(group: ChannelGroup): ChannelSetting[] {
@@ -47,5 +54,5 @@ export function channelSettingsOf(group: ChannelGroup): ChannelSetting[] {
 }
 
 export function isChannelGroup(raw: string | undefined): raw is ChannelGroup {
-  return raw === "genel" || raw === "elo";
+  return raw === "genel" || raw === "elo" || raw === "ranked";
 }

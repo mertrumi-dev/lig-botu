@@ -81,11 +81,12 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         `🏷️ **Takım Adı / Logo** — takımın adını ve/veya logosunu değiştirir; rol adı/ikonu güncellenir, onaylı takımda duyuru kanalına duyurulur *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         "🔑 **Yetki Yönet** — bir kişiye bot yetkilerini verir/alır *(yalnızca ana yönetici)*",
         "📋 **Yetkili Listesi** — kimde hangi yetki var *(yalnızca ana yönetici)*",
-        "📡 **Kanal Ayarla** — sunucu geneli kanallar: genel (yetkili, log, ID, kurallar) ve ELO/Ranked (Rush kuyruk, Ranked lobi, maç, sonuç, liderlik) *(yalnızca ana yönetici)*. Maç, krallık, duyuru ve transfer kanalları her ligin kendi kartında (**Kanallar**).",
+        "📡 **Kanal Ayarla** — sunucu geneli kanallar: Genel (yetkili, log, ID, kurallar), ELO (Rush kuyruk, maç, sonuç, liderlik) ve Ranked (lobi, maç, sonuç, liderlik) *(yalnızca ana yönetici)*. Maç, krallık, duyuru ve transfer kanalları her ligin kendi kartında (**Kanallar**).",
         "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, kanallarını ayarla, ligi başlat, kapat/arşivle *(yalnızca ana yönetici)*",
         "📜 **Kural Kartı** — kurallar kanalındaki sabit kural kartını atar/yeniler *(yalnızca ana yönetici)*",
         `🛠️ **Zorunlu Transfer / Zorunlu Fesih** — sezon içinde de: oyuncuyu bir takıma zorla geçirir (takımı varsa önce feshedilir) ya da takımından çıkarır; transfer/fesih kanalına yansır *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
-        "⚡ **ELO Panellerini Kur** — Rush kuyruk mesajı, Ranked lobi paneli ve liderlik tablosunu ayarlı kanallara atar/yeniler *(yalnızca ana yönetici)* · **ELO Ceza** — puan/yasak *(yetkili)* · **ELO Sezonunu Sıfırla** *(yalnızca ana yönetici)*",
+        "⚡ **ELO (Rush):** **ELO Panellerini Kur** — Rush kuyruk mesajı ve ELO liderlik tablosu *(yalnızca ana yönetici)* · **ELO Ceza** — Rush puanı / kuyruk yasağı *(yetkili)* · **ELO Sezonunu Sıfırla** *(yalnızca ana yönetici)*",
+        "🎯 **Ranked (ayrı sistem):** **Ranked Panellerini Kur** — lobi paneli ve Ranked liderlik tablosu *(yalnızca ana yönetici)* · **Ranked Ceza** — mod puanı / lobi yasağı *(yetkili)* · **Ranked Sezonunu Sıfırla** *(yalnızca ana yönetici)*",
         "",
         "Yetkisi olmayan kişi butona bastığında **Yetki yok** görür.",
       ].join("\n"),
@@ -109,11 +110,17 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
     new ButtonBuilder().setCustomId(TRANSFER_IDS.forcedRelease).setLabel("Zorunlu Fesih").setEmoji("📤").setStyle(ButtonStyle.Secondary),
   );
   const elo = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(ELO_IDS.setup).setLabel("ELO Panellerini Kur").setEmoji("⚡").setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId(ELO_IDS.penalty).setLabel("ELO Ceza").setEmoji("⚠️").setStyle(ButtonStyle.Danger),
-    new ButtonBuilder().setCustomId(ELO_IDS.reset).setLabel("ELO Sezonunu Sıfırla").setEmoji("🔄").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(ELO_IDS.setup("elo")).setLabel("ELO Panellerini Kur").setEmoji("⚡").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(ELO_IDS.penalty("elo")).setLabel("ELO Ceza").setEmoji("⚠️").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(ELO_IDS.reset("elo")).setLabel("ELO Sezonunu Sıfırla").setEmoji("🔄").setStyle(ButtonStyle.Secondary),
   );
-  return { embeds: [embed], components: [actions, admin, transfer, elo] };
+  // Ranked ayrı sistem: kendi kurulum / ceza / sezon butonları.
+  const ranked = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(ELO_IDS.setup("ranked")).setLabel("Ranked Panellerini Kur").setEmoji("🎯").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(ELO_IDS.penalty("ranked")).setLabel("Ranked Ceza").setEmoji("⚠️").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(ELO_IDS.reset("ranked")).setLabel("Ranked Sezonunu Sıfırla").setEmoji("🔄").setStyle(ButtonStyle.Secondary),
+  );
+  return { embeds: [embed], components: [actions, admin, transfer, elo, ranked] };
 }
 
 /** Oyuncu isim/ID/mevki formu: oyuncu seç; alanlar isteğe bağlı (boş bırakılan değişmez, en az biri dolu olmalı). */

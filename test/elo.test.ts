@@ -153,8 +153,10 @@ describe("elo deposu", () => {
     assert.equal(getRating(db, ids[4]!, "rush").rating, 976);
     assert.deepEqual([getRating(db, ids[0]!, "rush").wins, getRating(db, ids[0]!, "rush").streak, getRating(db, ids[4]!, "rush").losses, getRating(db, ids[4]!, "rush").streak], [1, 1, 1, -1]);
     assert.equal(finalizeEloMatch(db, m.id, "staff", "red"), null, "ikinci kesinleştirme");
-    assert.equal(matchesToday(db, ids[0]!), 1);
-    assert.equal(recentMatchesOf(db, ids[0]!)[0]!.delta, 24);
+    assert.equal(matchesToday(db, ids[0]!, "elo"), 1);
+    assert.equal(matchesToday(db, ids[0]!, "ranked"), 0, "günlük sayaç sistem başına");
+    assert.equal(recentMatchesOf(db, ids[0]!, "elo")[0]!.delta, 24);
+    assert.equal(recentMatchesOf(db, ids[0]!, "ranked").length, 0);
     assert.equal(rankOf(db, ids[0]!, "rush"), 1);
     assert.equal(rankOf(db, ids[9]!, "rush"), null);
     assert.equal(leaderboard(db, "rush", 3).length, 3);
@@ -162,17 +164,35 @@ describe("elo deposu", () => {
     const m2 = rushMatch();
     assert.equal(cancelEloMatch(db, m2.id, "staff"), true);
     assert.equal(getRating(db, ids[0]!, "rush").matches, 1);
-    assert.equal(matchesToday(db, ids[0]!), 1, "iptal sayılmaz");
+    assert.equal(matchesToday(db, ids[0]!, "elo"), 1, "iptal sayılmaz");
   });
 
-  it("ceza: puan düşer, yasak kuyruğu kapatır ve kuyruktan düşürür", () => {
+  it("ELO cezası: Rush puanı düşer, yasak yalnızca Rush kuyruğunu kapatır (Ranked etkilenmez)", () => {
     joinRushQueue(db, ids[0]!, "gk");
-    const pen = addPenalty(db, { playerId: ids[0]!, points: -50, banDays: 1, reason: "odadan çıktı", issuedBy: "staff" });
+    const pen = addPenalty(db, { playerId: ids[0]!, system: "elo", points: -50, banDays: 1, reason: "odadan çıktı", issuedBy: "staff" });
+    assert.equal(pen.mode, "rush");
     assert.equal(getRating(db, ids[0]!, "rush").rating, 950);
     assert.equal(listQueue(db, "rush").length, 0);
-    assert.ok(pen.banUntil && banUntil(db, ids[0]!) === pen.banUntil);
+    assert.ok(pen.banUntil && banUntil(db, ids[0]!, "elo") === pen.banUntil);
+    assert.equal(banUntil(db, ids[0]!, "ranked"), null, "Ranked yasağı yok");
     assert.throws(() => joinRushQueue(db, ids[0]!, "gk"), (e: unknown) => e instanceof EloError && e.code === "banned");
+    const party = createParty(db, "r1v1", 1, ids[0]!, []);
+    assert.equal(party.status, "open", "ELO yasağı Ranked lobisini engellemez");
+  });
+
+  it("Ranked cezası: seçilen modun puanı düşer, yasak lobiyi kapatır ve yeni lobiyi engeller; Rush etkilenmez", () => {
+    const party = createParty(db, "r2v2", 2, ids[0]!, [ids[1]!]);
+    const pen = addPenalty(db, { playerId: ids[0]!, system: "ranked", mode: "r2v2", points: -30, banDays: 2, reason: "sabote", issuedBy: "staff" });
+    assert.equal(getRating(db, ids[0]!, "r2v2").rating, 970);
+    assert.equal(getRating(db, ids[0]!, "rush").rating, 1000, "Rush puanı ayrı");
+    assert.equal(findParty(db, party.id)!.status, "closed", "yasaklı oyuncunun lobisi dağılır");
+    assert.ok(pen.banUntil && banUntil(db, ids[0]!, "ranked") === pen.banUntil);
+    assert.equal(banUntil(db, ids[0]!, "elo"), null);
     assert.throws(() => createParty(db, "r1v1", 1, ids[0]!, []), (e: unknown) => e instanceof EloError && e.code === "banned");
+    assert.throws(() => createParty(db, "r2v2", 2, ids[2]!, [ids[0]!]), (e: unknown) => e instanceof EloError && e.code === "banned", "davetli yasaklı");
+    joinRushQueue(db, ids[0]!, "fw");
+    assert.equal(listQueue(db, "rush").length, 1, "Ranked yasağı Rush kuyruğunu engellemez");
+    assert.throws(() => addPenalty(db, { playerId: ids[0]!, system: "ranked", mode: "rush", points: 0, banDays: 0, reason: "x", issuedBy: "s" }), (e: unknown) => e instanceof EloError && e.code === "invalid");
   });
 
   it("ranked lobi: davet, kabul, hazır, eşleşme arama, tek lobi kuralı, kapatma; 1v1 lobisi davetsiz", () => {
@@ -217,8 +237,10 @@ describe("elo deposu", () => {
     assert.equal(getRating(db, ids[1]!, "rush").rating, 1000, "rush puanı ayrı");
     assert.equal(findParty(db, a.id)!.status, "closed");
     assert.equal(activePartyOf(db, ids[0]!), null);
-    // Sezon sıfırlama.
-    assert.equal(resetEloSeason(db, "test", "staff"), 2);
+    // Sezon sıfırlama sistem başına: ELO sıfırlaması Ranked puanlarına dokunmaz.
+    assert.equal(resetEloSeason(db, "elo", "test", "staff"), 0);
+    assert.equal(getRating(db, ids[1]!, "r1v1").rating, 1024);
+    assert.equal(resetEloSeason(db, "ranked", "test", "staff"), 2);
     assert.equal(getRating(db, ids[1]!, "r1v1").rating, 1000);
   });
 
@@ -229,14 +251,22 @@ describe("elo deposu", () => {
     const lite = (id: number, team: "red" | "blue") => ({ playerId: id, discordUserId: `u${id}`, gameName: `P${id}`, rating: 1000, position: team === "red" ? ("gk" as const) : ("fw" as const) });
     const card = buildMatchCard({ match: m, red: [ids[0]!, ids[1]!].map((id) => lite(id, "red")), blue: [ids[4]!, ids[5]!].map((id) => lite(id, "blue")), host: lite(ids[0]!, "red") });
     assert.match(card.embeds[0]!.toJSON().description ?? "", /TPL RUSH/);
-    const lb = buildLeaderboardMessage(new Map([["rush", leaderboard(db, "rush", 10)]]));
-    assert.equal(lb.embeds[0]!.toJSON().fields?.length, 5);
+    // Liderlik tabloları ayrı: ELO tek liste (Rush), Ranked 4 mod alanı.
+    const lb = buildLeaderboardMessage("elo", new Map([["rush", leaderboard(db, "rush", 10)]]));
+    assert.equal(lb.embeds[0]!.toJSON().fields, undefined);
+    assert.match(lb.embeds[0]!.toJSON().title ?? "", /ELO Liderlik/);
+    const rlb = buildLeaderboardMessage("ranked", new Map());
+    assert.equal(rlb.embeds[0]!.toJSON().fields?.length, 4);
+    assert.match(rlb.embeds[0]!.toJSON().title ?? "", /Ranked Liderlik/);
     const party = createParty(db, "r3v3", 3, ids[8]!, [ids[9]!, ids[10]!]);
     const lobby = buildLobbyCard({ party, members: [ids[8]!, ids[9]!, ids[10]!].map((id, i) => ({ partyId: party.id, playerId: id, accepted: i === 0, discordUserId: `u${id}`, gameName: `P${id}`, rating: 1000 })) });
     assert.match(lobby.embeds[0]!.toJSON().description ?? "", /kabulü bekleniyor/);
     assert.equal((lobby.components[0]!.toJSON().components[1] as { disabled?: boolean }).disabled, true, "hazır değilken Eşleşme Ara pasif");
     // Ceza kartı: verilen puan ceza SONRASI; kart "önce → sonra" yazar (1000 → 950).
-    const pen = buildPenaltyMessage({ playerId: 1, discordUserId: "u", gameName: "Paz", rating: 950 }, -50, null, "odadan çıktı", "staff");
+    const pen = buildPenaltyMessage("elo", "rush", { playerId: 1, discordUserId: "u", gameName: "Paz", rating: 950 }, -50, null, "odadan çıktı", "staff");
     assert.match(pen.embeds[0]!.toJSON().description ?? "", /Rush: 1000 → 950/);
+    const rpen = buildPenaltyMessage("ranked", "r2v2", { playerId: 1, discordUserId: "u", gameName: "Paz", rating: 970 }, -30, null, "sabote", "staff");
+    assert.match(rpen.embeds[0]!.toJSON().description ?? "", /Ranked 2v2: 1000 → 970/);
+    assert.match(rpen.embeds[0]!.toJSON().footer?.text ?? "", /Ranked/);
   });
 });

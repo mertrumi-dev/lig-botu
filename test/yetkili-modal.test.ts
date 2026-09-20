@@ -25,7 +25,7 @@ describe("yetkili paneli", () => {
   it("panel butonları doğru customId ile üretilir", () => {
     const panel = buildYetkiliPanel();
     const ids = panel.components.flatMap((row) => row.toJSON().components.map((c) => (c as { custom_id: string }).custom_id));
-    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.team, YETKILI_IDS.teamIdentity, "lig:panel", YETKILI_IDS.manage, YETKILI_IDS.list, YETKILI_IDS.channels, YETKILI_IDS.rules, "transfer:zorunlu", "transfer:zfesih", "elo:kur", "elo:ceza", "elo:sifirla"]);
+    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.team, YETKILI_IDS.teamIdentity, "lig:panel", YETKILI_IDS.manage, YETKILI_IDS.list, YETKILI_IDS.channels, YETKILI_IDS.rules, "transfer:zorunlu", "transfer:zfesih", "elo:kur:elo", "elo:ceza:elo", "elo:sifirla:elo", "elo:kur:ranked", "elo:ceza:ranked", "elo:sifirla:ranked"]);
     assert.equal(panel.embeds.length, 1);
   });
 
@@ -107,7 +107,7 @@ describe("yetkili paneli", () => {
   });
 });
 
-describe("kanal ayarları formu (sunucu geneli: genel + ELO)", () => {
+describe("kanal ayarları formu (sunucu geneli: genel + ELO + Ranked)", () => {
   const settings = {
     guildId: "g",
     staffChannelId: "c1",
@@ -121,7 +121,7 @@ describe("kanal ayarları formu (sunucu geneli: genel + ELO)", () => {
     csEmoji: null,
     rulesChannelId: null,
     rulesMessageId: null,
-    eloQueueChannelId: null, rankedChannelId: null, eloMatchChannelId: null, eloResultsChannelId: null, eloLeaderboardChannelId: null, eloQueueMessageId: null, rankedMessageId: null, eloLeaderboardMessageId: null,
+    eloQueueChannelId: null, rankedChannelId: null, eloMatchChannelId: null, eloResultsChannelId: null, eloLeaderboardChannelId: null, eloQueueMessageId: null, rankedMessageId: null, eloLeaderboardMessageId: null, rankedMatchChannelId: null, rankedResultsChannelId: null, rankedLeaderboardChannelId: null, rankedLeaderboardMessageId: null,
   };
   type Comp = { component: { type: number; custom_id: string; required?: boolean; default_values?: Array<{ id: string }> } };
 
@@ -138,12 +138,17 @@ describe("kanal ayarları formu (sunucu geneli: genel + ELO)", () => {
         [ComponentType.ChannelSelect, "rulesChannelId", []],
       ],
     );
+    // ELO ve Ranked ayrı sistemler: ayrı formlar, ayrı kanallar (hepsi isteğe bağlı).
     const elo = buildChannelsModal(settings, "elo").toJSON().components as unknown as Comp[];
     assert.deepEqual(elo.map((c) => [c.component.custom_id, c.component.required === false]), [
-      ["eloQueueChannelId", true], ["rankedChannelId", true], ["eloMatchChannelId", true], ["eloResultsChannelId", true], ["eloLeaderboardChannelId", true],
+      ["eloQueueChannelId", true], ["eloMatchChannelId", true], ["eloResultsChannelId", true], ["eloLeaderboardChannelId", true],
     ]);
-    assert.ok(elo.length <= 5, "Discord form sınırı");
+    const ranked = buildChannelsModal(settings, "ranked").toJSON().components as unknown as Comp[];
+    assert.deepEqual(ranked.map((c) => [c.component.custom_id, c.component.required === false]), [
+      ["rankedChannelId", true], ["rankedMatchChannelId", true], ["rankedResultsChannelId", true], ["rankedLeaderboardChannelId", true],
+    ]);
+    assert.ok(elo.length <= 5 && ranked.length <= 5, "Discord form sınırı");
     const row = buildChannelGroupChooser().components[0]!.toJSON();
-    assert.deepEqual(row.components.map((c) => (c as { custom_id: string }).custom_id), ["yetkili:kanal:genel", "yetkili:kanal:elo"]);
+    assert.deepEqual(row.components.map((c) => (c as { custom_id: string }).custom_id), ["yetkili:kanal:genel", "yetkili:kanal:elo", "yetkili:kanal:ranked"]);
   });
 });

@@ -1,4 +1,5 @@
-// ELO matematiği ve mod tanımları (saf). Rush (solo kuyruk 4v4) ve Ranked (1v1–4v4 lobi eşleşmesi, FACEIT usulü) aynı formülü kullanır:
+// ELO matematiği ve mod tanımları (saf). İki AYRI sistem (kullanıcı kararı 2026-09-21): ELO = Rush solo kuyruk 4v4; Ranked = 1v1–4v4
+// lobi eşleşmesi (FACEIT usulü). Kanalları, sonuçları, liderlik tabloları, cezaları ve sezonları ayrıdır; yalnızca puan formülü ortaktır:
 //   takım gücü = oyuncuların ortalaması; beklenti E = 1 / (1 + 10^((rakip − takım) / 400)); kazanan 1, kaybeden 0;
 //   oyuncu değişimi = K × (S − E); K = 32, ilk PLACEMENT_MATCHES maçta 48 (yerleşme). Herkes 1000'den başlar.
 // Seviyeler FACEIT usulü 1–10 (eşikler sabit).
@@ -24,7 +25,7 @@ export const REPORT_AUTO_FINAL_MS = 10 * 60 * 1000;
 export const CONFIRMS_TO_FINAL = 2;
 /** Lobide bekleme (TPL kuralı) — maç kartında hatırlatılır. */
 export const LOBBY_WAIT_MIN = 10;
-/** Ranked: eşleşme ararken kabul edilen ELO farkı (başta), dakikada bir genişler. */
+/** Ranked: eşleşme ararken kabul edilen puan farkı (başta), dakikada bir genişler. */
 export const MATCH_RANGE_START = 150;
 export const MATCH_RANGE_STEP = 100;
 export const MATCH_RANGE_MAX = 1000;
@@ -41,6 +42,20 @@ export const ALL_MODES: readonly EloMode[] = ["rush", ...RANKED_MODES];
 
 export function isEloMode(raw: string | undefined): raw is EloMode {
   return raw !== undefined && raw in MODES;
+}
+
+/** Sistemler: `elo` (Rush) ve `ranked` (lobi modları). Her sistemin kendi kanalları, sonuç/liderlik mesajları, cezası ve sezonu vardır. */
+export type EloSystem = "elo" | "ranked";
+export const SYSTEMS: Record<EloSystem, { readonly label: string; readonly emoji: string; readonly modes: readonly EloMode[] }> = {
+  elo: { label: "ELO", emoji: "⚡", modes: ["rush"] },
+  ranked: { label: "Ranked", emoji: "🎯", modes: RANKED_MODES },
+};
+export const SYSTEM_KEYS: readonly EloSystem[] = ["elo", "ranked"];
+export function systemOf(mode: EloMode): EloSystem {
+  return MODES[mode].ranked ? "ranked" : "elo";
+}
+export function isEloSystem(raw: string | undefined): raw is EloSystem {
+  return raw === "elo" || raw === "ranked";
 }
 
 export function expectedScore(team: number, opponent: number): number {

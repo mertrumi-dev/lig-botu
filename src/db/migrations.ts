@@ -714,4 +714,19 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 28,
+    name: "ranked_separate",
+    sql: `
+      -- Ranked, ELO'dan ayrı bir sistem (kullanıcı kararı 2026-09-21): kendi maç/sonuç/liderlik kanalları ve sabit liderlik mesajı.
+      ALTER TABLE guild_settings ADD COLUMN ranked_match_channel_id TEXT;
+      ALTER TABLE guild_settings ADD COLUMN ranked_results_channel_id TEXT;
+      ALTER TABLE guild_settings ADD COLUMN ranked_leaderboard_channel_id TEXT;
+      ALTER TABLE guild_settings ADD COLUMN ranked_leaderboard_message_id TEXT;
+      -- Cezalar ve sezon arşivi sisteme bağlı: 'elo' (Rush puanı, kuyruk yasağı) ya da 'ranked' (seçilen mod puanı, lobi yasağı).
+      ALTER TABLE elo_penalties ADD COLUMN system TEXT NOT NULL DEFAULT 'elo';
+      ALTER TABLE elo_penalties ADD COLUMN mode TEXT;
+      ALTER TABLE elo_season_archive ADD COLUMN system TEXT NOT NULL DEFAULT 'elo';
+    `,
+  },
 ];

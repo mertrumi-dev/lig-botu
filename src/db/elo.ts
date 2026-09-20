@@ -1,10 +1,11 @@
-// ELO / Rush / Ranked deposu (2026-09-21). Modlar: rush (solo kuyruk 4v4, bot ELO'ya göre dengeli takım kurar) ve ranked
+// ELO / Rush / Ranked deposu (2026-09-21). İki ayrı sistem: ELO = rush (solo kuyruk 4v4, bot puana göre dengeli takım kurar), Ranked =
 // r1v1..r4v4 (lobi kurup eşleşme, FACEIT usulü). Puanlar `elo_ratings` (oyuncu × mod), kuyruk `elo_queue`, lobiler `elo_parties`,
-// maçlar `elo_matches` + `elo_match_players`, cezalar `elo_penalties`. Kurallar burada garanti edilir: oyuncu aynı anda tek kuyruk/lobi,
-// tek açık maç; sonuç yalnızca 'open' maça bildirilir; kesinleşme tek işlemde puanları yazar.
+// maçlar `elo_matches` + `elo_match_players`, cezalar `elo_penalties` (sisteme bağlı: yasak ve puan yalnızca o sistemde), sezon arşivi
+// `elo_season_archive` (sisteme bağlı). Kurallar burada garanti edilir: oyuncu aynı anda tek kuyruk/lobi ve tek açık maç (iki sistemde
+// birden maç oynanamaz); sonuç yalnızca 'open' maça bildirilir; kesinleşme tek işlemde puanları yazar.
 
 import type { Database } from "./index.ts";
-import { ALL_MODES, START_RATING, ratingDeltas, type EloMode, type Position, type RatedPlayer, type Team } from "../elo/rating.ts";
+import { ALL_MODES, DAILY_MATCH_LIMIT, START_RATING, SYSTEMS, ratingDeltas, systemOf, type EloMode, type EloSystem, type Position, type RatedPlayer, type Team } from "../elo/rating.ts";
 
 export interface EloRating {
   readonly playerId: number;
@@ -77,6 +78,9 @@ export interface MatchPlayer {
 export interface Penalty {
   readonly id: number;
   readonly playerId: number;
+  /** Hangi sistemin cezası (yasak yalnızca o sistemde geçer) ve puanın düştüğü mod */
+  readonly system: EloSystem;
+  readonly mode: EloMode;
   readonly points: number;
   readonly banUntil: string | null;
   readonly reason: string;
@@ -144,38 +148,51 @@ export function rankOf(db: Database, playerId: number, mode: EloMode): number | 
   return row.n + 1;
 }
 
-/** Yetkili cezası: puan (negatif) rush puanından düşer, yasak tüm kuyrukları kapatır. */
-export function addPenalty(db: Database, input: { playerId: number; points: number; banDays: number; reason: string; issuedBy: string }): Penalty {
+/**
+ * Yetkili cezası (sisteme bağlı): puan (negatif) `mode` puanından düşer (ELO'da her zaman rush); yasak yalnızca o sistemde geçer.
+ * ELO yasağı Rush kuyruğundan düşürür; Ranked yasağı oyuncunun açık/arayan lobisini kapatır (lobi dağılır). Tek işlem.
+ */
+export function addPenalty(db: Database, input: { playerId: number; system: EloSystem; mode?: EloMode; points: number; banDays: number; reason: string; issuedBy: string }): Penalty {
+  const mode: EloMode = input.system === "elo" ? "rush" : (input.mode ?? "r4v4");
+  if (systemOf(mode) !== input.system) throw new EloError("invalid", "Mod bu sisteme ait değil.");
   const banUntil = input.banDays > 0 ? new Date(Date.now() + input.banDays * 86_400_000).toISOString() : null;
   db.exec("BEGIN");
   try {
-    ensureRating(db, input.playerId, "rush");
-    if (input.points !== 0) db.prepare(`UPDATE elo_ratings SET rating = rating + ?, updated_at = ${NOW} WHERE player_id = ? AND mode = 'rush'`).run(input.points, input.playerId);
-    const r = db.prepare("INSERT INTO elo_penalties (player_id, points, ban_until, reason, issued_by) VALUES (?, ?, ?, ?, ?)").run(input.playerId, input.points, banUntil, input.reason, input.issuedBy);
-    // Yasaklı oyuncu kuyruktan ve açık lobisinden düşer.
+    ensureRating(db, input.playerId, mode);
+    if (input.points !== 0) db.prepare(`UPDATE elo_ratings SET rating = rating + ?, updated_at = ${NOW} WHERE player_id = ? AND mode = ?`).run(input.points, input.playerId, mode);
+    const r = db.prepare("INSERT INTO elo_penalties (player_id, system, mode, points, ban_until, reason, issued_by) VALUES (?, ?, ?, ?, ?, ?, ?)").run(input.playerId, input.system, mode, input.points, banUntil, input.reason, input.issuedBy);
     if (banUntil) {
-      db.prepare("DELETE FROM elo_queue WHERE player_id = ?").run(input.playerId);
+      if (input.system === "elo") db.prepare("DELETE FROM elo_queue WHERE player_id = ? AND mode = 'rush'").run(input.playerId);
+      else {
+        const party = activePartyOf(db, input.playerId);
+        if (party && party.status !== "matched") {
+          db.prepare("UPDATE elo_parties SET status = 'closed' WHERE id = ?").run(party.id);
+          db.prepare("DELETE FROM elo_queue WHERE party_id = ?").run(party.id);
+        }
+      }
     }
     db.exec("COMMIT");
-    const row = db.prepare("SELECT id, player_id, points, ban_until, reason, issued_by, created_at FROM elo_penalties WHERE id = ?").get(Number(r.lastInsertRowid)) as { id: number; player_id: number; points: number; ban_until: string | null; reason: string; issued_by: string; created_at: string };
-    return { id: row.id, playerId: row.player_id, points: row.points, banUntil: row.ban_until, reason: row.reason, issuedBy: row.issued_by, createdAt: row.created_at };
+    const row = db.prepare("SELECT id, player_id, system, mode, points, ban_until, reason, issued_by, created_at FROM elo_penalties WHERE id = ?").get(Number(r.lastInsertRowid)) as { id: number; player_id: number; system: EloSystem; mode: EloMode; points: number; ban_until: string | null; reason: string; issued_by: string; created_at: string };
+    return { id: row.id, playerId: row.player_id, system: row.system, mode: row.mode, points: row.points, banUntil: row.ban_until, reason: row.reason, issuedBy: row.issued_by, createdAt: row.created_at };
   } catch (err) {
     db.exec("ROLLBACK");
     throw err;
   }
 }
 
-export function banUntil(db: Database, playerId: number, now = new Date()): string | null {
-  const row = db.prepare("SELECT MAX(ban_until) AS u FROM elo_penalties WHERE player_id = ? AND ban_until > ?").get(playerId, now.toISOString()) as { u: string | null };
+/** Oyuncunun o sistemdeki yasağının bitişi (yoksa null). Yasaklar sisteme özeldir. */
+export function banUntil(db: Database, playerId: number, system: EloSystem, now = new Date()): string | null {
+  const row = db.prepare("SELECT MAX(ban_until) AS u FROM elo_penalties WHERE player_id = ? AND system = ? AND ban_until > ?").get(playerId, system, now.toISOString()) as { u: string | null };
   return row.u;
 }
 
-/** Bugün (UTC gün) oynanan/açılan maç sayısı. */
-export function matchesToday(db: Database, playerId: number, now = new Date()): number {
+/** Bugün (UTC gün) o sistemde oynanan/açılan maç sayısı (günlük limit sistem başına). */
+export function matchesToday(db: Database, playerId: number, system: EloSystem, now = new Date()): number {
   const day = now.toISOString().slice(0, 10);
+  const modes = SYSTEMS[system].modes;
   const row = db
-    .prepare("SELECT COUNT(*) AS n FROM elo_match_players mp JOIN elo_matches m ON m.id = mp.match_id WHERE mp.player_id = ? AND m.status != 'cancelled' AND substr(m.created_at, 1, 10) = ?")
-    .get(playerId, day) as { n: number };
+    .prepare(`SELECT COUNT(*) AS n FROM elo_match_players mp JOIN elo_matches m ON m.id = mp.match_id WHERE mp.player_id = ? AND m.status != 'cancelled' AND substr(m.created_at, 1, 10) = ? AND m.mode IN (${modes.map(() => "?").join(", ")})`)
+    .get(playerId, day, ...modes) as { n: number };
   return row.n;
 }
 
@@ -184,14 +201,15 @@ export function openMatchOf(db: Database, playerId: number): EloMatch | null {
   return row ? toMatch(row) : null;
 }
 
-/** Kuyruğa / lobiye girmeye engel var mı? (yasak, açık maç, başka kuyruk/lobi, günlük limit) */
-export function checkEligible(db: Database, playerId: number, opts: { allowQueue?: boolean; allowParty?: boolean } = {}, now = new Date()): void {
-  const ban = banUntil(db, playerId, now);
-  if (ban) throw new EloError("banned", `ELO yasağın var; bitiş: <t:${Math.floor(new Date(ban).getTime() / 1000)}:R>.`);
-  if (openMatchOf(db, playerId)) throw new EloError("in_match", "Açık bir ELO maçın var; önce sonucu kesinleşsin.");
+/** Kuyruğa / lobiye girmeye engel var mı? Yasak ve günlük limit sisteme özel; açık maç / başka kuyruk-lobi engeli sistemler arası (aynı anda tek maç). */
+export function checkEligible(db: Database, playerId: number, system: EloSystem, opts: { allowQueue?: boolean; allowParty?: boolean } = {}, now = new Date()): void {
+  const ban = banUntil(db, playerId, system, now);
+  if (ban) throw new EloError("banned", `${SYSTEMS[system].label} yasağın var; bitiş: <t:${Math.floor(new Date(ban).getTime() / 1000)}:R>.`);
+  const open = openMatchOf(db, playerId);
+  if (open) throw new EloError("in_match", `Açık bir ${SYSTEMS[systemOf(open.mode)].label} maçın var (#${open.id}); önce sonucu kesinleşsin.`);
   if (!opts.allowQueue && db.prepare("SELECT 1 FROM elo_queue WHERE player_id = ?").get(playerId)) throw new EloError("in_queue", "Zaten bir kuyruktasın; önce çık.");
   if (!opts.allowParty && activePartyOf(db, playerId)) throw new EloError("in_party", "Zaten bir lobidesin; önce lobiden ayrıl.");
-  if (matchesToday(db, playerId, now) >= 50) throw new EloError("daily_limit", "Günlük 50 maç limitine ulaştın.");
+  if (matchesToday(db, playerId, system, now) >= DAILY_MATCH_LIMIT) throw new EloError("daily_limit", `Günlük ${DAILY_MATCH_LIMIT} ${SYSTEMS[system].label} maçı limitine ulaştın.`);
 }
 
 // ---------------------------------------------------------------- Rush kuyruğu
@@ -204,7 +222,7 @@ export function listQueue(db: Database, mode: EloMode): QueueEntry[] {
 export function joinRushQueue(db: Database, playerId: number, position: Position, now = new Date()): QueueEntry[] {
   const existing = db.prepare("SELECT mode FROM elo_queue WHERE player_id = ?").get(playerId) as { mode: EloMode } | undefined;
   if (existing && existing.mode !== "rush") throw new EloError("in_queue", "Başka bir kuyruktasın.");
-  checkEligible(db, playerId, { allowQueue: true }, now);
+  checkEligible(db, playerId, "elo", { allowQueue: true }, now);
   db.prepare(
     `INSERT INTO elo_queue (player_id, mode, position, joined_at) VALUES (?, 'rush', ?, ?)
      ON CONFLICT (player_id) DO UPDATE SET position = excluded.position, joined_at = excluded.joined_at`,
@@ -254,10 +272,10 @@ export function createParty(db: Database, mode: EloMode, size: number, leaderPla
   if (invitedPlayerIds.length !== size - 1 || new Set(invitedPlayerIds).size !== invitedPlayerIds.length || invitedPlayerIds.includes(leaderPlayerId)) {
     throw new EloError("invalid", `${size}v${size} lobisi için lider + ${size - 1} farklı oyuncu gerekir.`);
   }
-  checkEligible(db, leaderPlayerId, {}, now);
+  checkEligible(db, leaderPlayerId, "ranked", {}, now);
   for (const id of invitedPlayerIds) {
     if (activePartyOf(db, id)) throw new EloError("in_party", `Davet ettiğin oyunculardan biri zaten bir lobide (#${id}).`);
-    if (banUntil(db, id, now)) throw new EloError("banned", `Davet ettiğin oyunculardan birinin ELO yasağı var (#${id}).`);
+    if (banUntil(db, id, "ranked", now)) throw new EloError("banned", `Davet ettiğin oyunculardan birinin Ranked yasağı var (#${id}).`);
   }
   db.exec("BEGIN");
   try {
@@ -309,7 +327,7 @@ export function startSearching(db: Database, partyId: number, now = new Date()):
   const party = findParty(db, partyId);
   if (!party || party.status !== "open") throw new EloError("not_open", "Lobi açık değil.");
   if (!partyReady(db, partyId)) throw new EloError("invalid", "Herkes kabul etmeden eşleşme aranamaz.");
-  for (const m of partyMembers(db, partyId)) checkEligible(db, m.playerId, { allowParty: true }, now);
+  for (const m of partyMembers(db, partyId)) checkEligible(db, m.playerId, "ranked", { allowParty: true }, now);
   db.exec("BEGIN");
   try {
     db.prepare("UPDATE elo_parties SET status = 'searching', searching_since = ? WHERE id = ?").run(now.toISOString(), partyId);
@@ -491,26 +509,36 @@ export function listReportedBefore(db: Database, before: Date): EloMatch[] {
   return rows.map(toMatch);
 }
 
-export function recentMatchesOf(db: Database, playerId: number, limit = 5): Array<EloMatch & { team: Team; delta: number | null }> {
+/** Oyuncunun o sistemdeki son kesinleşmiş maçları (yeniden eskiye). */
+export function recentMatchesOf(db: Database, playerId: number, system: EloSystem, limit = 5): Array<EloMatch & { team: Team; delta: number | null }> {
+  const modes = SYSTEMS[system].modes;
   const rows = db
-    .prepare(`SELECT ${M_COLS.split(", ").map((c) => `m.${c}`).join(", ")}, mp.team, mp.rating_before, mp.rating_after FROM elo_matches m JOIN elo_match_players mp ON mp.match_id = m.id WHERE mp.player_id = ? AND m.status = 'final' ORDER BY m.id DESC LIMIT ?`)
-    .all(playerId, limit) as unknown as Array<MatchRow & { team: Team; rating_before: number; rating_after: number | null }>;
+    .prepare(`SELECT ${M_COLS.split(", ").map((c) => `m.${c}`).join(", ")}, mp.team, mp.rating_before, mp.rating_after FROM elo_matches m JOIN elo_match_players mp ON mp.match_id = m.id WHERE mp.player_id = ? AND m.status = 'final' AND m.mode IN (${modes.map(() => "?").join(", ")}) ORDER BY m.id DESC LIMIT ?`)
+    .all(playerId, ...modes, limit) as unknown as Array<MatchRow & { team: Team; rating_before: number; rating_after: number | null }>;
   return rows.map((r) => ({ ...toMatch(r), team: r.team, delta: r.rating_after === null ? null : r.rating_after - r.rating_before }));
 }
 
-/** ELO sezonunu sıfırla: mevcut sıralama arşive (JSON), puanlar silinir. */
-export function resetEloSeason(db: Database, name: string, by: string): number {
-  const rows = db.prepare("SELECT r.mode, r.player_id, p.game_name, r.rating, r.matches, r.wins, r.losses FROM elo_ratings r JOIN players p ON p.id = r.player_id WHERE r.matches > 0 ORDER BY r.mode, r.rating DESC").all() as Array<Record<string, unknown>>;
+/** Sistemin sezonunu sıfırla: o sistemin modlarındaki sıralama arşive (JSON), puanları silinir; diğer sisteme dokunulmaz. */
+export function resetEloSeason(db: Database, system: EloSystem, name: string, by: string): number {
+  const modes = SYSTEMS[system].modes;
+  const inModes = `mode IN (${modes.map(() => "?").join(", ")})`;
+  const rows = db.prepare(`SELECT r.mode, r.player_id, p.game_name, r.rating, r.matches, r.wins, r.losses FROM elo_ratings r JOIN players p ON p.id = r.player_id WHERE r.matches > 0 AND r.${inModes} ORDER BY r.mode, r.rating DESC`).all(...modes) as Array<Record<string, unknown>>;
   db.exec("BEGIN");
   try {
-    db.prepare("INSERT INTO elo_season_archive (name, ratings_json, created_by) VALUES (?, ?, ?)").run(name, JSON.stringify(rows), by);
-    db.prepare("DELETE FROM elo_ratings").run();
+    db.prepare("INSERT INTO elo_season_archive (name, system, ratings_json, created_by) VALUES (?, ?, ?, ?)").run(name, system, JSON.stringify(rows), by);
+    db.prepare(`DELETE FROM elo_ratings WHERE ${inModes}`).run(...modes);
     db.exec("COMMIT");
     return rows.length;
   } catch (err) {
     db.exec("ROLLBACK");
     throw err;
   }
+}
+
+/** Sistemde en az 1 maç oynamış puan kaydı sayısı (sıfırlama onayında gösterilir). */
+export function ratedCount(db: Database, system: EloSystem): number {
+  const modes = SYSTEMS[system].modes;
+  return (db.prepare(`SELECT COUNT(*) AS n FROM elo_ratings WHERE matches > 0 AND mode IN (${modes.map(() => "?").join(", ")})`).get(...modes) as { n: number }).n;
 }
 
 export { ALL_MODES };

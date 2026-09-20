@@ -1,5 +1,6 @@
-// ELO / Rush / Ranked buton ve form işleyicileri (prefix "elo"). Kuyruk ve lobi işlemleri kayıtlı (onaylı) oyuncular içindir; sonuç
-// onay/itiraz maçtaki oyuncular, kesinleştirme/iptal/ceza/sıfırlama yetkililer içindir. Bütün cevaplar kişiye özel.
+// ELO (Rush) ve Ranked buton ve form işleyicileri (prefix "elo"; iki sistem ayrıdır, ceza/kurulum/sıfırlama sistem parametresi alır).
+// Kuyruk ve lobi işlemleri kayıtlı (onaylı) oyuncular içindir; sonuç onay/itiraz maçtaki oyuncular, kesinleştirme/iptal/ceza/sıfırlama
+// yetkililer içindir. Bütün cevaplar kişiye özel.
 // Ayrıntılı akış: src/elo/flow.ts; görünümler: src/elo/view.ts; kurallar: src/elo/rating.ts.
 
 import { userMention, type ButtonInteraction, type MessageComponentInteraction, type ModalSubmitInteraction } from "discord.js";
@@ -17,6 +18,7 @@ import {
   leaveQueue,
   matchPlayers,
   partyMembers,
+  ratedCount,
   reportEloMatch,
   resetEloSeason,
   setPartyMessage,
@@ -26,7 +28,7 @@ import {
 } from "../../db/elo.ts";
 import { findActiveByUser, type Player } from "../../db/players.ts";
 import { getGuildSettings, setGuildSetting } from "../../db/settings.ts";
-import { MODES, isEloMode, type EloMode, type Position, type Team } from "../../elo/rating.ts";
+import { MODES, SYSTEMS, isEloMode, isEloSystem, systemOf, type EloMode, type EloSystem, type Position, type Team } from "../../elo/rating.ts";
 import {
   cancelAndAnnounce,
   finalizeAndAnnounce,
@@ -38,6 +40,7 @@ import {
   refreshReportCard,
   refreshRushQueue,
   shouldAutoFinalize,
+  systemChannels,
   tryMatchParties,
   tryStartRush,
 } from "../../elo/flow.ts";
@@ -55,7 +58,7 @@ export { ELO_IDS };
 type Replyable = MessageComponentInteraction<"cached"> | ModalSubmitInteraction<"cached">;
 type Payload = { embeds: import("discord.js").EmbedBuilder[]; components?: import("discord.js").ActionRowBuilder<import("discord.js").ButtonBuilder>[] };
 
-const NOT_REGISTERED = msg.error("ELO için lige kayıtlı (onaylı) bir oyuncu olmalısın.", "Kayıt yok");
+const NOT_REGISTERED = msg.error("Rush / Ranked için lige kayıtlı (onaylı) bir oyuncu olmalısın.", "Kayıt yok");
 const STAFF_ONLY = msg.error("Bu işlem yetkililer içindir.", "Yetki yok");
 
 async function respond(interaction: Replyable, payload: Payload): Promise<void> {
@@ -102,11 +105,11 @@ export const eloHandler: ComponentHandler = {
     if (action === "ayril" && interaction.isButton() && Number.isInteger(n1)) return handleLeaveParty(interaction, ctx, n1);
     if (action === "ara" && interaction.isButton() && Number.isInteger(n1)) return handleSearch(interaction, ctx, n1);
     if (action === "durdur" && interaction.isButton() && Number.isInteger(n1)) return handleStopSearch(interaction, ctx, n1);
-    if (action === "ceza" && interaction.isButton()) return handlePenaltyButton(interaction, ctx);
-    if (action === "cezaform" && interaction.isModalSubmit()) return handlePenaltyForm(interaction, ctx);
-    if (action === "kur" && interaction.isButton()) return handleSetup(interaction, ctx);
-    if (action === "sifirla" && interaction.isButton()) return handleResetAsk(interaction, ctx);
-    if (action === "sifirlaonay" && interaction.isButton()) return handleReset(interaction, ctx);
+    if (action === "ceza" && interaction.isButton() && isEloSystem(a1)) return handlePenaltyButton(interaction, ctx, a1);
+    if (action === "cezaform" && interaction.isModalSubmit() && isEloSystem(a1)) return handlePenaltyForm(interaction, ctx, a1);
+    if (action === "kur" && interaction.isButton() && isEloSystem(a1)) return handleSetup(interaction, ctx, a1);
+    if (action === "sifirla" && interaction.isButton() && isEloSystem(a1)) return handleResetAsk(interaction, ctx, a1);
+    if (action === "sifirlaonay" && interaction.isButton() && isEloSystem(a1)) return handleReset(interaction, ctx, a1);
 
     log.warn("Geçersiz elo customId", { customId: interaction.customId, userId: interaction.user.id });
     await respond(interaction, msg.error("Bu buton geçerli değil."));
@@ -193,7 +196,7 @@ async function handleReportForm(interaction: ModalSubmitInteraction<"cached">, c
     if (text) return void (await fail(text));
     throw err;
   }
-  log.info("ELO sonucu bildirildi", { matchId, by: r.player.id, red, blue });
+  log.info("Sonuç bildirildi", { matchId, system: systemOf(r.match.mode), by: r.player.id, red, blue });
   const w = await postReportCard(ctx, interaction.guild, matchId);
   await interaction.editReply({ embeds: [withWarnings(ui.success("Sonuç bildirildi", `Kırmızı **${red} – ${blue}** Mavi. Rakip takımdan onay bekleniyor; itiraz gelmezse 10 dk içinde kesinleşir.`), w ? [w] : [])] });
 }
@@ -203,7 +206,7 @@ async function handleVote(interaction: ButtonInteraction<"cached">, ctx: AppCont
   if (!r) return;
   await interaction.deferReply(EPHEMERAL);
   if (!voteEloMatch(ctx.db, matchId, r.player.id, vote)) return void (await respond(interaction, msg.info("Oy verilemedi; maçın durumu değişmiş olabilir")));
-  log.info("ELO sonuç oyu", { matchId, playerId: r.player.id, vote });
+  log.info("Sonuç oyu", { matchId, playerId: r.player.id, vote });
   const players = matchPlayers(ctx.db, matchId);
   if (vote === "confirm" && shouldAutoFinalize(findEloMatch(ctx.db, matchId)!, players, new Date())) {
     const f = await finalizeAndAnnounce(ctx, interaction.guild, matchId, null);
@@ -221,15 +224,17 @@ async function handleDecide(interaction: ButtonInteraction<"cached">, ctx: AppCo
   const f = await finalizeAndAnnounce(ctx, interaction.guild, matchId, interaction.user.id, winner);
   if (!f.ok) return void (await respond(interaction, msg.error("Kesinleştirilemedi; maçın durumu değişmiş olabilir.")));
   await respond(interaction, { embeds: [withWarnings(ui.success("Maç kesinleştirildi", `Kazanan: ${winner === "red" ? "Kırmızı" : "Mavi"}. Puanlar işlendi.`), f.warning ? [f.warning] : [])] });
-  await audit(ctx, interaction.guild, { action: "ELO maçı kesinleştirildi", actorId: interaction.user.id, lines: [`**Maç #${matchId}** · kazanan ${winner}`] });
+  await audit(ctx, interaction.guild, { action: `${SYSTEMS[systemOf(m.mode)].label} maçı kesinleştirildi`, actorId: interaction.user.id, lines: [`**${MODES[m.mode].label} · Maç #${matchId}** · kazanan ${winner}`] });
 }
 
 async function handleCancel(interaction: ButtonInteraction<"cached">, ctx: AppContext, matchId: number): Promise<void> {
   if (!(await requireStaff(interaction, ctx))) return;
   await interaction.deferReply(EPHEMERAL);
-  if (!(await cancelAndAnnounce(ctx, interaction.guild, matchId, interaction.user.id))) return void (await respond(interaction, msg.info("Bu maç zaten sonuçlanmış ya da iptal edilmiş")));
-  await respond(interaction, msg.success("Maç iptal edildi", "Puan işlenmedi; gerekiyorsa ELO Ceza ile ceza verin."));
-  await audit(ctx, interaction.guild, { action: "ELO maçı iptal edildi", actorId: interaction.user.id, kind: "warning", lines: [`**Maç #${matchId}**`] });
+  const m = findEloMatch(ctx.db, matchId);
+  if (!m || !(await cancelAndAnnounce(ctx, interaction.guild, matchId, interaction.user.id))) return void (await respond(interaction, msg.info("Bu maç zaten sonuçlanmış ya da iptal edilmiş")));
+  const label = SYSTEMS[systemOf(m.mode)].label;
+  await respond(interaction, msg.success("Maç iptal edildi", `Puan işlenmedi; gerekiyorsa **${label} Ceza** ile ceza verin.`));
+  await audit(ctx, interaction.guild, { action: `${label} maçı iptal edildi`, actorId: interaction.user.id, kind: "warning", lines: [`**${MODES[m.mode].label} · Maç #${matchId}**`] });
 }
 
 // ---------------------------------------------------------------- Ranked lobileri
@@ -341,47 +346,56 @@ async function handleStopSearch(interaction: ButtonInteraction<"cached">, ctx: A
 
 // ---------------------------------------------------------------- Yetkili: ceza, kurulum, sıfırlama
 
-async function handlePenaltyButton(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
+async function handlePenaltyButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, system: EloSystem): Promise<void> {
   if (!(await requireStaff(interaction, ctx))) return;
-  await interaction.showModal(buildPenaltyModal());
+  await interaction.showModal(buildPenaltyModal(system));
 }
 
-async function handlePenaltyForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext): Promise<void> {
+async function handlePenaltyForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, system: EloSystem): Promise<void> {
   await interaction.deferReply(EPHEMERAL);
   if (!(await requireStaff(interaction, ctx))) return;
+  const label = SYSTEMS[system].label;
   const fail = (text: string) => interaction.editReply(msg.error(text, "Ceza verilemedi"));
   const user = interaction.fields.getSelectedUsers(ELO_FIELDS.player)?.first();
   const target = user ? findActiveByUser(ctx.db, interaction.guildId, user.id) : null;
   if (!user || !target) return void (await fail("Oyuncu kayıtlı değil."));
+  const rawMode = system === "ranked" ? interaction.fields.getStringSelectValues(ELO_FIELDS.mode)[0] : "rush";
+  if (!isEloMode(rawMode) || systemOf(rawMode) !== system) return void (await fail("Mod seçilmedi."));
+  const mode: EloMode = rawMode;
   const points = Number.parseInt(interaction.fields.getTextInputValue(ELO_FIELDS.points).trim(), 10);
   if (!Number.isInteger(points) || points < 0 || points > 1000) return void (await fail("Puan 0-1000 arası olmalı."));
   const banDays = Number.parseInt(interaction.fields.getStringSelectValues(ELO_FIELDS.ban)[0] ?? "0", 10);
   const reason = interaction.fields.getTextInputValue(ELO_FIELDS.reason).trim();
-  const before = getRating(ctx.db, target.id, "rush").rating;
-  const pen = addPenalty(ctx.db, { playerId: target.id, points: -points, banDays, reason, issuedBy: interaction.user.id });
-  log.info("ELO cezası", { playerId: target.id, points: -points, banDays, by: interaction.user.id });
-  const lite = { ...playerLite(ctx, target.id, "rush"), rating: before - points };
+  const before = getRating(ctx.db, target.id, mode).rating;
+  const party = system === "ranked" && banDays > 0 ? activePartyOf(ctx.db, target.id) : null;
+  const pen = addPenalty(ctx.db, { playerId: target.id, system, mode, points: -points, banDays, reason, issuedBy: interaction.user.id });
+  log.info(`${label} cezası`, { playerId: target.id, mode, points: -points, banDays, by: interaction.user.id });
+  const lite = { ...playerLite(ctx, target.id, mode), rating: before - points };
   const settings = getGuildSettings(ctx.db, interaction.guildId);
+  const resultsChannelId = system === "elo" ? settings.eloResultsChannelId : settings.rankedResultsChannelId;
   const warnings: string[] = [];
-  if (settings.eloResultsChannelId) {
-    const ch = await interaction.guild.channels.fetch(settings.eloResultsChannelId).catch(() => null);
-    if (ch && ch.isTextBased() && ch.isSendable()) await ch.send(buildPenaltyMessage(lite, -points, pen.banUntil, reason, interaction.user.id)).catch(() => warnings.push("Ceza kanala yazılamadı."));
-  } else warnings.push("ELO sonuç kanalı ayarlı değil; ceza yalnızca loga yazıldı.");
-  await refreshRushQueue(ctx, interaction.guild);
-  const lb = await refreshLeaderboard(ctx, interaction.guild);
+  if (resultsChannelId) {
+    const ch = await interaction.guild.channels.fetch(resultsChannelId).catch(() => null);
+    if (ch && ch.isTextBased() && ch.isSendable()) await ch.send(buildPenaltyMessage(system, mode, lite, -points, pen.banUntil, reason, interaction.user.id)).catch(() => warnings.push("Ceza kanala yazılamadı."));
+  } else warnings.push(`${label} sonuç kanalı ayarlı değil; ceza yalnızca loga yazıldı.`);
+  if (system === "elo") await refreshRushQueue(ctx, interaction.guild);
+  else if (party) await refreshLobbyCard(ctx, interaction.guild, party.id);
+  const lb = await refreshLeaderboard(ctx, interaction.guild, system);
   if (lb) warnings.push(lb);
-  await interaction.editReply({ embeds: [withWarnings(ui.success("Ceza verildi", `${userMention(user.id)} — ${reason}: ${points > 0 ? `**−${points}** Rush puanı (${before} → ${before - points})` : "puan yok"}${pen.banUntil ? ` · kuyruk yasağı ${banDays} gün` : ""}`), warnings)] });
-  await audit(ctx, interaction.guild, { action: "ELO cezası", actorId: interaction.user.id, kind: "warning", lines: [`**Oyuncu:** ${target.gameName}${target.gameId} (${userMention(user.id)})`, `**Puan:** −${points} · **Yasak:** ${banDays} gün`, `**Sebep:** ${reason}`] });
+  const modeLabel = system === "elo" ? "Rush" : MODES[mode].label;
+  await interaction.editReply({ embeds: [withWarnings(ui.success("Ceza verildi", `${userMention(user.id)} — ${reason}: ${points > 0 ? `**−${points}** ${modeLabel} puanı (${before} → ${before - points})` : "puan yok"}${pen.banUntil ? ` · ${system === "elo" ? "kuyruk" : "lobi"} yasağı ${banDays} gün` : ""}`), warnings)] });
+  await audit(ctx, interaction.guild, { action: `${label} cezası`, actorId: interaction.user.id, kind: "warning", lines: [`**Oyuncu:** ${target.gameName}${target.gameId} (${userMention(user.id)})`, `**Mod:** ${modeLabel} · **Puan:** −${points} · **Yasak:** ${banDays} gün`, `**Sebep:** ${reason}`] });
 }
 
-async function handleSetup(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
+async function handleSetup(interaction: ButtonInteraction<"cached">, ctx: AppContext, system: EloSystem): Promise<void> {
   if (!isMainAdmin(interaction.member, ctx.db)) return void (await respond(interaction, msg.error("Bu işlemi yalnızca ana yönetici yapabilir.", "Yetki yok")));
   await interaction.deferReply(EPHEMERAL);
   const settings = getGuildSettings(ctx.db, interaction.guildId);
   const warnings: string[] = [];
-  const q = await refreshRushQueue(ctx, interaction.guild);
-  if (q) warnings.push(q);
-  if (settings.rankedChannelId) {
+  if (system === "elo") {
+    const q = await refreshRushQueue(ctx, interaction.guild);
+    if (q) warnings.push(q);
+  } else if (settings.rankedChannelId) {
     const ch = await interaction.guild.channels.fetch(settings.rankedChannelId).catch(() => null);
     if (ch && ch.isTextBased() && ch.isSendable()) {
       const existing = settings.rankedMessageId ? await ch.messages.fetch(settings.rankedMessageId).catch(() => null) : null;
@@ -394,27 +408,29 @@ async function handleSetup(interaction: ButtonInteraction<"cached">, ctx: AppCon
         } else warnings.push("Ranked paneli gönderilemedi.");
       }
     } else warnings.push("Ranked lobi kanalı bulunamadı ya da bot yazamıyor.");
-  } else warnings.push("Ranked lobi kanalı ayarlı değil (Kanal Ayarla → ELO / Ranked kanalları).");
-  const lb = await refreshLeaderboard(ctx, interaction.guild);
+  } else warnings.push("Ranked lobi kanalı ayarlı değil (Kanal Ayarla → Ranked kanalları).");
+  const label = SYSTEMS[system].label;
+  if (!systemChannels(settings, system).leaderboard) warnings.push(`${label} liderlik kanalı ayarlı değil (Kanal Ayarla → ${label} kanalları); tablo atılmadı.`);
+  const lb = await refreshLeaderboard(ctx, interaction.guild, system);
   if (lb) warnings.push(lb);
-  await interaction.editReply({ embeds: [withWarnings(ui.success("ELO panelleri kuruldu", "Rush kuyruk mesajı, Ranked lobi paneli ve liderlik tablosu ayarlı kanallara atıldı/yenilendi."), warnings)] });
-  await audit(ctx, interaction.guild, { action: "ELO panelleri kuruldu", actorId: interaction.user.id, lines: warnings.map((w) => `⚠️ ${w}`) });
+  await interaction.editReply({ embeds: [withWarnings(ui.success(`${label} panelleri kuruldu`, system === "elo" ? "Rush kuyruk mesajı ve ELO liderlik tablosu ayarlı kanallara atıldı/yenilendi." : "Ranked lobi paneli ve Ranked liderlik tablosu ayarlı kanallara atıldı/yenilendi."), warnings)] });
+  await audit(ctx, interaction.guild, { action: `${label} panelleri kuruldu`, actorId: interaction.user.id, lines: warnings.map((w) => `⚠️ ${w}`) });
 }
 
-async function handleResetAsk(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
+async function handleResetAsk(interaction: ButtonInteraction<"cached">, ctx: AppContext, system: EloSystem): Promise<void> {
   if (!isMainAdmin(interaction.member, ctx.db)) return void (await respond(interaction, msg.error("Bu işlemi yalnızca ana yönetici yapabilir.", "Yetki yok")));
-  const count = (ctx.db.prepare("SELECT COUNT(*) AS n FROM elo_ratings WHERE matches > 0").get() as { n: number }).n;
-  await interaction.reply({ ...buildResetConfirm(count), ...EPHEMERAL });
+  await interaction.reply({ ...buildResetConfirm(system, ratedCount(ctx.db, system)), ...EPHEMERAL });
 }
 
-async function handleReset(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
+async function handleReset(interaction: ButtonInteraction<"cached">, ctx: AppContext, system: EloSystem): Promise<void> {
   if (!isMainAdmin(interaction.member, ctx.db)) return void (await respond(interaction, msg.error("Bu işlemi yalnızca ana yönetici yapabilir.", "Yetki yok")));
   await interaction.deferUpdate();
-  const count = resetEloSeason(ctx.db, `ELO sezonu ${new Date().toISOString().slice(0, 10)}`, interaction.user.id);
-  log.info("ELO sezonu sıfırlandı", { count, by: interaction.user.id });
-  await refreshLeaderboard(ctx, interaction.guild);
-  await interaction.editReply({ embeds: [ui.success("ELO sezonu sıfırlandı", `${count} kayıt arşive alındı; herkes 1000 puana döndü.`)], components: [] });
-  await audit(ctx, interaction.guild, { action: "ELO sezonu sıfırlandı", actorId: interaction.user.id, kind: "warning", lines: [`**Arşivlenen kayıt:** ${count}`] });
+  const label = SYSTEMS[system].label;
+  const count = resetEloSeason(ctx.db, system, `${label} sezonu ${new Date().toISOString().slice(0, 10)}`, interaction.user.id);
+  log.info(`${label} sezonu sıfırlandı`, { count, by: interaction.user.id });
+  await refreshLeaderboard(ctx, interaction.guild, system);
+  await interaction.editReply({ embeds: [ui.success(`${label} sezonu sıfırlandı`, `${count} kayıt arşive alındı; ${system === "elo" ? "Rush" : "Ranked"} puanları 1000'e döndü. ${system === "elo" ? "Ranked" : "ELO"} puanlarına dokunulmadı.`)], components: [] });
+  await audit(ctx, interaction.guild, { action: `${label} sezonu sıfırlandı`, actorId: interaction.user.id, kind: "warning", lines: [`**Arşivlenen kayıt:** ${count}`] });
 }
 
 /** Yetkili panelinden "ELO Kuyruğu" mesajını yeniden çizmek için dışa açık yardımcı. */
