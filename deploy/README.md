@@ -31,6 +31,11 @@ C:\Tools\goodbyedpi-...\   GoodbyeDPI, Windows servisi "GoodbyeDPI" (Türkiye'de
 - Botu durdur: `Stop-ScheduledTask "TPL Bot"; Get-Process node | Stop-Process -Force`
 - Botu başlat: `Start-ScheduledTask "TPL Bot"`
 - Yedeği hemen al: `Start-ScheduledTask "TPL Bot Backup"`
+- **Bot hesabı / sunucu değiştir** (yeni token, uygulama ID, sunucu ID; ör. test sunucusundan gerçek TPL'ye):
+  `powershell -ExecutionPolicy Bypass -File C:	pl-botappdeployswitch-bot.ps1` — değerleri gizli sorar, botu durdurur,
+  eski veriyi `backupseski-veri-<tarih>` altına taşıyıp sıfırlar (istenirse), `.env`'i yazar, davet linkini gösterir,
+  komutları yeni sunucuya kaydeder, botu başlatır. Sonra Discord'da: bot rolünü yönettiği rollerin üstüne taşı, `/durum`,
+  `/ayar yetkili-rol | kayitli-rol | kaptan-rol`, `/panel yetkili` → Kanal Ayarla, lig kartı → Kanallar.
 
 ## Kurallar
 

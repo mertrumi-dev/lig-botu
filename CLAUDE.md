@@ -204,6 +204,8 @@ bot aynı anda yalnızca bir makinede çalışır.
 - Windows Server 2025 (Evaluation), Türkiye; Discord erişimi "GoodbyeDPI" Windows servisi ile. Erişim: SSH, `Administrator@94.154.34.236`,
   anahtar Windows PC'de `~/.ssh/tpl_bot_ed25519` (şifreyle giriş kapalı). Ayrıntı ve sık işler: `deploy/README.md`.
 - Push → sunucu her dakika `main`'i çeker ve botu yeniden başlatır (`deploy/deploy.ps1`). Yerelde botu **başlatma**; test için `seed:test` + ayrı test sunucusu gerekir.
+- Bot hesabı / sunucu değişimi (token, client id, guild id): kullanıcı sunucuda `deploy/switch-bot.ps1` çalıştırır (değerleri kendisi girer;
+  Claude .env değerlerini görmez/yazmaz). Komut kaydı guild'e özeldir; yeni sunucuda tüm ayarlar (roller, kanallar, paneller) yeniden yapılır.
 - Veri sunucuda `C:\tpl-bot\data`, günlük yedek `C:\tpl-bot\backups`. Loglar: `C:\tpl-bot\data\logs\bot.log`, `C:\tpl-bot\logs\deploy.log`.
 - Bilinen risk: Windows "Evaluation" lisansı süreli (kalan süre sorgulanamadı); dolarsa sunucu saatte bir kapanır.
 
