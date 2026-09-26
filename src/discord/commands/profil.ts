@@ -7,7 +7,10 @@ import { AttachmentBuilder, InteractionContextType, SlashCommandBuilder, type Au
 import { existsSync } from "node:fs";
 import { findActiveByUser, findById } from "../../db/players.ts";
 import { getCurrentSeason } from "../../db/seasons.ts";
+import { findApplicationById } from "../../db/teams.ts";
+import { log } from "../../logger.ts";
 import { loadPlayerProfile, searchPlayers } from "../../profil/data.ts";
+import { renderPlayerProfileImage } from "../../profil/image.ts";
 import { buildPlayerProfileEmbeds } from "../../profil/view.ts";
 import { uploadAbsolutePath } from "../../storage/uploads.ts";
 import type { AppContext, SlashCommand } from "../types.ts";
@@ -50,8 +53,18 @@ export const profil: SlashCommand = {
     const profile = loadPlayerProfile(ctx.db, playerId, getCurrentSeason(ctx.db, interaction.guildId));
     if (!profile) return void (await interaction.editReply(msg.error("Oyuncu bulunamadı.")));
     const avatar = uploadAbsolutePath(ctx.config.dataDir, profile.player.avatarPath);
-    const name = `profil-${profile.player.id}.${avatar.split(".").pop() ?? "png"}`;
-    const files = existsSync(avatar) ? [new AttachmentBuilder(avatar, { name })] : [];
-    await interaction.editReply({ embeds: buildPlayerProfileEmbeds(profile, files.length > 0 ? name : null), files });
+    const teamApp = profile.current?.team ? findApplicationById(ctx.db, profile.current.team.id) : null;
+    const teamLogo = teamApp ? uploadAbsolutePath(ctx.config.dataDir, teamApp.logoPath) : null;
+    try {
+      // Asıl görünüm: Maçkolik düzeninde tek görsel (src/profil/image.ts)
+      const png = await renderPlayerProfileImage({ profile, avatarPath: existsSync(avatar) ? avatar : null, teamLogoPath: teamLogo && existsSync(teamLogo) ? teamLogo : null });
+      await interaction.editReply({ files: [new AttachmentBuilder(png, { name: `profil-${profile.player.id}.png` })] });
+    } catch (err) {
+      // Görsel çizilemezse eski yazılı kartlar
+      log.error("Profil görseli çizilemedi; yazılı karta düşülüyor", { playerId: profile.player.id, err });
+      const name = `profil-${profile.player.id}.${avatar.split(".").pop() ?? "png"}`;
+      const files = existsSync(avatar) ? [new AttachmentBuilder(avatar, { name })] : [];
+      await interaction.editReply({ embeds: buildPlayerProfileEmbeds(profile, files.length > 0 ? name : null), files });
+    }
   },
 };

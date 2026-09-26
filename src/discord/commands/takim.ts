@@ -7,7 +7,9 @@ import { existsSync } from "node:fs";
 import { findActiveByUser } from "../../db/players.ts";
 import { getCurrentSeason } from "../../db/seasons.ts";
 import { findActiveByPlayer, findApplicationById } from "../../db/teams.ts";
+import { log } from "../../logger.ts";
 import { loadTeamProfile, searchTeams } from "../../profil/data.ts";
+import { renderTeamProfileImage } from "../../profil/image.ts";
 import { buildTeamProfileEmbeds } from "../../profil/view.ts";
 import { uploadAbsolutePath } from "../../storage/uploads.ts";
 import { logoAttachmentName } from "../../takim/staffMessage.ts";
@@ -51,8 +53,16 @@ export const takim: SlashCommand = {
     const profile = loadTeamProfile(ctx.db, teamId);
     if (!profile) return void (await interaction.editReply(msg.error("Takım bulunamadı.")));
     const logo = uploadAbsolutePath(ctx.config.dataDir, profile.team.logoPath);
-    const name = logoAttachmentName(profile.team);
-    const files = existsSync(logo) ? [new AttachmentBuilder(logo, { name })] : [];
-    await interaction.editReply({ embeds: buildTeamProfileEmbeds(profile, files.length > 0 ? name : null), files });
+    try {
+      // Asıl görünüm: Maçkolik düzeninde tek görsel (src/profil/image.ts)
+      const png = await renderTeamProfileImage({ profile, logoPath: existsSync(logo) ? logo : null });
+      await interaction.editReply({ files: [new AttachmentBuilder(png, { name: `takim-${profile.team.id}.png` })] });
+    } catch (err) {
+      // Görsel çizilemezse eski yazılı kartlar
+      log.error("Takım görseli çizilemedi; yazılı karta düşülüyor", { teamId: profile.team.id, err });
+      const name = logoAttachmentName(profile.team);
+      const files = existsSync(logo) ? [new AttachmentBuilder(logo, { name })] : [];
+      await interaction.editReply({ embeds: buildTeamProfileEmbeds(profile, files.length > 0 ? name : null), files });
+    }
   },
 };
