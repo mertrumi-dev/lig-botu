@@ -27,8 +27,22 @@ function Read-Snowflake($label) {
   }
 }
 
+# Discord bu sunucudan ara sira gecici hata dondurur (ornek: 40333 "internal network error", GoodbyeDPI uzerinden).
+# Bu yuzden her istek birkac kez denenir.
 function Invoke-Discord($token, $path) {
-  return Invoke-RestMethod -Uri ($api + $path) -Headers @{ Authorization = "Bot $token" } -Method Get -TimeoutSec 30
+  $lastErr = $null
+  for ($i = 1; $i -le 4; $i++) {
+    try {
+      return Invoke-RestMethod -Uri ($api + $path) -Headers @{ Authorization = "Bot $token" } -Method Get -TimeoutSec 30
+    } catch {
+      $lastErr = $_
+      if ($i -lt 4) {
+        Write-Host ("  Discord'a ulasilamadi, {0}. deneme..." -f ($i + 1))
+        Start-Sleep -Seconds ($i * 3)
+      }
+    }
+  }
+  throw $lastErr
 }
 
 $botStopped = $false
@@ -57,27 +71,57 @@ try {
   }
 
   # Uygulama (client) ID'si token'dan bulunur; elle girmeye gerek yok.
-  $appInfo = Invoke-Discord $token "/oauth2/applications/@me"
-  $clientId = $appInfo.id
+  # Bot hesaplarinda uygulama ID'si = bot kullanici ID'si; bu yuzden ek istek basarisiz olursa ona duseriz.
+  $clientId = $me.id
+  try {
+    $appInfo = Invoke-Discord $token "/oauth2/applications/@me"
+    if ($appInfo.id) { $clientId = $appInfo.id }
+  } catch {
+    Write-Host "  Uygulama bilgisi alinamadi (Discord gecici hatasi); bot ID'si uygulama ID'si olarak kullanilacak."
+  }
   Write-Host ("  Uygulama ID: {0}" -f $clientId)
 
   Write-Host ""
   Write-Host "Botun calisacagi sunucunun ID'si (Discord'da Gelistirici Modu acikken sunucuya sag tik > Sunucu ID'sini Kopyala):"
   $guildId = Read-Snowflake "DISCORD_GUILD_ID"
 
-  # Bot o sunucuda mi? Degilse davet linki ve bekleme.
+  # Bot o sunucuda mi? Degilse davet linki ve bekleme. Discord'a ulasilamazsa kullaniciya sorulur (akis tikanmasin).
+  $invite = "https://discord.com/oauth2/authorize?client_id={0}&scope=bot%20applications.commands&permissions={1}" -f $clientId, $permissions
   $inGuild = $false
   $guildName = ""
-  while (-not $inGuild) {
-    $guilds = @(Invoke-Discord $token "/users/@me/guilds")
-    $match = $guilds | Where-Object { $_.id -eq $guildId }
-    if ($match) { $inGuild = $true; $guildName = $match.name; break }
-    Write-Host ""
-    Write-Host "Bot bu sunucuda degil. Su linki tarayicida ac, sunucuyu sec ve Yetkilendir de:"
-    Write-Host ("  https://discord.com/oauth2/authorize?client_id={0}&scope=bot%20applications.commands&permissions={1}" -f $clientId, $permissions)
-    Write-Host "(Sunucuyu yonetme yetkisi olan biri yapmali. Link acik kalabilir; bot eklenince buradan otomatik devam eder.)"
-    $answer = Read-Host "Eklendiyse Enter'a bas (vazgecmek icin 'iptal' yaz)"
-    if ($answer.Trim().ToLower() -eq "iptal") { Write-Host "Iptal edildi; hicbir sey degismedi."; return }
+  $cancelled = $false
+  while (-not $inGuild -and -not $cancelled) {
+    $guilds = $null
+    try {
+      $guilds = @(Invoke-Discord $token "/users/@me/guilds")
+    } catch {
+      Write-Host "  Sunucu listesi alinamadi (Discord gecici hatasi)."
+    }
+    if ($guilds -ne $null) {
+      $match = $guilds | Where-Object { $_.id -eq $guildId }
+      if ($match) {
+        $inGuild = $true
+        $guildName = $match.name
+      } else {
+        Write-Host ""
+        Write-Host "Bot bu sunucuda degil. Su linki tarayicida ac, sunucuyu sec ve Yetkilendir de:"
+        Write-Host ("  " + $invite)
+        Write-Host "Sunucuyu yonetme yetkisi olan biri yapmali."
+        $answer = Read-Host "Eklendiyse Enter'a bas, vazgecmek icin 'iptal' yaz"
+        if ($answer.Trim().ToLower() -eq "iptal") { $cancelled = $true }
+      }
+    } else {
+      Write-Host "Davet linki (bot sunucuda degilse gerekir):"
+      Write-Host ("  " + $invite)
+      $answer = Read-Host "Bot sunucuya EKLI mi? evet / tekrar dene [t] / iptal"
+      $a = $answer.Trim().ToLower()
+      if ($a -eq "evet" -or $a -eq "e" -or $a -eq "yes" -or $a -eq "y") { $inGuild = $true; $guildName = "(dogrulanamadi)" }
+      elseif ($a -eq "iptal") { $cancelled = $true }
+    }
+  }
+  if ($cancelled) {
+    Write-Host "Iptal edildi; hicbir sey degismedi."
+    return
   }
   Write-Host ("  Bot sunucuda: {0} ({1})" -f $guildName, $guildId)
 
@@ -112,9 +156,17 @@ try {
 
   Set-Location $app
   Write-Host "Komutlar yeni sunucuya kaydediliyor..."
-  & node src\deploy-commands.ts
-  if ($LASTEXITCODE -ne 0) {
-    Write-Host "Komut kaydi basarisiz. Bot sunucuda ve 'applications.commands' izniyle ekli mi? Tekrar denemek icin:"
+  $registered = $false
+  for ($i = 1; $i -le 3; $i++) {
+    & node src\deploy-commands.ts
+    if ($LASTEXITCODE -eq 0) { $registered = $true; break }
+    if ($i -lt 3) {
+      Write-Host ("  Kayit basarisiz; {0}. deneme..." -f ($i + 1))
+      Start-Sleep -Seconds 5
+    }
+  }
+  if (-not $registered) {
+    Write-Host "Komut kaydi basarisiz. Bot sunucuda ve 'applications.commands' izniyle ekli mi? Daha sonra tekrar denemek icin:"
     Write-Host "  cd C:\tpl-bot\app; node src\deploy-commands.ts"
   }
 } finally {
