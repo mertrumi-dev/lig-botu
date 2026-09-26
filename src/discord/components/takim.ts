@@ -37,6 +37,7 @@ import {
 } from "../../db/teams.ts";
 import { imageExtension } from "../../kayit/validation.ts";
 import { log } from "../../logger.ts";
+import { isDemoUser } from "../../demo/state.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { applyRoleChanges, roleChangesForApproval } from "../../takim/roles.ts";
 import { resolveRoster } from "../../takim/roster.ts";
@@ -561,6 +562,7 @@ async function fetchStaffMessage(
 
 async function dmUsers(ctx: AppContext, userIds: readonly string[], payload: Payload): Promise<void> {
   for (const id of userIds) {
+    if (isDemoUser(ctx.db, id)) continue; // demo senaryosu: gerçek üyelere DM gitmesin
     const user = await ctx.client.users.fetch(id).catch(() => null);
     await user?.send(payload).catch(() => log.debug("DM gönderilemedi (DM kapalı olabilir)", { userId: id }));
   }

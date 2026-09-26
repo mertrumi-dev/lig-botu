@@ -264,6 +264,8 @@ export async function finalizeAndAnnounce(ctx: AppContext, guild: Guild, matchId
   else if (res.warning) warnings.push(res.warning);
   const lb = await refreshLeaderboard(ctx, guild, system);
   if (lb) warnings.push(lb);
+  // Ranked: eşleşen lobilerin kartları "kapandı" durumuna geçsin (iptaldeki gibi).
+  for (const pid of [r.match.redPartyId, r.match.bluePartyId]) if (pid) await refreshLobbyCard(ctx, guild, pid);
   return { ok: true, warning: warnings.join(" · ") || null };
 }
 

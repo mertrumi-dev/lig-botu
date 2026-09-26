@@ -11,6 +11,7 @@ import { createClient } from "./discord/client.ts";
 import { registerInteractionDispatcher } from "./discord/interactions.ts";
 import type { AppContext } from "./discord/types.ts";
 import { startScheduler, stopScheduler } from "./lig/scheduler.ts";
+import { resumeDemo, stopDemoLoop } from "./demo/engine.ts";
 import { closeFile, enableFile, log, setLevel } from "./logger.ts";
 
 /** Ayar/token hatası çıkış kodu: run-bot.cmd bu kodda 5 dk bekler (boşuna yeniden denemesin). */
@@ -29,7 +30,10 @@ async function main(): Promise<void> {
   const ctx: AppContext = { config, db, client, startedAt: Date.now() };
 
   registerInteractionDispatcher(ctx);
-  client.once(Events.ClientReady, () => startScheduler(ctx));
+  client.once(Events.ClientReady, () => {
+    startScheduler(ctx);
+    resumeDemo(ctx); // demo oynuyorsa kaldığı yerden sürer; demo sürerken etiketler kapalı
+  });
 
   let shuttingDown = false;
   const shutdown = (reason: string, exitCode = 0): void => {
@@ -37,6 +41,7 @@ async function main(): Promise<void> {
     shuttingDown = true;
     log.info("Kapanış başladı", { reason });
     stopScheduler();
+    stopDemoLoop();
 
     // Kapanış takılırsa (ör. ağ) süreci yine de bitir.
     const forceExit = setTimeout(() => {
