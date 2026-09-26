@@ -3,7 +3,7 @@
 // Takımlar Kırmızı / Mavi renkleriyle ayrılır; seviye (Lv1–Lv10) renkli rozetle gösterilir. Veritabanı bilgisi burada yok; saf çizim.
 
 import { createCanvas, type SKRSContext2D } from "@napi-rs/canvas";
-import { levelFor } from "../elo/rating.ts";
+import { HOST_SETUP_MIN, levelFor } from "../elo/rating.ts";
 import { TONE, bullets, bulletsH, sectionTitle, statusPanel, type Tone } from "./duyuru.ts";
 import { C, avatar, background, chamfer, ensureFonts, footer, header, panel, slant, text, upper } from "./tyl.ts";
 
@@ -152,9 +152,9 @@ export async function renderArenaMatchImage(input: ArenaMatchInput): Promise<Buf
   // oda bilgisi
   chamfer(ctx, 50, y, W - 100, 170, 26, "diag");
   panel(ctx, y, 170, { hot: true, stroke: C.red, lineWidth: 3 });
-  text(ctx, "ODAYI KURAN", 90, y + 40, { max: 300, weight: 700, px: 24, color: C.silver });
+  text(ctx, "ODA KURUCU", 90, y + 40, { max: 300, weight: 700, px: 24, color: C.silver });
   text(ctx, input.hostName ?? "—", 90, y + 90, { max: 440, weight: 900, px: 50, min: 24, color: C.white });
-  text(ctx, "HOST etiketli oyuncu", 90, y + 136, { max: 440, weight: 600, px: 22, color: C.muted });
+  text(ctx, `odayı ${HOST_SETUP_MIN} dk içinde kurmak zorunda`, 90, y + 136, { max: 440, weight: 600, px: 22, color: C.muted });
   const bx = W / 2 + 20;
   for (const [i, [k, v]] of ([["ODA ADI", input.room.name], ["ŞİFRE", input.room.password]] as const).entries()) {
     const cy = y + 55 + i * 62;
@@ -421,7 +421,7 @@ export async function renderRushQueueImage(input: RushQueueInput): Promise<Buffe
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
   await background(ctx, W, H);
-  let y = await header(ctx, W, { kicker: "TYL", title: "RUSH KUYRUĞU", chip: "ELO · 4V4 SOLO" });
+  let y = await header(ctx, W, { kicker: "TYL", title: "ELO KUYRUĞU", chip: "4V4 SOLO KUYRUK" });
   const gks = input.players.filter((p) => p.position === "gk").length;
   const full = input.players.length >= input.size;
   y = statusPanel(ctx, y + 10, `${input.players.length}/${input.size} OYUNCU`, `Kaleci ${gks}/${input.goalkeepers} · ${full ? "takımlar kuruluyor" : `${input.size - input.players.length} kişi daha gerekiyor`}`, input.players.length > 0) + 30;

@@ -26,6 +26,7 @@ import {
   matchesToday,
   openMatchOf,
   partyReady,
+  pickRoomPassword,
   rankOf,
   recentMatchesOf,
   reportEloMatch,
@@ -116,16 +117,45 @@ describe("elo deposu", () => {
       hostPlayerId: ids[0]!,
     });
 
-  it("kuyruk: tek kuyruk, mevki değişir, çıkış, hareketsiz düşme", () => {
+  it("kuyruk: mevki sıradan çıkmadan değişmez, çıkış, hareketsiz düşme", () => {
     joinRushQueue(db, ids[0]!, "gk");
+    assert.throws(() => joinRushQueue(db, ids[0]!, "fw"), (e: unknown) => e instanceof EloError && e.code === "in_queue", "kaleci hücuma geçemez");
+    assert.deepEqual(joinRushQueue(db, ids[0]!, "gk").bumped, null, "aynı mevkiye tekrar basmak sorun değil");
+    assert.deepEqual(listQueue(db, "rush").map((q) => [q.playerId, q.position]), [[ids[0], "gk"]]);
+    assert.equal(leaveQueue(db, ids[0]!), true);
     joinRushQueue(db, ids[0]!, "fw");
-    assert.deepEqual(listQueue(db, "rush").map((q) => [q.playerId, q.position]), [[ids[0], "fw"]]);
+    assert.deepEqual(listQueue(db, "rush").map((q) => [q.playerId, q.position]), [[ids[0], "fw"]], "çıkınca mevki değişebilir");
     assert.equal(leaveQueue(db, ids[0]!), true);
     assert.equal(leaveQueue(db, ids[0]!), false);
     joinRushQueue(db, ids[1]!, "gk", new Date("2026-01-01T00:00:00Z"));
     joinRushQueue(db, ids[2]!, "fw");
     assert.deepEqual(expireIdleQueue(db, new Date("2026-06-01T00:00:00Z")), [ids[1]]);
     assert.equal(listQueue(db, "rush").length, 1);
+  });
+
+  it("kuyruk: en fazla 8 kişi / 2 kaleci; doluyken gelen kaleci en son giren hücumu çıkarır", () => {
+    const t = (min: number) => new Date(Date.UTC(2026, 0, 1, 0, min));
+    joinRushQueue(db, ids[0]!, "gk", t(0));
+    for (let i = 1; i <= 7; i++) joinRushQueue(db, ids[i]!, "fw", t(i));
+    assert.equal(listQueue(db, "rush").length, 8);
+    assert.throws(() => joinRushQueue(db, ids[8]!, "fw", t(8)), (e: unknown) => e instanceof EloError && e.code === "full", "sıra dolu: hücum giremez");
+    const r = joinRushQueue(db, ids[8]!, "gk", t(9));
+    assert.equal(r.bumped, ids[7], "en son giren hücum çıkar");
+    assert.equal(r.queue.length, 8);
+    assert.deepEqual(r.queue.filter((q) => q.position === "gk").map((q) => q.playerId), [ids[0], ids[8]]);
+    assert.throws(() => joinRushQueue(db, ids[9]!, "gk", t(10)), (e: unknown) => e instanceof EloError && e.code === "full", "kaleci yeri dolu");
+  });
+
+  it("oda şifresi: 3 haneli, açık maçlar arasında tekil", () => {
+    const m1 = rushMatch();
+    assert.match(m1.roomPassword ?? "", /^[1-9]\d{2}$/);
+    // İlk iki deneme açık maçın şifresini üretir; üçüncüsü farklı bir şifre.
+    const taken = Number(m1.roomPassword) - 100;
+    const seq = [taken, taken, taken === 450 ? 451 : 450];
+    let k = 0;
+    const pw = pickRoomPassword(db, () => (seq[k++] ?? 0) / 900);
+    assert.notEqual(pw, m1.roomPassword, "açık maçın şifresi tekrar verilmez");
+    assert.equal(k, 3);
   });
 
   it("maç: kuyruktan çıkar, açık maç engeller; bildirim + onay + kesinleşme puanları yazar; günlük sayaç ve son maçlar", () => {
@@ -167,7 +197,7 @@ describe("elo deposu", () => {
     assert.equal(matchesToday(db, ids[0]!, "elo"), 1, "iptal sayılmaz");
   });
 
-  it("ELO cezası: Rush puanı düşer, yasak yalnızca Rush kuyruğunu kapatır (Ranked etkilenmez)", () => {
+  it("ELO cezası: ortak puan düşer, yasak yalnızca ELO kuyruğunu kapatır (Ranked lobisi etkilenmez)", () => {
     joinRushQueue(db, ids[0]!, "gk");
     const pen = addPenalty(db, { playerId: ids[0]!, system: "elo", points: -50, banHours: 24, reason: "odadan çıktı", issuedBy: "staff" });
     assert.equal(pen.mode, "rush");
@@ -180,18 +210,18 @@ describe("elo deposu", () => {
     assert.equal(party.status, "open", "ELO yasağı Ranked lobisini engellemez");
   });
 
-  it("Ranked cezası: seçilen modun puanı düşer, yasak lobiyi kapatır ve yeni lobiyi engeller; Rush etkilenmez", () => {
+  it("Ranked cezası: ortak puandan düşer, yasak lobiyi kapatır ve yeni lobiyi engeller; ELO kuyruğu etkilenmez", () => {
     const party = createParty(db, "r2v2", 2, ids[0]!, [ids[1]!]);
     const pen = addPenalty(db, { playerId: ids[0]!, system: "ranked", mode: "r2v2", points: -30, banHours: 48, reason: "sabote", issuedBy: "staff" });
     assert.equal(getRating(db, ids[0]!, "r2v2").rating, 970);
-    assert.equal(getRating(db, ids[0]!, "rush").rating, 1000, "Rush puanı ayrı");
+    assert.equal(getRating(db, ids[0]!, "rush").rating, 970, "puan ortak");
     assert.equal(findParty(db, party.id)!.status, "closed", "yasaklı oyuncunun lobisi dağılır");
     assert.ok(pen.banUntil && banUntil(db, ids[0]!, "ranked") === pen.banUntil);
     assert.equal(banUntil(db, ids[0]!, "elo"), null);
     assert.throws(() => createParty(db, "r1v1", 1, ids[0]!, []), (e: unknown) => e instanceof EloError && e.code === "banned");
     assert.throws(() => createParty(db, "r2v2", 2, ids[2]!, [ids[0]!]), (e: unknown) => e instanceof EloError && e.code === "banned", "davetli yasaklı");
     joinRushQueue(db, ids[0]!, "fw");
-    assert.equal(listQueue(db, "rush").length, 1, "Ranked yasağı Rush kuyruğunu engellemez");
+    assert.equal(listQueue(db, "rush").length, 1, "Ranked yasağı ELO kuyruğunu engellemez");
     assert.throws(() => addPenalty(db, { playerId: ids[0]!, system: "ranked", mode: "rush", points: 0, banHours: 0, reason: "x", issuedBy: "s" }), (e: unknown) => e instanceof EloError && e.code === "invalid");
   });
 
@@ -222,7 +252,7 @@ describe("elo deposu", () => {
     assert.equal(partyReady(db, solo.id), true);
   });
 
-  it("ranked maç: iki lobi eşleşince kuyruktan çıkar, kesinleşince lobiler kapanır; puan modu ayrı", () => {
+  it("ranked maç: iki lobi eşleşince kuyruktan çıkar, kesinleşince lobiler kapanır; puan ELO ile ortak", () => {
     const a = createParty(db, "r1v1", 1, ids[0]!, []);
     const b = createParty(db, "r1v1", 1, ids[1]!, []);
     startSearching(db, a.id);
@@ -234,14 +264,13 @@ describe("elo deposu", () => {
     const r = finalizeEloMatch(db, m.id, "auto")!;
     assert.equal(r.match.winner, "blue");
     assert.equal(getRating(db, ids[1]!, "r1v1").rating, 1024);
-    assert.equal(getRating(db, ids[1]!, "rush").rating, 1000, "rush puanı ayrı");
+    assert.equal(getRating(db, ids[1]!, "rush").rating, 1024, "ELO puanı da aynı (ortak)");
     assert.equal(findParty(db, a.id)!.status, "closed");
     assert.equal(activePartyOf(db, ids[0]!), null);
-    // Sezon sıfırlama sistem başına: ELO sıfırlaması Ranked puanlarına dokunmaz.
-    assert.equal(resetEloSeason(db, "elo", "test", "staff"), 0);
-    assert.equal(getRating(db, ids[1]!, "r1v1").rating, 1024);
-    assert.equal(resetEloSeason(db, "ranked", "test", "staff"), 2);
+    // Puan ortak: sıfırlama hangi sistemden yapılırsa yapılsın herkesi 1000'e döndürür.
+    assert.equal(resetEloSeason(db, "elo", "test", "staff"), 2);
     assert.equal(getRating(db, ids[1]!, "r1v1").rating, 1000);
+    assert.equal(resetEloSeason(db, "ranked", "test", "staff"), 0);
   });
 
   it("kartlar Discord sınırlarına sığar", () => {
@@ -250,13 +279,17 @@ describe("elo deposu", () => {
     const m = rushMatch();
     const lite = (id: number, team: "red" | "blue") => ({ playerId: id, discordUserId: `u${id}`, gameName: `P${id}`, rating: 1000, position: team === "red" ? ("gk" as const) : ("fw" as const) });
     const card = buildMatchCard({ match: m, red: [ids[0]!, ids[1]!].map((id) => lite(id, "red")), blue: [ids[4]!, ids[5]!].map((id) => lite(id, "blue")), host: lite(ids[0]!, "red") });
-    assert.match(card.embeds[0]!.toJSON().description ?? "", /TYL RUSH/);
-    // Liderlik tabloları ayrı: ELO tek liste (Rush), Ranked 4 mod alanı.
-    const lb = buildLeaderboardMessage("elo", new Map([["rush", leaderboard(db, "rush", 10)]]));
+    const desc = card.embeds[0]!.toJSON().description ?? "";
+    assert.ok(desc.includes(`**TYL #${m.id}** adıyla, şifre **${m.roomPassword}**`), "numaralı oda + maça özel şifre");
+    assert.match(desc, /7 dk tek yarı/);
+    const r2 = createEloMatch(db, { mode: "r2v2", red: [{ playerId: ids[8]!, position: null }], blue: [{ playerId: ids[9]!, position: null }], hostPlayerId: ids[8]!, redPartyId: null, bluePartyId: null });
+    assert.match(buildMatchCard({ match: r2, red: [], blue: [], host: null }).embeds[0]!.toJSON().description ?? "", /2 yarı × 4 dk/, "Ranked 2v2 süresi");
+    cancelEloMatch(db, r2.id, "s");
+    // Liderlik: puan ortak, iki sistemde tek liste.
+    const lb = buildLeaderboardMessage("elo", leaderboard(db, "rush", 10));
     assert.equal(lb.embeds[0]!.toJSON().fields, undefined);
     assert.match(lb.embeds[0]!.toJSON().title ?? "", /ELO Liderlik/);
-    const rlb = buildLeaderboardMessage("ranked", new Map());
-    assert.equal(rlb.embeds[0]!.toJSON().fields?.length, 4);
+    const rlb = buildLeaderboardMessage("ranked", []);
     assert.match(rlb.embeds[0]!.toJSON().title ?? "", /Ranked Liderlik/);
     const party = createParty(db, "r3v3", 3, ids[8]!, [ids[9]!, ids[10]!]);
     const lobby = buildLobbyCard({ party, members: [ids[8]!, ids[9]!, ids[10]!].map((id, i) => ({ partyId: party.id, playerId: id, accepted: i === 0, discordUserId: `u${id}`, gameName: `P${id}`, rating: 1000 })) });
@@ -264,7 +297,7 @@ describe("elo deposu", () => {
     assert.equal((lobby.components[0]!.toJSON().components[1] as { disabled?: boolean }).disabled, true, "hazır değilken Eşleşme Ara pasif");
     // Ceza kartı: verilen puan ceza SONRASI; kart "önce → sonra" yazar (1000 → 950).
     const pen = buildPenaltyMessage("elo", "rush", { playerId: 1, discordUserId: "u", gameName: "Paz", rating: 950 }, -50, null, "odadan çıktı", "staff");
-    assert.match(pen.embeds[0]!.toJSON().description ?? "", /Rush: 1000 → 950/);
+    assert.match(pen.embeds[0]!.toJSON().description ?? "", /ELO: 1000 → 950/);
     const rpen = buildPenaltyMessage("ranked", "r2v2", { playerId: 1, discordUserId: "u", gameName: "Paz", rating: 970 }, -30, null, "sabote", "staff");
     assert.match(rpen.embeds[0]!.toJSON().description ?? "", /Ranked 2v2: 1000 → 970/);
     assert.match(rpen.embeds[0]!.toJSON().footer?.text ?? "", /Ranked/);

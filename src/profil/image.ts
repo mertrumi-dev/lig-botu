@@ -1,7 +1,7 @@
 // Oyuncu ve takım profili görselleri — Maçkolik sayfa düzenine benzer (kullanıcı isteği 2026-09-26: "birebir aynı değil, benzer"):
 //   üstte koyu şerit, beyaz başlık kartı (fotoğraf/logo, ad, bilgi satırları "Etiket : Değer", sağda piyasa değeri kutusu),
 //   altında başlık şeritli kutular: sezon istatistik kutucukları, tablolar (sezon bazında, maçları, kadro…), iki sütunlu kutular.
-//   Maçkolik'te olmayan tek ek: Rush / Ranked puanları (ELO) kutusu.
+//   Maçkolik'te olmayan tek ek: ELO / Ranked (ortak puan) kutusu.
 // Yükseklik içeriğe göre uzar: önce uzun bir tuvale çizilir, sonra kullanılan kısım kesilir. Saf çizim (veri → PNG).
 
 import { GlobalFonts, createCanvas, type Canvas, type SKRSContext2D } from "@napi-rs/canvas";
@@ -362,29 +362,29 @@ function progressBar(ctx: SKRSContext2D, x: number, y: number, w: number, h: num
 const winRate = (l: PlayerProfile["elo"][number]) => (l.matches > 0 ? `%${Math.round((l.wins / l.matches) * 100)}` : "—");
 
 /**
- * Rekabet bölümü: solda büyük Rush (ELO) kartı — puan, seviye rozeti, sıradaki seviyeye ilerleme çubuğu, istatistik şeridi;
- * sağda Ranked modları liste halinde (mod, seviye, puan + çubuk, G-M, kazanma %, sıra). Oynanmamış mod soluk satır.
+ * Rekabet bölümü: solda büyük ORTAK puan kartı (ELO = Ranked) — puan, seviye rozeti, sıradaki seviyeye ilerleme çubuğu, istatistik
+ * şeridi (tüm maçlar); sağda mod bazında maç / G-M / kazanma %. Oynanmamış mod soluk satır.
  */
 function eloSection(ctx: SKRSContext2D, x: number, y: number, w: number, lines: PlayerProfile["elo"]): number {
   const h = 300;
   const gap = 20;
   const lw = Math.round(w * 0.4);
-  const rush = lines.find((l) => l.mode === "rush");
-  const ranked = lines.filter((l) => l.mode !== "rush");
+  const rush = lines[0];
+  const ranked = lines.slice(1);
 
-  // --- Rush kartı
+  // --- Ortak puan kartı
   rr(ctx, x, y, lw, h, 12, K.bar);
   ctx.fillStyle = K.red;
   ctx.fillRect(x, y + 18, 5, h - 36);
-  txt(ctx, "RUSH · ELO", x + 26, y + 32, { max: lw - 140, w: 700, px: 19, color: "#aab0ba" });
-  txt(ctx, "4v4 solo kuyruk", x + 26, y + 56, { max: lw - 140, w: 500, px: 16, color: "#7d8591" });
+  txt(ctx, "ELO · RANKED PUANI", x + 26, y + 32, { max: lw - 140, w: 700, px: 19, color: "#aab0ba" });
+  txt(ctx, "ortak puan · tüm maçlar", x + 26, y + 56, { max: lw - 140, w: 500, px: 16, color: "#7d8591" });
   const played = rush !== undefined && rush.matches > 0;
   const rating = rush?.rating ?? 1000;
   levelBadgeAt(ctx, x + lw - 96, y + 58, played ? rating : null, 72);
   txt(ctx, played ? String(rating) : "1000", x + 26, y + 116, { max: lw - 140, w: 800, px: 64, color: played ? "#ffffff" : "#6b717c" });
   const prog = levelProgress(rating);
   progressBar(ctx, x + 26, y + 158, lw - 52, 10, played ? prog.frac : 0, levelColor(levelFor(rating)), "#2c3038");
-  txt(ctx, played ? (prog.toNext === null ? `Lv${levelFor(rating)} · en üst seviye` : `Lv${levelFor(rating) + 1} için ${prog.toNext} puan`) : "Henüz Rush maçı yok · herkes 1000 ile başlar", x + 26, y + 186, { max: lw - 52, w: 500, px: 16, color: "#9aa0aa" });
+  txt(ctx, played ? (prog.toNext === null ? `Lv${levelFor(rating)} · en üst seviye` : `Lv${levelFor(rating) + 1} için ${prog.toNext} puan`) : "Henüz maç yok · herkes 1000 ile başlar", x + 26, y + 186, { max: lw - 52, w: 500, px: 16, color: "#9aa0aa" });
   // istatistik şeridi
   const stats: Array<[string, string]> = [
     ["Maç", played ? String(rush!.matches) : "0"],
@@ -406,17 +406,15 @@ function eloSection(ctx: SKRSContext2D, x: number, y: number, w: number, lines: 
   const rx = x + lw + gap;
   const rw = w - lw - gap;
   rr(ctx, rx, y, rw, h, 12, K.tile);
-  txt(ctx, "RANKED", rx + 20, y + 30, { max: 200, w: 800, px: 19, color: K.ink });
-  txt(ctx, "lobi eşleşmesi · her modun ayrı puanı", rx + 118, y + 31, { max: rw - 140, w: 500, px: 16, color: K.sub });
+  txt(ctx, "MOD BAZINDA", rx + 20, y + 30, { max: 200, w: 800, px: 19, color: K.ink });
+  txt(ctx, "hepsi aynı puanı değiştirir", rx + 170, y + 31, { max: rw - 190, w: 500, px: 16, color: K.sub });
   // sütun başlıkları
-  const colX = { mode: rx + 20, lvl: rx + 170, pts: rx + 232, gm: rx + rw * 0.66, wr: rx + rw * 0.79, rank: rx + rw - 20 };
+  const colX = { mode: rx + 20, n: rx + rw * 0.52, gm: rx + rw * 0.7, wr: rx + rw - 20 };
   const headY = y + 62;
   txt(ctx, "Mod", colX.mode, headY, { max: 120, w: 700, px: 15, color: K.sub });
-  txt(ctx, "Lv", colX.lvl + 18, headY, { max: 40, w: 700, px: 15, color: K.sub, align: "center" });
-  txt(ctx, "Puan", colX.pts, headY, { max: 120, w: 700, px: 15, color: K.sub });
+  txt(ctx, "Maç", colX.n, headY, { max: 80, w: 700, px: 15, color: K.sub, align: "center" });
   txt(ctx, "G-M", colX.gm, headY, { max: 80, w: 700, px: 15, color: K.sub, align: "center" });
-  txt(ctx, "Kazanma", colX.wr, headY, { max: 90, w: 700, px: 15, color: K.sub, align: "center" });
-  txt(ctx, "Sıra", colX.rank, headY, { max: 80, w: 700, px: 15, color: K.sub, align: "right" });
+  txt(ctx, "Kazanma", colX.wr, headY, { max: 90, w: 700, px: 15, color: K.sub, align: "right" });
   const rowH = (h - 80) / Math.max(1, ranked.length);
   for (const [i, l] of ranked.entries()) {
     const top = y + 76 + i * rowH;
@@ -426,15 +424,10 @@ function eloSection(ctx: SKRSContext2D, x: number, y: number, w: number, lines: 
       ctx.fillStyle = K.line;
       ctx.fillRect(rx + 16, top, rw - 32, 1);
     }
-    txt(ctx, MODES[l.mode].short, colX.mode, cy, { max: colX.lvl - colX.mode - 10, w: 700, px: 20, color: on ? K.ink : "#9aa0aa" });
-    if (on) levelBadgeAt(ctx, colX.lvl, cy, l.rating, 36);
-    else txt(ctx, "—", colX.lvl + 18, cy, { max: 36, w: 600, px: 18, color: "#b3b8c2", align: "center" });
-    const barW = colX.gm - colX.pts - 70;
-    txt(ctx, on ? String(l.rating) : "1000", colX.pts, cy - 9, { max: 90, w: 800, px: 22, color: on ? K.ink : "#b3b8c2" });
-    progressBar(ctx, colX.pts, cy + 9, barW, 6, on ? levelProgress(l.rating).frac : 0, levelColor(levelFor(l.rating)), "#dfe2e8");
+    txt(ctx, MODES[l.mode].label, colX.mode, cy, { max: colX.n - colX.mode - 50, w: 700, px: 19, color: on ? K.ink : "#9aa0aa" });
+    txt(ctx, String(l.matches), colX.n, cy, { max: 80, w: 700, px: 19, color: on ? K.ink : "#b3b8c2", align: "center" });
     txt(ctx, on ? `${l.wins}-${l.losses}` : "maç yok", colX.gm, cy, { max: 90, w: 600, px: 18, color: on ? K.ink : "#9aa0aa", align: "center" });
-    txt(ctx, winRate(l), colX.wr, cy, { max: 90, w: 600, px: 18, color: on ? K.ink : "#b3b8c2", align: "center" });
-    txt(ctx, on && l.rank ? `#${l.rank}` : "—", colX.rank, cy, { max: 70, w: 700, px: 18, color: on ? K.red : "#b3b8c2", align: "right" });
+    txt(ctx, winRate(l), colX.wr, cy, { max: 90, w: 600, px: 18, color: on ? K.ink : "#b3b8c2", align: "right" });
   }
   return y + h;
 }
@@ -459,7 +452,7 @@ export async function renderPlayerProfileImage(input: PlayerImageInput): Promise
   const pos = p.player.position ? POSITIONS[p.player.position].label : "Mevki yok";
   const team = cur?.team?.name ?? "Takımsız";
   const role = cur?.team && cur.team.role !== "player" ? `${cur.team.role.toUpperCase()} Kaptan` : null;
-  const topElo = [...p.elo].filter((l) => l.matches > 0).sort((a, b) => b.rating - a.rating)[0];
+  const topElo = p.elo[0] && p.elo[0].matches > 0 ? p.elo[0] : undefined;
   y = await headerCard(ctx, y, {
     image: input.avatarPath,
     imageName: p.player.gameName,
@@ -469,7 +462,7 @@ export async function renderPlayerProfileImage(input: PlayerImageInput): Promise
     chips: [
       { text: pos.toLocaleUpperCase("tr-TR"), color: K.red },
       ...(role ? [{ text: role.toLocaleUpperCase("tr-TR"), color: K.head }] : []),
-      ...(topElo ? [{ text: `${MODES[topElo.mode].short} ${topElo.rating} · Lv${levelFor(topElo.rating)}`, color: "#3b4250" }] : []),
+      ...(topElo ? [{ text: `ELO ${topElo.rating} · Lv${levelFor(topElo.rating)}`, color: "#3b4250" }] : []),
     ],
     info: [
       ["Takım", team],
@@ -505,7 +498,7 @@ export async function renderPlayerProfileImage(input: PlayerImageInput): Promise
   }
 
   // Rekabet (ELO / Ranked)
-  y = await box(ctx, PAD, y, INNER, "Rekabet — Rush (ELO) / Ranked", (top) => eloSection(ctx, PAD + 20, top, INNER - 40, p.elo), "seviye Lv1–Lv10 · herkes 1000 puanla başlar");
+  y = await box(ctx, PAD, y, INNER, "Rekabet — ELO / Ranked", (top) => eloSection(ctx, PAD + 20, top, INNER - 40, p.elo), "seviye Lv1–Lv10 · herkes 1000 puanla başlar");
   y += 20;
 
   // İstatistik — sezon bazında
@@ -616,7 +609,7 @@ export async function renderTeamProfileImage(input: TeamImageInput): Promise<Buf
     value: {
       title: "Kadro Piyasa Değeri",
       big: formatValue(t.squadValue),
-      lines: t.squadElo.average === null ? ["Rush maçı oynayan yok"] : [`Rush ort.: ${t.squadElo.average} (${t.squadElo.rated} oyuncu)`, ...(t.squadElo.best ? [`En yüksek: ${t.squadElo.best.name} ${t.squadElo.best.rating}`] : [])],
+      lines: t.squadElo.average === null ? ["ELO maçı oynayan yok"] : [`ELO ort.: ${t.squadElo.average} (${t.squadElo.rated} oyuncu)`, ...(t.squadElo.best ? [`En yüksek: ${t.squadElo.best.name} ${t.squadElo.best.rating}`] : [])],
     },
   });
   y += 20;
@@ -697,7 +690,7 @@ export async function renderTeamProfileImage(input: TeamImageInput): Promise<Buf
   y = await box(ctx, PAD, y, INNER, t.season ? `Kadro — ${t.season.number}. Sezon` : "Kadro", (top) =>
     table(
       ctx, PAD + 20, top, INNER - 40,
-      [{ label: "Poz", flex: 0.7, align: "center" }, { label: "Oyuncu", flex: 2.6 }, { label: "Maç", flex: 0.7, align: "center" }, { label: "Gol", flex: 0.7, align: "center" }, { label: "Asist", flex: 0.7, align: "center" }, { label: "CS", flex: 0.7, align: "center" }, { label: "Değer", flex: 1.2, align: "right" }, { label: "Rush", flex: 1.1, align: "center" }],
+      [{ label: "Poz", flex: 0.7, align: "center" }, { label: "Oyuncu", flex: 2.6 }, { label: "Maç", flex: 0.7, align: "center" }, { label: "Gol", flex: 0.7, align: "center" }, { label: "Asist", flex: 0.7, align: "center" }, { label: "CS", flex: 0.7, align: "center" }, { label: "Değer", flex: 1.2, align: "right" }, { label: "ELO", flex: 1.1, align: "center" }],
       t.roster.map((r) => [
         r.position ? { text: POSITIONS[r.position].short, bold: true, color: K.red } : "—",
         { text: `${r.player.gameName}${r.player.role !== "player" ? ` (${r.player.role.toUpperCase()})` : ""}`, bold: true },
@@ -710,7 +703,7 @@ export async function renderTeamProfileImage(input: TeamImageInput): Promise<Buf
       ]),
       "Kadro boş.",
     ),
-    "Rush: ELO puanı · seviye",
+    "ELO: ortak puan (ELO = Ranked) · seviye",
   );
   y += 20;
 

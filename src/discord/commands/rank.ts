@@ -1,5 +1,5 @@
-// /rank [oyuncu] — Ranked kartı: 1v1 / 2v2 / 3v3 / 4v4 puanları, seviye, sıra, G-M, seri, son Ranked maçları. Herkese açık.
-// ELO (Rush) ayrı bir sistemdir; onun kartı /elo.
+// /rank [oyuncu] — Ranked kartı: ortak puan (ELO = Ranked), seviye, sıra, G-M, seri, son Ranked maçları. Herkese açık.
+// ELO maçlarının kartı /elo (puan aynı).
 
 import { InteractionContextType, SlashCommandBuilder } from "discord.js";
 import { findActiveByUser } from "../../db/players.ts";
@@ -11,7 +11,7 @@ import { EPHEMERAL, msg } from "../ui.ts";
 export const rank: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName("rank")
-    .setDescription("Ranked kartı: 1v1–4v4 puanların, seviye, sıra, son maçlar")
+    .setDescription("Ranked kartı: puan, seviye, sıra, son Ranked maçları")
     .setContexts(InteractionContextType.Guild)
     .addUserOption((opt) => opt.setName("oyuncu").setDescription("Discord kişisi (boş: kendin)").setRequired(false))
     .toJSON(),

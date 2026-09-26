@@ -473,7 +473,7 @@ async function postWeeklyProfiles(ctx: AppContext, guild: Guild, league: League,
     const system = round % 6 === 0 ? "ranked" : "elo";
     const mode: EloMode = system === "elo" ? "rush" : pick(["r2v2", "r3v3", "r4v4"] as const);
     const top = leaderboard(ctx.db, mode, 1)[0];
-    if (top) await sendProfile(ctx, guild, channel, system === "elo" ? `⚡ **Rush lideri** · ${top.gameName}` : `🎯 **${MODES[mode].label} lideri** · ${top.gameName}`, await profilePayload(ctx, profileView(ctx, system, top.playerId)));
+    if (top) await sendProfile(ctx, guild, channel, system === "elo" ? `⚡ **ELO lideri** · ${top.gameName}` : `🎯 **Puan lideri (Ranked kartı)** · ${top.gameName}`, await profilePayload(ctx, profileView(ctx, system, top.playerId)));
   }
 }
 

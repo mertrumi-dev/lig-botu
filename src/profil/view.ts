@@ -42,21 +42,22 @@ function pct(part: number, total: number): string {
   return total === 0 ? "% 0" : `% ${Math.round((part / total) * 100)}`;
 }
 
-/** Rekabet alanı: oynanmış modlar puan/seviye/sıra ile; hiç maç yoksa kısa bir bilgi satırı. */
+/** Rekabet alanı: ortak puan (ilk satır) + oynanmış modların G-M'si; hiç maç yoksa kısa bir bilgi satırı. */
 function eloBlock(lines: readonly PlayerEloLine[]): string {
-  const played = lines.filter((l) => l.matches > 0);
-  if (played.length === 0) return "Henüz Rush ya da Ranked maçı yok. Kuyruğa girerek başlayabilirsin (`/elo`, `/rank`).";
-  return played
-    .map((l) => `${MODES[l.mode].short} — **${l.rating}** ${levelBadge(l.rating)}${l.rank ? ` · #${l.rank}` : ""} · ${l.wins}G ${l.losses}M · en yüksek ${l.best}`)
+  const [shared, ...modes] = lines;
+  if (!shared || shared.matches === 0) return "Henüz ELO ya da Ranked maçı yok. Kuyruğa girerek başlayabilirsin (`/elo`, `/rank`).";
+  return [
+    `Puan (ELO = Ranked) — **${shared.rating}** ${levelBadge(shared.rating)}${shared.rank ? ` · #${shared.rank}` : ""} · ${shared.wins}G ${shared.losses}M · en yüksek ${shared.best}`,
+    ...modes.filter((l) => l.matches > 0).map((l) => `${MODES[l.mode].short}: ${l.wins}G ${l.losses}M`),
+  ]
     .join("\n")
     .slice(0, FIELD_MAX);
 }
 
-/** Başlıkta tek satır özet: en iyi Rush/Ranked puanı (yoksa boş). */
+/** Başlıkta tek satır özet: ortak puan (maç yoksa boş). */
 function eloHeadline(lines: readonly PlayerEloLine[]): string | null {
-  const played = [...lines].filter((l) => l.matches > 0).sort((a, b) => b.rating - a.rating);
-  const top = played[0];
-  return top ? `${MODES[top.mode].short} **${top.rating}** ${levelBadge(top.rating)}${top.rank ? ` · #${top.rank}` : ""}` : null;
+  const top = lines[0];
+  return top && top.matches > 0 ? `ELO **${top.rating}** ${levelBadge(top.rating)}${top.rank ? ` · #${top.rank}` : ""}` : null;
 }
 
 // ---------------------------------------------------------------- Oyuncu profili
@@ -101,7 +102,7 @@ export function buildPlayerProfileEmbeds(p: PlayerProfile, avatarAttachment: str
   } else {
     stats.setDescription("Henüz onaylı lig maçı yok. İlk maç oynandığında sezon tablosu ve kariyer toplamları burada görünür.");
   }
-  stats.addFields({ name: "⚡ Rekabet — Rush / Ranked", value: eloBlock(p.elo) });
+  stats.addFields({ name: "⚡ Rekabet — ELO / Ranked", value: eloBlock(p.elo) });
 
   // Maçları (son 8): Hafta · Maç · Skor · Sonuç · gol/asist/cs
   const matchRows = p.recentMatches.map((m) => {
@@ -239,10 +240,10 @@ export function buildTeamProfileEmbeds(t: TeamProfile, logoAttachment: string | 
     .addFields(
       { name: "Poz · Ad · Değer (M €) · Maç · Gol · Asist · CS", value: code(rosterRows.length > 0 ? rosterRows : ["Kadro boş."]) },
       {
-        name: "⚡ Rush (ELO)",
+        name: "⚡ ELO",
         value:
           t.squadElo.average === null
-            ? "Kadroda Rush maçı oynamış oyuncu yok."
+            ? "Kadroda ELO/Ranked maçı oynamış oyuncu yok."
             : `Kadro ortalaması **${t.squadElo.average}** (${t.squadElo.rated} oyuncu)${t.squadElo.best ? ` · en yüksek **${t.squadElo.best.name}** ${t.squadElo.best.rating}` : ""}`,
       },
       {

@@ -1,4 +1,4 @@
-// ELO (Rush) ve Ranked buton ve form işleyicileri (prefix "elo"; iki sistem ayrıdır, ceza/kurulum/sıfırlama sistem parametresi alır).
+// ELO ve Ranked buton ve form işleyicileri (prefix "elo"; iki sistem ayrıdır, ceza/kurulum/sıfırlama sistem parametresi alır).
 // Kuyruk ve lobi işlemleri kayıtlı (onaylı) oyuncular içindir; sonuç onay/itiraz maçtaki oyuncular, kesinleştirme/iptal/ceza/sıfırlama
 // yetkililer içindir. Bütün cevaplar kişiye özel.
 // Ayrıntılı akış: src/elo/flow.ts; görünümler: src/elo/view.ts; kurallar: src/elo/rating.ts.
@@ -26,7 +26,7 @@ import {
   stopSearching,
   voteEloMatch,
 } from "../../db/elo.ts";
-import { findActiveByUser, type Player } from "../../db/players.ts";
+import { findActiveByUser, findById, type Player } from "../../db/players.ts";
 import { getGuildSettings, setGuildSetting } from "../../db/settings.ts";
 import { MODES, SYSTEMS, isEloMode, isEloSystem, systemOf, type EloMode, type EloSystem, type Position, type Team } from "../../elo/rating.ts";
 import {
@@ -36,6 +36,7 @@ import {
   postLobbyCard,
   postReportCard,
   refreshLeaderboard,
+  refreshLeaderboards,
   refreshLobbyCard,
   refreshReportCard,
   refreshRushQueue,
@@ -59,7 +60,7 @@ export { ELO_IDS };
 type Replyable = MessageComponentInteraction<"cached"> | ModalSubmitInteraction<"cached">;
 type Payload = { embeds: import("discord.js").EmbedBuilder[]; components?: import("discord.js").ActionRowBuilder<import("discord.js").ButtonBuilder>[] };
 
-const NOT_REGISTERED = msg.error("Rush / Ranked için lige kayıtlı (onaylı) bir oyuncu olmalısın.", "Kayıt yok");
+const NOT_REGISTERED = msg.error("ELO / Ranked için lige kayıtlı (onaylı) bir oyuncu olmalısın.", "Kayıt yok");
 const STAFF_ONLY = msg.error("Bu işlem yetkililer içindir.", "Yetki yok");
 
 async function respond(interaction: Replyable, payload: Payload): Promise<void> {
@@ -117,23 +118,25 @@ export const eloHandler: ComponentHandler = {
   },
 };
 
-// ---------------------------------------------------------------- Rush kuyruğu
+// ---------------------------------------------------------------- ELO kuyruğu
 
 async function handleJoin(interaction: ButtonInteraction<"cached">, ctx: AppContext, position: Position): Promise<void> {
   const p = await requirePlayer(interaction, ctx);
   if (!p) return;
   await interaction.deferReply(EPHEMERAL);
+  let bumped: number | null = null;
   try {
-    joinRushQueue(ctx.db, p.id, position);
+    bumped = joinRushQueue(ctx.db, p.id, position).bumped;
   } catch (err) {
     const text = eloErrorText(err);
     if (text) return void (await respond(interaction, msg.error(text, "Kuyruğa girilemedi")));
     throw err;
   }
-  log.info("Rush kuyruğuna girdi", { playerId: p.id, position });
+  log.info("ELO kuyruğuna girdi", { playerId: p.id, position, bumped });
   const match = await tryStartRush(ctx, interaction.guild);
   if (!match) await refreshRushQueue(ctx, interaction.guild);
-  await respond(interaction, msg.success(match ? "Maç kuruldu!" : "Kuyruğa girdin", match ? `Maç #${match.id} açıldı; maç konusuna bak.` : `${position === "gk" ? "Kaleci" : "Hücum"} olarak kuyruktasın. Rush puanın: ${getRating(ctx.db, p.id, "rush").rating}.`));
+  const bumpedNote = bumped === null ? "" : ` Sıra dolu olduğu için en son giren hücum (**${findById(ctx.db, bumped)?.gameName ?? `#${bumped}`}**) sıradan çıkarıldı.`;
+  await respond(interaction, msg.success(match ? "Maç kuruldu!" : "Kuyruğa girdin", (match ? `Maç #${match.id} açıldı; maç konusuna bak.` : `${position === "gk" ? "Kaleci" : "Hücum"} olarak kuyruktasın. Puanın: ${getRating(ctx.db, p.id).rating}.`) + bumpedNote));
 }
 
 async function handleLeave(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
@@ -383,7 +386,7 @@ async function handlePenaltyForm(interaction: ModalSubmitInteraction<"cached">, 
   else if (party) await refreshLobbyCard(ctx, interaction.guild, party.id);
   const lb = await refreshLeaderboard(ctx, interaction.guild, system);
   if (lb) warnings.push(lb);
-  const modeLabel = system === "elo" ? "Rush" : MODES[mode].label;
+  const modeLabel = system === "elo" ? "ELO" : MODES[mode].label;
   const banLabel = BAN_OPTIONS.find((o) => o.hours === banHours)?.label ?? `${banHours} saat`;
   const banWord = system === "elo" ? "kuyruğa girme" : "eşleşme arama";
   await interaction.editReply({ embeds: [withWarnings(ui.success("Ceza verildi", `${userMention(user.id)} — ${reason}: ${points > 0 ? `**−${points}** ${modeLabel} puanı (${before} → ${before - points})` : "puan yok"}${pen.banUntil ? ` · ${banWord} yasağı ${banLabel}` : ""}`), warnings)] });
@@ -416,7 +419,7 @@ async function handleSetup(interaction: ButtonInteraction<"cached">, ctx: AppCon
   if (!systemChannels(settings, system).leaderboard) warnings.push(`${label} liderlik kanalı ayarlı değil (Kanal Ayarla → ${label} kanalları); tablo atılmadı.`);
   const lb = await refreshLeaderboard(ctx, interaction.guild, system);
   if (lb) warnings.push(lb);
-  await interaction.editReply({ embeds: [withWarnings(ui.success(`${label} panelleri kuruldu`, system === "elo" ? "Rush kuyruk mesajı ve ELO liderlik tablosu ayarlı kanallara atıldı/yenilendi." : "Ranked lobi paneli ve Ranked liderlik tablosu ayarlı kanallara atıldı/yenilendi."), warnings)] });
+  await interaction.editReply({ embeds: [withWarnings(ui.success(`${label} panelleri kuruldu`, system === "elo" ? "ELO kuyruk mesajı ve ELO liderlik tablosu ayarlı kanallara atıldı/yenilendi." : "Ranked lobi paneli ve Ranked liderlik tablosu ayarlı kanallara atıldı/yenilendi."), warnings)] });
   await audit(ctx, interaction.guild, { action: `${label} panelleri kuruldu`, actorId: interaction.user.id, lines: warnings.map((w) => `⚠️ ${w}`) });
 }
 
@@ -431,8 +434,8 @@ async function handleReset(interaction: ButtonInteraction<"cached">, ctx: AppCon
   const label = SYSTEMS[system].label;
   const count = resetEloSeason(ctx.db, system, `${label} sezonu ${new Date().toISOString().slice(0, 10)}`, interaction.user.id);
   log.info(`${label} sezonu sıfırlandı`, { count, by: interaction.user.id });
-  await refreshLeaderboard(ctx, interaction.guild, system);
-  await interaction.editReply({ embeds: [ui.success(`${label} sezonu sıfırlandı`, `${count} kayıt arşive alındı; ${system === "elo" ? "Rush" : "Ranked"} puanları 1000'e döndü. ${system === "elo" ? "Ranked" : "ELO"} puanlarına dokunulmadı.`)], components: [] });
+  await refreshLeaderboards(ctx, interaction.guild);
+  await interaction.editReply({ embeds: [ui.success(`${label} sezonu sıfırlandı`, `${count} kayıt arşive alındı; ELO ve Ranked puanları (ortak puan) 1000'e döndü.`)], components: [] });
   await audit(ctx, interaction.guild, { action: `${label} sezonu sıfırlandı`, actorId: interaction.user.id, kind: "warning", lines: [`**Arşivlenen kayıt:** ${count}`] });
 }
 

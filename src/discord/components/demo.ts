@@ -53,7 +53,7 @@ export function buildDemoPanel(ctx: AppContext, guildId: string): { embeds: Embe
         "1. `/basvuru ac` ile başvuruları aç, aşağıdan oyuncuların alınacağı **rolü seç** → oyuncular kayıtlı sayılır, 8 takım başvurusu gelir.",
         "2. `/basvuru kapat` → yetkili kanalına düşen 8 başvuruyu **Onayla** (takım rolleri oluşur).",
         "3. **Lig Ayarla** → 8 takımla lig kur, kanallarını ver, **başlat**.",
-        "4. Hızı ve (isteğe bağlı) profil kanalını seç → **▶️ Oynat**. Kaptanlar saat ayarlar, erteler, sonuç bildirir; yetkili onaylar; haftalar sezon sonuna ve şampiyonluğa kadar akar. Arada Rush ve Ranked (2v2, 3v3, 4v4 Hazırlık) maçları oynanır.",
+        "4. Hızı ve (isteğe bağlı) profil kanalını seç → **▶️ Oynat**. Kaptanlar saat ayarlar, erteler, sonuç bildirir; yetkili onaylar; haftalar sezon sonuna ve şampiyonluğa kadar akar. Arada ELO ve Ranked (2v2, 3v3, 4v4 Hazırlık) maçları oynanır.",
         "5. İş bitince **🧹 Temizle**: demo rolleri, takımları, ligi ve kayıtları geri alınır.",
         "",
         "-# Demo sürerken bot kimseyi etiketlemez ve demo oyuncularına DM atmaz.",
@@ -154,7 +154,7 @@ export const demoHandler: ComponentHandler = {
         new ButtonBuilder().setCustomId(DEMO_IDS.cleanConfirm).setLabel("Evet, demoyu sil").setEmoji("🧹").setStyle(ButtonStyle.Danger),
       );
       return void (await interaction.reply({
-        ...msg.warning("Demo silinsin mi?", "Takım rolleri ve emojileri silinir, demo oyuncularından kayıtlı ve kaptan rolü alınır; demo ligi, takımları, kayıtları ve Rush/Ranked verisi veritabanından silinir. Kanallara atılmış mesajlar kalır. Geri alınamaz."),
+        ...msg.warning("Demo silinsin mi?", "Takım rolleri ve emojileri silinir, demo oyuncularından kayıtlı ve kaptan rolü alınır; demo ligi, takımları, kayıtları ve ELO/Ranked verisi veritabanından silinir. Kanallara atılmış mesajlar kalır. Geri alınamaz."),
         components: [row],
         ...EPHEMERAL,
       }));
