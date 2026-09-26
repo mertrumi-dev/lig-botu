@@ -737,4 +737,33 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE guild_settings ADD COLUMN rules_message_ids TEXT;
     `,
   },
+  {
+    id: 30,
+    name: "demo_league",
+    sql: `
+      -- Demo lig senaryosu (kullanıcı isteği 2026-09-26): gerçek sunucuda izlenen, baştan sona otomatik akan örnek sezon.
+      -- Demo'nun oluşturduğu her şey burada işaretlenir; Temizle yalnızca bunları siler (gerçek kayıtlara dokunmaz).
+      CREATE TABLE demo_runs (
+        guild_id           TEXT PRIMARY KEY,
+        status             TEXT NOT NULL CHECK (status IN ('prepared', 'running', 'paused', 'finished')),
+        pace_sec           INTEGER NOT NULL DEFAULT 6,
+        profile_channel_id TEXT,
+        source_role_id     TEXT NOT NULL,
+        created_by         TEXT NOT NULL,
+        created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      CREATE TABLE demo_players (
+        guild_id        TEXT NOT NULL,
+        player_id       INTEGER NOT NULL,
+        discord_user_id TEXT NOT NULL,
+        role_added      INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, player_id)
+      );
+      CREATE TABLE demo_teams (
+        guild_id       TEXT NOT NULL,
+        application_id INTEGER NOT NULL,
+        PRIMARY KEY (guild_id, application_id)
+      );
+    `,
+  },
 ];

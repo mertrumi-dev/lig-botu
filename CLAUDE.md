@@ -222,6 +222,19 @@ bot aynı anda yalnızca bir makinede çalışır.
   **Profillerde rekabet:** `/profil` başlığında en iyi puan, "⚡ Rekabet — Rush / Ranked" alanında oynanmış modlar (puan, seviye, sıra,
   G-M, en yüksek); `/takim` kadro bölümünde "⚡ Rush (ELO)" özeti (kadro ortalaması, en yüksek oyuncu).
 
+- **Demo lig (kullanıcı isteği 2026-09-26; migration 30; `src/demo/`, `/demo`):** ana yönetici `/demo` → rol seç (ör. player) → rolün
+  kaydı OLMAYAN üyelerinden 48 kişi kayıtlı sayılır (kayıtlı rolü, profil resmi, mevki), koddan çizilmiş armalarla 8 takım BEKLEYEN başvuru
+  olur (`demo/art.ts`). Sonra olağan akış: `/basvuru kapat` → Onayla → Lig Ayarla → başlat. **Oynat** (hız 3/6/12 sn adım, isteğe bağlı
+  profil kanalı) → `engine.ts` her adımda gerçek fonksiyonlarla bir kaptan/yetkili/oyuncu hamlesi yapar (teklif, karşı teklif, kabul,
+  erteleme talebi kabul/red, sonuç + sahte ekran görüntüsü, istatistik, rakip teyidi, bot onayı), hafta bitince `postNow`+`runDuePosts`;
+  lig `next_post_at` 2099'da tutulur (02:00 döngüsü atmasın; Duraklat normal takvime döndürür). Arada Rush kuyruğu ve 2v2/3v3/4v4 lobileri.
+  Hafta sonu profil kanalına haftanın oyuncusu + takım profili; sezon sonunda otomatik arşiv. **Demo sürerken etiket yok**
+  (`client.options.allowedMentions = {parse: []}`) ve demo oyuncularına DM yok. **Temizle**: demo rolleri/emojileri, kayıtlı/kaptan rolü,
+  demo ligi/takımları/kayıtları ve Rush/Ranked verisi silinir (kanal mesajları kalır). Durum DB'de; restart'ta kaldığı yerden sürer.
+- **Sezon sonu görselleri (2026-09-26, `src/gorsel/sezon.ts`):** lig kapatılınca puan kanalına şampiyon (logo, karne, kadro G/A/CS, tebrik)
+  + sezon ödülleri (kürsü, krallar, sezonun takımı, en çok maçın adamı) + final tablo; duyuru kanalına şampiyon görseli ve tebrik
+  (takım rolü + kaptanlar etiketli). Çizilemezse eski yazılı özet.
+
 ## Sunucu (2026-09-18'den itibaren bot burada çalışır)
 
 - Windows Server 2025 (Evaluation), Türkiye; Discord erişimi "GoodbyeDPI" Windows servisi ile. Erişim: SSH, `Administrator@94.154.34.236`,

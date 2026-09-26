@@ -337,7 +337,7 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
   }
 }
 
-async function postReview(ctx: AppContext, guild: Guild, report: MatchReport, league: League): Promise<boolean> {
+export async function postReview(ctx: AppContext, guild: Guild, report: MatchReport, league: League): Promise<boolean> {
   try {
     const channel = await guild.channels.fetch(league.resultReviewChannelId!);
     if (!channel || !channel.isTextBased() || !channel.isSendable()) {
@@ -485,6 +485,38 @@ async function handleAddVideoForm(interaction: ModalSubmitInteraction<"cached">,
 
 // ---------------------------------------------------------------- Yetkili: onay / düzelt
 
+/**
+ * Onaylanmış bildirimin yayını: onay kartı yenilenir, sonuç kanalına (varsa aynı mesaj düzenlenerek) düşer, canlı tablo yenilenir;
+ * haftası kapanmışsa krallık görselleri "geç onay" notuyla yeniden atılır. Demo senaryosu da bunu kullanır.
+ */
+export async function publishApproval(ctx: AppContext, guild: Guild, reportId: number): Promise<{ warning: string | null; late: boolean }> {
+  const fresh = findReportById(ctx.db, reportId);
+  const league = fresh ? findLeagueById(ctx.db, fresh.leagueId) : null;
+  if (!fresh || !league) return { warning: "Bildirim bulunamadı.", late: false };
+  await refreshReview(ctx, guild, reportId);
+  const posted = await postResultMessage(ctx, guild, league.resultsChannelId, {
+    homeTeamId: fresh.homeTeamId,
+    awayTeamId: fresh.awayTeamId,
+    homeScore: fresh.homeScore,
+    awayScore: fresh.awayScore,
+    stats: listStats(ctx.db, fresh.id),
+  }, fresh.resultMessageId);
+  if (posted.messageId) setResultMessageId(ctx.db, reportId, posted.messageId);
+  let warning = posted.warning;
+  await refreshLiveStandings(ctx, guild, league.id);
+
+  // Geç onay: bu haftanın krallık görselleri zaten atıldıysa (sıradaki hafta paylaşılmış ya da lig bitmiş) yeniden hesapla ve at.
+  const late = league.status === "finished" || league.lastPostedRound > fresh.round;
+  if (late) {
+    const kingsWarnings = await postKings(ctx, guild, league, fresh.round, { late: true }).catch((err: unknown) => {
+      log.error("Geç onay: krallık güncellenemedi", { err, reportId });
+      return ["Krallık görselleri güncellenemedi."];
+    });
+    if (kingsWarnings.length > 0) warning = [warning, ...kingsWarnings].filter(Boolean).join(" · ");
+  }
+  return { warning, late };
+}
+
 async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppContext, reportId: number): Promise<void> {
   const settings = getGuildSettings(ctx.db, interaction.guildId);
   if (!isStaff(interaction.member, settings)) return void (await respond(interaction, NO_PERMISSION));
@@ -500,28 +532,7 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   }
   const fresh = findReportById(ctx.db, reportId)!;
   log.info("Maç sonucu onaylandı", { reportId, matchId: report.matchId, by: interaction.user.id });
-
-  await refreshReview(ctx, interaction.guild, reportId);
-  const posted = await postResultMessage(ctx, interaction.guild, league.resultsChannelId, {
-    homeTeamId: fresh.homeTeamId,
-    awayTeamId: fresh.awayTeamId,
-    homeScore: fresh.homeScore,
-    awayScore: fresh.awayScore,
-    stats: listStats(ctx.db, fresh.id),
-  }, fresh.resultMessageId);
-  if (posted.messageId) setResultMessageId(ctx.db, reportId, posted.messageId);
-  let warning = posted.warning;
-  await refreshLiveStandings(ctx, interaction.guild, league.id);
-
-  // Geç onay: bu haftanın krallık görselleri zaten atıldıysa (sıradaki hafta paylaşılmış ya da lig bitmiş) yeniden hesapla ve at.
-  const late = league.status === "finished" || league.lastPostedRound > fresh.round;
-  if (late) {
-    const kingsWarnings = await postKings(ctx, interaction.guild, league, fresh.round, { late: true }).catch((err: unknown) => {
-      log.error("Geç onay: krallık güncellenemedi", { err, reportId });
-      return ["Krallık görselleri güncellenemedi."];
-    });
-    if (kingsWarnings.length > 0) warning = [warning, ...kingsWarnings].filter(Boolean).join(" · ");
-  }
+  const { warning, late } = await publishApproval(ctx, interaction.guild, reportId);
   const states = listReportTeams(ctx.db, reportId);
   const missing = states.filter((t) => !t.submittedAt).map((t) => teamRef(ctx, t.teamId).name);
 

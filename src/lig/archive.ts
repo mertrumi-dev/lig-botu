@@ -8,7 +8,12 @@ import { listOpenDisputes } from "../db/disputes.ts";
 import type { Database } from "../db/index.ts";
 import { getSeasonById } from "../db/seasons.ts";
 import { getGuildSettings } from "../db/settings.ts";
-import { findApplicationById } from "../db/teams.ts";
+import { findApplicationById, getRoster } from "../db/teams.ts";
+import { findById } from "../db/players.ts";
+import { existsSync } from "node:fs";
+import { uploadAbsolutePath } from "../storage/uploads.ts";
+import { renderChampionImage, renderSeasonAwardsImage, type ChampionInput, type SeasonAwardsInput } from "../gorsel/sezon.ts";
+import { postAnnouncement } from "./announce.ts";
 import type { AppContext } from "../discord/types.ts";
 import { UI_COLORS } from "../discord/ui.ts";
 import { renderLeadersImage } from "../istatistik/image.ts";
@@ -188,19 +193,104 @@ export function buildArchiveEmbed(a: SeasonArchive): EmbedBuilder {
     .setTimestamp(new Date(a.createdAt));
 }
 
-/** Kapanış paylaşımı: puan kanalına özet + final tablo görseli; krallık kanalına final liderler. Uyarıları döner. */
+function existingPath(ctx: AppContext, relative: string | null | undefined): string | null {
+  if (!relative) return null;
+  const abs = uploadAbsolutePath(ctx.config.dataDir, relative);
+  return existsSync(abs) ? abs : null;
+}
+
+/** Şampiyon görselinin verisi: final tablonun birincisi, kadrosu (mevki, kaptan) ve sezon istatistikleri. */
+export function championInput(ctx: AppContext, league: League, archive: SeasonArchive, totals: readonly PlayerTotals[]): ChampionInput | null {
+  const first = archive.standings[0];
+  const app = first ? findApplicationById(ctx.db, first.teamId) : null;
+  if (!first || !app) return null;
+  const second = archive.standings[1];
+  const roster = getRoster(ctx.db, app.id).map((m) => {
+    const p = findById(ctx.db, m.playerId);
+    const t = totals.find((x) => x.playerId === m.playerId);
+    return { name: m.gameName, avatarPath: existingPath(ctx, p?.avatarPath), position: p?.position ?? null, role: m.role, goals: t?.goals ?? 0, assists: t?.assists ?? 0, cleanSheets: t?.cleanSheets ?? 0 };
+  });
+  const roleOrder = { c1: 0, c2: 1, player: 2 } as const;
+  roster.sort((a, b) => roleOrder[a.role] - roleOrder[b.role] || POSITION_KEYS.indexOf(a.position ?? "fw") - POSITION_KEYS.indexOf(b.position ?? "fw"));
+  return {
+    leagueName: league.name,
+    seasonNumber: archive.seasonNumber,
+    team: { name: app.name, logoPath: existingPath(ctx, app.logoPath) },
+    record: { played: first.played, won: first.won, drawn: first.drawn, lost: first.lost, gf: first.gf, ga: first.ga, points: first.points },
+    margin: second ? first.points - second.points : null,
+    roster,
+  };
+}
+
+/** Sezon ödülleri görselinin verisi: kürsü, krallar, sezonun takımı, en çok maçın adamı. */
+export function awardsInput(ctx: AppContext, league: League, archive: SeasonArchive, totals: readonly PlayerTotals[]): SeasonAwardsInput {
+  const avatarOf = (playerId: number | undefined) => existingPath(ctx, playerId === undefined ? null : totals.find((t) => t.playerId === playerId)?.avatarPath);
+  const king = (k: "goals" | "assists" | "cleanSheets") => {
+    const top = leaders(totals, k, 1)[0];
+    return top ? { name: top.gameName, team: top.teamName, avatarPath: avatarOf(top.playerId), value: top[k] } : null;
+  };
+  const starters = teamOfWeek(totals).starters;
+  const seasonTeam: SeasonAwardsInput["seasonTeam"] = {};
+  for (const pos of POSITION_KEYS) {
+    const s = starters[pos];
+    if (s) seasonTeam[pos] = { name: s.gameName, team: s.teamName, avatarPath: avatarOf(s.playerId) };
+  }
+  const mvp = archive.mvpCounts[0];
+  const mvpPlayer = mvp ? totals.find((t) => t.gameName === mvp.name) : undefined;
+  return {
+    leagueName: league.name,
+    seasonNumber: archive.seasonNumber,
+    podium: archive.standings.slice(0, 3).map((r) => ({ name: r.name, logoPath: existingPath(ctx, findApplicationById(ctx.db, r.teamId)?.logoPath), points: r.points })),
+    kings: { goals: king("goals"), assists: king("assists"), cleanSheets: king("cleanSheets") },
+    seasonTeam,
+    mvp: mvp ? { name: mvp.name, team: mvp.team, avatarPath: avatarOf(mvpPlayer?.playerId), value: mvp.count } : null,
+  };
+}
+
+/**
+ * Kapanış paylaşımı: puan kanalına şampiyon + sezon ödülleri + final tablo görselleri (çizilemezse yazılı özet), duyuru kanalına
+ * şampiyon görseliyle tebrik (takım rolü ve kaptanlar etiketli), krallık kanalına final liderler. Uyarıları döner.
+ */
 export async function postSeasonSummary(ctx: AppContext, guild: Guild, league: League, archive: SeasonArchive, playedRounds: number): Promise<string[]> {
   const warnings: string[] = [];
-  const settings = getGuildSettings(ctx.db, guild.id);
+  const totals = leagueTotals(ctx.db, league.id);
+  const champion = archive.championTeamId === null ? null : findApplicationById(ctx.db, archive.championTeamId);
+  const input = championInput(ctx, league, archive, totals);
+  let championPng: Buffer | null = null;
+  let awardsPng: Buffer | null = null;
+  try {
+    if (input) championPng = await renderChampionImage(input);
+    awardsPng = await renderSeasonAwardsImage(awardsInput(ctx, league, archive, totals));
+  } catch (err) {
+    log.error("Sezon sonu görselleri çizilemedi; yazılı özete düşülüyor", { err, leagueId: league.id });
+  }
   try {
     const channel = await guild.channels.fetch(league.standingsChannelId);
     if (channel && channel.isTextBased() && channel.isSendable()) {
       const png = await standingsAttachment(ctx, league, playedRounds);
-      await channel.send({ content: `🏁 **${league.name} tamamlandı ve arşivlendi.** Şampiyon: **${archive.championName ?? "—"}** 🎉`, embeds: [buildArchiveEmbed(archive)], files: [new AttachmentBuilder(png, { name: "final-puan-tablosu.png" })] });
+      const files = [
+        ...(championPng ? [new AttachmentBuilder(championPng, { name: "sampiyon.png" })] : []),
+        ...(awardsPng ? [new AttachmentBuilder(awardsPng, { name: "sezon-odulleri.png" })] : []),
+        new AttachmentBuilder(png, { name: "final-puan-tablosu.png" }),
+      ];
+      await channel.send({
+        content: `🏁 **${league.name} tamamlandı ve arşivlendi.** Şampiyon: **${archive.championName ?? "—"}** 🎉`,
+        ...(awardsPng ? {} : { embeds: [buildArchiveEmbed(archive)] }),
+        files,
+      });
     } else warnings.push("Puan kanalına özet gönderilemedi.");
   } catch (err) {
     log.error("Sezon özeti gönderilemedi", { err, leagueId: league.id });
     warnings.push("Puan kanalına özet gönderilemedi.");
+  }
+  if (championPng && champion && league.announceChannelId) {
+    const captains = getRoster(ctx.db, champion.id).filter((m) => m.role !== "player").map((m) => `<@${m.discordUserId}>`);
+    const tags = [champion.roleId ? `<@&${champion.roleId}>` : null, ...captains].filter(Boolean).join(" ");
+    const w = await postAnnouncement(ctx, guild, league, {
+      content: `🏆 **${archive.seasonNumber}. Sezon ${league.name} şampiyonu ${champion.name}!** Tebrikler ${tags}`.trim(),
+      files: [new AttachmentBuilder(championPng, { name: "sampiyon.png" })],
+    });
+    if (w) warnings.push(w);
   }
   if (league.kingsChannelId) {
     try {

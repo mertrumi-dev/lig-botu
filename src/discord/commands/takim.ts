@@ -2,17 +2,12 @@
 //   /takim             → kendi takımın (bu sezon kadrosunda olduğun takım)
 //   /takim ad:<ara>    → takım adıyla arama (otomatik tamamlama; mevcut sezon)
 
-import { AttachmentBuilder, InteractionContextType, SlashCommandBuilder, type AutocompleteInteraction } from "discord.js";
-import { existsSync } from "node:fs";
+import { InteractionContextType, SlashCommandBuilder, type AutocompleteInteraction } from "discord.js";
 import { findActiveByUser } from "../../db/players.ts";
 import { getCurrentSeason } from "../../db/seasons.ts";
 import { findActiveByPlayer, findApplicationById } from "../../db/teams.ts";
-import { log } from "../../logger.ts";
-import { loadTeamProfile, searchTeams } from "../../profil/data.ts";
-import { renderTeamProfileImage } from "../../profil/image.ts";
-import { buildTeamProfileEmbeds } from "../../profil/view.ts";
-import { uploadAbsolutePath } from "../../storage/uploads.ts";
-import { logoAttachmentName } from "../../takim/staffMessage.ts";
+import { searchTeams } from "../../profil/data.ts";
+import { teamProfilePayload } from "../../profil/payload.ts";
 import type { AppContext, SlashCommand } from "../types.ts";
 import { EPHEMERAL, msg } from "../ui.ts";
 
@@ -50,19 +45,8 @@ export const takim: SlashCommand = {
       teamId = membership.application.id;
     }
     await interaction.deferReply();
-    const profile = loadTeamProfile(ctx.db, teamId);
-    if (!profile) return void (await interaction.editReply(msg.error("Takım bulunamadı.")));
-    const logo = uploadAbsolutePath(ctx.config.dataDir, profile.team.logoPath);
-    try {
-      // Asıl görünüm: Maçkolik düzeninde tek görsel (src/profil/image.ts)
-      const png = await renderTeamProfileImage({ profile, logoPath: existsSync(logo) ? logo : null });
-      await interaction.editReply({ files: [new AttachmentBuilder(png, { name: `takim-${profile.team.id}.png` })] });
-    } catch (err) {
-      // Görsel çizilemezse eski yazılı kartlar
-      log.error("Takım görseli çizilemedi; yazılı karta düşülüyor", { teamId: profile.team.id, err });
-      const name = logoAttachmentName(profile.team);
-      const files = existsSync(logo) ? [new AttachmentBuilder(logo, { name })] : [];
-      await interaction.editReply({ embeds: buildTeamProfileEmbeds(profile, files.length > 0 ? name : null), files });
-    }
+    const payload = await teamProfilePayload(ctx.db, ctx.config.dataDir, teamId);
+    if (!payload) return void (await interaction.editReply(msg.error("Takım bulunamadı.")));
+    await interaction.editReply(payload);
   },
 };
