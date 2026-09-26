@@ -90,6 +90,11 @@ bot aynı anda yalnızca bir makinede çalışır.
 - **Görseller (TYL tasarımı, 2026-09-26):** fikstür, puan tablosu, krallık, haftanın oyuncusu/takımı ve sonuç çizgisi şablon dosyası
   olmadan koddan çizilir; ortak stil `src/gorsel/tyl.ts` (siyah zemin, kırmızı paneller, Saira Condensed, logo `assets/brand/logo.png`).
   Logo değişince tüm görseller kendiliğinden uyar. Fikstür yalnızca hafta hafta atılır.
+  **Kanal mesajları görsel (kullanıcı kararı 2026-09-26: "yönetim/yetkili panelleri hariç her şey görsel"):** günün maçları kartı
+  (`src/gorsel/macgunu.ts`: iki logo + ad, ortada saat ya da ERTELENDİ, altta iki kadro), saat ayarlama başladı, transfer dönemi
+  açıldı/kapandı, transfer ve fesih kartları (`src/gorsel/duyuru.ts`; veri `src/saat/daily.ts`, `src/transfer/images.ts`). Mesajda kısa
+  metin satırı + etiketler + butonlar aynen kalır; görsel çizilemezse eski yazılı kart gider. Yetkili panelleri, onay kartları ve maç
+  konusu içindeki teklif/erteleme yazışmaları yazılı kalır. Sıradaki: duyurular (sezon takımları, isim/logo, takım geçir), ELO/Ranked.
 - **Maç sonucu:** yalnızca kaptan (C1/C2) bildirir — panel/fikstür mesajındaki buton, o haftaki kendi maçı otomatik. Tek form: skor +
   iki yarının ekran görüntüsü (zorunlu) + KK videoları (0-10). Bildirim hemen **maç sonuç onay kanalına** düşer (kaptanlar + yetkililer);
   rakip kaptanlar etiketlenir. Her kaptan kendi kadrosundan oyuncu başına gol/asist/CS girer (sınırsız satır, isteğe bağlı), **Tamam** der;
