@@ -45,23 +45,24 @@ describe("fikstür / puan tablosu metinleri", () => {
 describe("fikstür / puan tablosu görselleri", () => {
   const imageTeams = new Map<number, ImageTeam>([...teams].map(([id, t]) => [id, { id, name: t.name, logoPath: null }]));
 
-  it("hafta görseli: şablon boyutunda geçerli PNG (bay dahil)", async () => {
+  it("hafta görseli: geçerli PNG; yükseklik satır (maç + bay) sayısıyla büyür", async () => {
     const r1 = matches.filter((m) => m.round === 1);
-    const png = await renderWeekImage({ leagueName: "Süper Lig", seasonNumber: 15, round: 1, totalRounds: 10, matches: r1, byes: [5], teams: imageTeams });
-    const { w, h } = pngSize(png);
-    assert.equal(w, 2039, "fikstür şablonu genişliği");
-    assert.equal(h, 3456, "fikstür şablonu yüksekliği");
+    const one = pngSize(await renderWeekImage({ leagueName: "Süper Lig", seasonNumber: 1, round: 1, totalRounds: 10, matches: r1.slice(0, 1), byes: [], teams: imageTeams }));
+    const withBye = pngSize(await renderWeekImage({ leagueName: "Süper Lig", seasonNumber: 1, round: 1, totalRounds: 10, matches: r1, byes: [5], teams: imageTeams }));
+    assert.equal(one.w, 1200);
+    assert.equal(withBye.w, 1200);
+    assert.ok(withBye.h > one.h, "daha çok satır → daha uzun görsel");
   });
-  it("hafta görseli: şablon kapasitesinden (8) fazla maç hata vermez", async () => {
+  it("hafta görseli: kapasiteden (8) fazla maç hata vermez", async () => {
     const many = Array.from({ length: 9 }, (_, i) => ({ ...matches[0]!, id: 100 + i, homeTeamId: 1, awayTeamId: 2 }));
     await assert.doesNotReject(renderWeekImage({ leagueName: "L", seasonNumber: 15, round: 1, totalRounds: 10, matches: many, byes: [], teams: imageTeams }));
   });
-  it("puan tablosu görseli: şablon boyutunda geçerli PNG; logosuz takımlar ve çok uzun ad sorun çıkarmaz", async () => {
+  it("puan tablosu görseli: geçerli PNG; logosuz takımlar ve çok uzun ad sorun çıkarmaz", async () => {
     const rows = computeStandings(ids, [], new Map([...teams].map(([id, t]) => [id, t.name])));
     const png = await renderStandingsImage({ leagueName: "Süper Lig", seasonNumber: 15, playedRounds: 0, totalRounds: 10, rows, teams: imageTeams });
     const { w, h } = pngSize(png);
-    assert.equal(w, 2036, "puan tablosu şablonu genişliği");
-    assert.equal(h, 3463, "puan tablosu şablonu yüksekliği");
+    assert.equal(w, 1200);
+    assert.ok(h > 600);
   });
   it("var olmayan logo yolu hata vermez", async () => {
     const withBadLogo = new Map(imageTeams);

@@ -1,53 +1,11 @@
-// Fikstür ve puan tablosu görselleri: kullanıcının elle hazırladığı şablonların (assets/brand/*.jpg) ÜZERİNE
-// yalnızca takım logoları, takım adları, sayılar ve hafta etiketi yazılır. Şablonun kendisi değiştirilmez;
-// yalnızca alt köşedeki "#sezon14" yazısı kırmızıyla kapatılıp güncel sezon yazılır.
-// Koordinatlar bu şablon dosyalarına (2036×3463 / 2039×3456) göre piksel ölçümüdür; şablon değişirse yeniden ölçülür.
-// Saf çizim: Discord'a ve veritabanına bağımlı değil. Yazı tipi: Quicksand (OFL), şablondaki yazıyla aynı aile.
-// Ortak parçalar (şablon yükleme, yazı sığdırma, sezon etiketi) dışa açıktır; istatistik görselleri (istatistik/image.ts) de kullanır.
+// Fikstür ve puan tablosu görselleri: TYL görsel diliyle (gorsel/tyl.ts) koddan çizilir; şablon dosyası yoktur.
+// Görsel yüksekliği satır sayısına göre uzar (az maçlı haftada boş yuva kalmaz). Fikstürde skor yazılmaz.
+// Saf çizim: Discord'a ve veritabanına bağımlı değil.
 
-import { GlobalFonts, createCanvas, loadImage, type Image, type SKRSContext2D } from "@napi-rs/canvas";
-import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { createCanvas, type SKRSContext2D } from "@napi-rs/canvas";
 import type { Match } from "../db/matches.ts";
+import { C, background, ensureFonts, footer, header, hexCell, panel, shield, slant, teamLogo, text, upper } from "../gorsel/tyl.ts";
 import type { StandingRow } from "./standings.ts";
-
-// ---------------------------------------------------------------- Kaynaklar
-
-const ASSETS = fileURLToPath(new URL("../../assets/", import.meta.url));
-let fontsReady = false;
-export function ensureFonts(): void {
-  if (fontsReady) return;
-  GlobalFonts.registerFromPath(`${ASSETS}fonts/Quicksand-Bold.ttf`, "Quicksand");
-  GlobalFonts.registerFromPath(`${ASSETS}fonts/Quicksand-Medium.ttf`, "Quicksand");
-  fontsReady = true;
-}
-export const font = (weight: 500 | 700, px: number) => `${weight} ${px}px Quicksand`;
-
-const templateCache = new Map<string, Image>();
-export async function template(file: string): Promise<Image> {
-  const cached = templateCache.get(file);
-  if (cached) return cached;
-  const path = `${ASSETS}brand/${file}`;
-  if (!existsSync(path)) throw new Error(`Şablon bulunamadı: assets/brand/${file}`);
-  const img = await loadImage(path);
-  templateCache.set(file, img);
-  return img;
-}
-
-const logoCache = new Map<string, Image | null>();
-/** Diskteki resmi yükler (önbellekli); yoksa/okunamazsa null. */
-export async function loadImageCached(path: string | null): Promise<Image | null> {
-  if (!path || !existsSync(path)) return null;
-  if (logoCache.has(path)) return logoCache.get(path)!;
-  try {
-    const img = await loadImage(path);
-    logoCache.set(path, img);
-    return img;
-  } catch {
-    logoCache.set(path, null);
-    return null;
-  }
-}
 
 export interface ImageTeam {
   readonly id: number;
@@ -57,137 +15,7 @@ export interface ImageTeam {
 }
 export type ImageTeamMap = ReadonlyMap<number, ImageTeam>;
 
-// ---------------------------------------------------------------- Şablon ölçüleri (piksel)
-
-const STANDINGS = {
-  file: "puan-sablon.jpg",
-  /** 16 satırın y aralıkları (gri barlar) */
-  rows: [
-    [556, 666], [702, 812], [845, 955], [989, 1099], [1136, 1246], [1282, 1392], [1428, 1538], [1576, 1685],
-    [1719, 1829], [1867, 1976], [2013, 2123], [2160, 2269], [2306, 2416], [2452, 2563], [2599, 2709], [2742, 2853],
-  ] as ReadonlyArray<readonly [number, number]>,
-  logoCell: { x: 678, w: 116 },
-  nameX: 857,
-  omCx: 1585,
-  avCx: 1725,
-  pnCx: 1880,
-} as const;
-
-const FIXTURE = {
-  file: "fikstur-sablon.jpg",
-  /** 8 maç yuvasının kırmızı bar üst y'si; diğer parçalar buna göre */
-  slotTop: [554, 827, 1099, 1372, 1645, 1916, 2190, 2461] as readonly number[],
-  redBar: { x: 696, w: 836, h: 97 },
-  greyBar: { x: 948, w: 818, dy: 126, h: 80 },
-  box: { dy: 10, h: 196, leftX: 471, rightX: 1807, w: 194 },
-  weekLabel: { cx: 1248, cy: 383 },
-} as const;
-
-/** Alt köşedeki "#sezon14": beyaz yazı, kırmızı zemin. Kapatılıp güncel sezon yazılır. */
-const SEASON_TAG = { cover: { x: 1560, y: 3342, w: 476, h: 82 }, right: 1943, baseline: 3407, capHeight: 52, bg: "#b80000" } as const;
-
-export const TEXT = "#111111";
-export const WHITE = "#ffffff";
-
-// ---------------------------------------------------------------- Ortak çizimler
-
-/** Metni sığdır: önce yazı boyutunu küçült (min'e kadar), yine sığmazsa … ile kes. Kullanılan fontu ayarlar. */
-export function fitText(ctx: SKRSContext2D, text: string, maxWidth: number, weight: 500 | 700, px: number, minPx: number): string {
-  let size = px;
-  ctx.font = font(weight, size);
-  while (ctx.measureText(text).width > maxWidth && size > minPx) {
-    size -= 2;
-    ctx.font = font(weight, size);
-  }
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let s = text;
-  while (s.length > 1 && ctx.measureText(`${s}…`).width > maxWidth) s = s.slice(0, -1);
-  return `${s.trimEnd()}…`;
-}
-
-export function drawImageContain(ctx: SKRSContext2D, img: Image, x: number, y: number, w: number, h: number): void {
-  const s = Math.min(w / img.width, h / img.height);
-  const dw = img.width * s;
-  const dh = img.height * s;
-  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
-}
-
-const BADGE_COLORS = ["#5865f2", "#eb459e", "#2ecc71", "#e67e22", "#e74c3c", "#1abc9c", "#3498db", "#9b59b6", "#f1c40f", "#16a085"];
-function hash(s: string): number {
-  let h = 0;
-  for (const ch of s) h = (h * 31 + ch.codePointAt(0)!) | 0;
-  return h;
-}
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0]?.[0] ?? "?";
-  const second = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : (parts[0]?.[1] ?? "");
-  return (first + second).toLocaleUpperCase("tr-TR");
-}
-
-/** Şablondaki logo yuvasına logo; dosya yoksa baş harf rozeti. */
-export async function drawTeamLogo(ctx: SKRSContext2D, team: ImageTeam | undefined, x: number, y: number, w: number, h: number): Promise<void> {
-  const img = await loadImageCached(team?.logoPath ?? null);
-  const pad = Math.round(Math.min(w, h) * 0.08);
-  if (img) {
-    drawImageContain(ctx, img, x + pad, y + pad, w - pad * 2, h - pad * 2);
-    return;
-  }
-  const name = team?.name ?? "?";
-  const size = Math.min(w, h) - pad * 2;
-  const bx = x + (w - size) / 2;
-  const by = y + (h - size) / 2;
-  ctx.beginPath();
-  ctx.roundRect(bx, by, size, size, Math.round(size * 0.18));
-  ctx.fillStyle = BADGE_COLORS[Math.abs(hash(name)) % BADGE_COLORS.length]!;
-  ctx.fill();
-  ctx.fillStyle = WHITE;
-  ctx.font = font(700, Math.round(size * 0.4));
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(initials(name), bx + size / 2, by + size / 2 + 2);
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-}
-
-export interface SeasonTagSpec {
-  readonly cover: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
-  readonly right: number;
-  readonly baseline: number;
-  readonly capHeight: number;
-  readonly bg: string;
-}
-
-/** "#sezon14" yerine güncel sezon: aynı yer, aynı yazı boyu (rakam yüksekliği şablondan ölçüldü). */
-function drawSeasonTag(ctx: SKRSContext2D, seasonNumber: number): void {
-  drawSeasonTagAt(ctx, seasonNumber, SEASON_TAG);
-}
-
-export function drawSeasonTagAt(ctx: SKRSContext2D, seasonNumber: number, t: SeasonTagSpec): void {
-  ctx.fillStyle = t.bg;
-  ctx.fillRect(t.cover.x, t.cover.y, t.cover.w, t.cover.h);
-  // Rakam yüksekliği capHeight olacak şekilde yazı boyunu kalibre et
-  let px = 70;
-  ctx.font = font(700, px);
-  const asc = ctx.measureText("0").actualBoundingBoxAscent;
-  if (asc > 0) px = Math.round((px * t.capHeight) / asc);
-  ctx.font = font(700, px);
-  ctx.fillStyle = WHITE;
-  ctx.textAlign = "right";
-  ctx.textBaseline = "alphabetic";
-  ctx.fillText(`#sezon${seasonNumber}`, t.right, t.baseline);
-  ctx.textAlign = "left";
-}
-
-export function centeredText(ctx: SKRSContext2D, text: string, cx: number, cy: number, maxWidth: number, weight: 500 | 700, px: number, minPx: number, color: string): void {
-  const s = fitText(ctx, text, maxWidth, weight, px, minPx);
-  ctx.fillStyle = color;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(s, cx, cy + 2);
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-}
+const W = 1200;
 
 // ---------------------------------------------------------------- Fikstür (bir hafta)
 
@@ -202,48 +30,107 @@ export interface WeekImageInput {
   readonly teams: ImageTeamMap;
 }
 
-/** Şablon kapasitesi: 8 maç yuvası. */
-export const FIXTURE_SLOTS = FIXTURE.slotTop.length;
-/** Şablon kapasitesi: 16 satır. */
-export const STANDINGS_ROWS = STANDINGS.rows.length;
+/** Görsele sığan en fazla maç + bay satırı (16 takımlı lig = 8 maç). */
+export const FIXTURE_SLOTS = 8;
+/** Görsele sığan en fazla takım satırı. */
+export const STANDINGS_ROWS = 16;
 
-/** Haftanın fikstürü: şablon + hafta etiketi + her maç için logolar ve adlar. Skor yazılmaz. Fazla maç sığmaz (ilk 8). */
+const FX = { rowH: 124, gap: 22, tagW: 74, logo: 118, vsW: 104, pad: 40, inner: 12 } as const;
+
+/** Bir maç satırı: sıra etiketi · ev logosu · ev adı · VS · deplasman adı · deplasman logosu. `away` null → bay. */
+async function fixtureRow(ctx: SKRSContext2D, y: number, n: number, home: ImageTeam | undefined, homeName: string, away: ImageTeam | undefined | null, awayName: string): Promise<void> {
+  const { rowH: h, tagW, logo, vsW, pad, inner } = FX;
+  const nameW = (W - pad * 2 - tagW - logo * 2 - vsW - inner * 4) / 2;
+  let x = pad;
+
+  // sıra etiketi (kırmızı paralelkenar)
+  slant(ctx, x, y + 14, tagW, h - 28, 14);
+  ctx.fillStyle = C.red;
+  ctx.fill();
+  text(ctx, String(n), x + tagW / 2, y + h / 2, { max: tagW - 20, weight: 900, px: 64, color: C.white, align: "center" });
+  x += tagW + inner;
+
+  // ev logosu (kalkan)
+  const logoBox = async (lx: number, team: ImageTeam | undefined | null) => {
+    shield(ctx, lx, y, logo, h);
+    panel(ctx, y, h, { hot: true });
+    if (team !== null) await teamLogo(ctx, team, lx + 12, y + 10, logo - 24, h - 36);
+  };
+  await logoBox(x, home);
+  x += logo + inner;
+
+  // ev adı: sağa sivrilen panel
+  const nameL = x;
+  ctx.beginPath();
+  ctx.moveTo(nameL + 14, y + 8);
+  ctx.lineTo(nameL + nameW - 26, y + 8);
+  ctx.lineTo(nameL + nameW, y + h / 2);
+  ctx.lineTo(nameL + nameW - 26, y + h - 8);
+  ctx.lineTo(nameL + 14, y + h - 8);
+  ctx.lineTo(nameL, y + h - 22);
+  ctx.lineTo(nameL, y + 22);
+  ctx.closePath();
+  panel(ctx, y, h);
+  text(ctx, upper(homeName), nameL + nameW / 2 - 6, y + h / 2 + 2, { max: nameW - 60, weight: 700, px: 50, min: 26, color: C.white, align: "center" });
+  x += nameW;
+
+  // VS
+  const vx = x + inner;
+  hexCell(ctx, vx, y + 22, vsW - inner * 2 + 24, h - 44);
+  ctx.fillStyle = "#222226";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#3a3a40";
+  ctx.stroke();
+  text(ctx, away === null ? "BAY" : "VS", vx + (vsW - inner * 2 + 24) / 2, y + h / 2 + 2, { max: vsW - 20, weight: 900, px: 46, color: C.red, align: "center" });
+  x += vsW;
+
+  // deplasman adı: sola sivrilen panel
+  const nameR = x;
+  ctx.beginPath();
+  ctx.moveTo(nameR, y + h / 2);
+  ctx.lineTo(nameR + 26, y + 8);
+  ctx.lineTo(nameR + nameW - 14, y + 8);
+  ctx.lineTo(nameR + nameW, y + 22);
+  ctx.lineTo(nameR + nameW, y + h - 22);
+  ctx.lineTo(nameR + nameW - 14, y + h - 8);
+  ctx.lineTo(nameR + 26, y + h - 8);
+  ctx.closePath();
+  panel(ctx, y, h, away === null ? { stroke: C.line } : {});
+  if (away !== null) text(ctx, upper(awayName), nameR + nameW / 2 + 6, y + h / 2 + 2, { max: nameW - 60, weight: 700, px: 50, min: 26, color: C.white, align: "center" });
+  else text(ctx, "BU HAFTA MAÇI YOK", nameR + nameW / 2 + 6, y + h / 2 + 2, { max: nameW - 60, weight: 600, px: 34, color: C.muted, align: "center" });
+  x += nameW + inner;
+
+  await logoBox(x, away);
+}
+
+/** Haftanın fikstürü: başlık + her maç için satır (+ bay satırları). Skor yazılmaz. Fazlası sığmaz (ilk 8). */
 export async function renderWeekImage(input: WeekImageInput): Promise<Buffer> {
   ensureFonts();
-  const tpl = await template(FIXTURE.file);
-  const canvas = createCanvas(tpl.width, tpl.height);
+  const rows = Math.max(1, Math.min(FIXTURE_SLOTS, input.matches.length + input.byes.length));
+  const top = 330;
+  const H = top + rows * (FX.rowH + FX.gap) - FX.gap + 170;
+  const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
-  ctx.drawImage(tpl, 0, 0);
+  await background(ctx, W, H);
+  await header(ctx, W, { kicker: "TYL", title: "FİKSTÜRÜ", chip: `${upper(input.leagueName)} · ${input.round}. HAFTA` });
 
-  centeredText(ctx, `${input.round}. HAFTA`, FIXTURE.weekLabel.cx, FIXTURE.weekLabel.cy, 640, 700, 84, 48, WHITE);
-
-  const slots = FIXTURE.slotTop;
-  const shown = input.matches.slice(0, slots.length);
-  for (const [i, m] of shown.entries()) {
-    const top = slots[i]!;
+  let i = 0;
+  for (const m of input.matches.slice(0, FIXTURE_SLOTS)) {
     const home = input.teams.get(m.homeTeamId);
     const away = input.teams.get(m.awayTeamId);
-    await drawTeamLogo(ctx, home, FIXTURE.box.leftX, top + FIXTURE.box.dy, FIXTURE.box.w, FIXTURE.box.h);
-    await drawTeamLogo(ctx, away, FIXTURE.box.rightX, top + FIXTURE.box.dy, FIXTURE.box.w, FIXTURE.box.h);
-    const r = FIXTURE.redBar;
-    centeredText(ctx, home?.name ?? `#${m.homeTeamId}`, r.x + r.w / 2, top + r.h / 2, r.w - 60, 700, 58, 30, WHITE);
-    const g = FIXTURE.greyBar;
-    centeredText(ctx, away?.name ?? `#${m.awayTeamId}`, g.x + g.w / 2, top + g.dy + g.h / 2, g.w - 60, 700, 50, 28, WHITE);
+    await fixtureRow(ctx, top + i * (FX.rowH + FX.gap), i + 1, home, home?.name ?? `#${m.homeTeamId}`, away, away?.name ?? `#${m.awayTeamId}`);
+    i += 1;
   }
-
-  // Bay: boş yuva kaldıysa kırmızı barına yazılır (16 takımlı ligde bay ve boş yuva olmaz).
-  let slot = shown.length;
   for (const id of input.byes) {
-    if (slot >= slots.length) break;
-    const top = slots[slot]!;
+    if (i >= FIXTURE_SLOTS) break;
     const team = input.teams.get(id);
-    await drawTeamLogo(ctx, team, FIXTURE.box.leftX, top + FIXTURE.box.dy, FIXTURE.box.w, FIXTURE.box.h);
-    const r = FIXTURE.redBar;
-    centeredText(ctx, `${team?.name ?? `#${id}`}  ·  BAY`, r.x + r.w / 2, top + r.h / 2, r.w - 60, 700, 54, 28, WHITE);
-    slot += 1;
+    await fixtureRow(ctx, top + i * (FX.rowH + FX.gap), i + 1, team, team?.name ?? `#${id}`, null, "");
+    i += 1;
   }
+  if (i === 0) text(ctx, "Bu hafta maç yok", W / 2, top + FX.rowH / 2, { max: W - 100, weight: 600, px: 44, color: C.muted, align: "center" });
 
-  drawSeasonTag(ctx, input.seasonNumber);
+  footer(ctx, W, H, `${input.round} / ${input.totalRounds}. hafta`, input.seasonNumber);
   return canvas.toBuffer("image/png");
 }
 
@@ -258,34 +145,77 @@ export interface StandingsImageInput {
   readonly teams: ImageTeamMap;
 }
 
-/** Puan tablosu: şablon + her satır için logo, ad, OM, AV, PN. Fazla satır sığmaz (ilk 16). */
+const ST = { rowH: 72, gap: 12, pad: 40, rankW: 64, logo: 60, cellW: 78, cellGap: 8, headH: 54 } as const;
+const ST_COLS = [
+  { key: "O", label: "O", get: (r: StandingRow) => String(r.played) },
+  { key: "G", label: "G", get: (r: StandingRow) => String(r.won) },
+  { key: "B", label: "B", get: (r: StandingRow) => String(r.drawn) },
+  { key: "M", label: "M", get: (r: StandingRow) => String(r.lost) },
+  { key: "AV", label: "AV", get: (r: StandingRow) => (r.goalDiff > 0 ? `+${r.goalDiff}` : String(r.goalDiff)) },
+  { key: "P", label: "PUAN", get: (r: StandingRow) => String(r.points) },
+] as const;
+
+/** Puan tablosu: başlık + sütun başlıkları + her takım için sıra, logo, ad, O G B M AV PUAN. Fazlası sığmaz (ilk 16). */
 export async function renderStandingsImage(input: StandingsImageInput): Promise<Buffer> {
   ensureFonts();
-  const tpl = await template(STANDINGS.file);
-  const canvas = createCanvas(tpl.width, tpl.height);
+  const rows = input.rows.slice(0, STANDINGS_ROWS);
+  const top = 330;
+  const bodyTop = top + ST.headH + ST.gap;
+  const H = bodyTop + Math.max(1, rows.length) * (ST.rowH + ST.gap) - ST.gap + 170;
+  const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
-  ctx.drawImage(tpl, 0, 0);
+  await background(ctx, W, H);
+  const chip = input.playedRounds > 0 ? `${upper(input.leagueName)} · ${input.playedRounds}. HAFTA SONU` : `${upper(input.leagueName)} · SEZON BAŞI`;
+  await header(ctx, W, { kicker: "TYL", title: "PUAN DURUMU", chip });
 
-  const nameMax = STANDINGS.omCx - 70 - STANDINGS.nameX;
-  for (const [i, row] of input.rows.slice(0, STANDINGS.rows.length).entries()) {
-    const [y0, y1] = STANDINGS.rows[i]!;
-    const h = y1 - y0;
-    const cy = y0 + h / 2;
-    const team = input.teams.get(row.teamId);
-    await drawTeamLogo(ctx, team, STANDINGS.logoCell.x, y0, STANDINGS.logoCell.w, h);
+  // Sütun yerleşimi: sağdan sola hücreler, ad paneli kalan alan
+  const cellsW = ST_COLS.length * ST.cellW + (ST_COLS.length - 1) * ST.cellGap;
+  const cellsX = W - ST.pad - cellsW;
+  const nameX = ST.pad + ST.rankW + 10;
+  const nameW = cellsX - 12 - nameX;
+  const cellX = (i: number) => cellsX + i * (ST.cellW + ST.cellGap);
 
-    const name = fitText(ctx, team?.name ?? `#${row.teamId}`, nameMax, 700, 54, 30);
-    ctx.fillStyle = TEXT;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(name, STANDINGS.nameX, cy + 2);
-
-    const gd = row.goalDiff > 0 ? `+${row.goalDiff}` : String(row.goalDiff);
-    centeredText(ctx, String(row.played), STANDINGS.omCx, cy, 120, 700, 52, 40, TEXT);
-    centeredText(ctx, gd, STANDINGS.avCx, cy, 120, 700, 52, 40, TEXT);
-    centeredText(ctx, String(row.points), STANDINGS.pnCx, cy, 120, 700, 54, 40, TEXT);
+  // başlık satırı
+  hexCell(ctx, ST.pad, top, ST.rankW, ST.headH);
+  panel(ctx, top, ST.headH);
+  text(ctx, "#", ST.pad + ST.rankW / 2, top + ST.headH / 2 + 2, { max: 40, weight: 700, px: 30, color: C.red, align: "center" });
+  hexCell(ctx, nameX, top, nameW, ST.headH);
+  panel(ctx, top, ST.headH);
+  text(ctx, "TAKIM", nameX + nameW / 2, top + ST.headH / 2 + 2, { max: nameW, weight: 700, px: 30, color: C.red, align: "center" });
+  for (const [i, col] of ST_COLS.entries()) {
+    hexCell(ctx, cellX(i), top, ST.cellW, ST.headH);
+    panel(ctx, top, ST.headH);
+    text(ctx, col.label, cellX(i) + ST.cellW / 2, top + ST.headH / 2 + 2, { max: ST.cellW - 24, weight: 700, px: 28, color: C.red, align: "center" });
   }
 
-  drawSeasonTag(ctx, input.seasonNumber);
+  for (const [i, row] of rows.entries()) {
+    const y = bodyTop + i * (ST.rowH + ST.gap);
+    const cy = y + ST.rowH / 2;
+    const leader = i === 0 && row.played > 0;
+    // sıra: kırmızı kalkan
+    shield(ctx, ST.pad + 6, y, ST.rankW - 12, ST.rowH);
+    ctx.fillStyle = C.red;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#ff4a52";
+    ctx.stroke();
+    text(ctx, String(i + 1), ST.pad + ST.rankW / 2, cy - 4, { max: ST.rankW - 20, weight: 900, px: 40, color: C.white, align: "center" });
+    // takım paneli: logo + ad
+    hexCell(ctx, nameX, y, nameW, ST.rowH);
+    panel(ctx, y, ST.rowH, leader ? { hot: true, lineWidth: 4 } : {});
+    const team = input.teams.get(row.teamId);
+    await teamLogo(ctx, team, nameX + 34, y + (ST.rowH - ST.logo) / 2, ST.logo, ST.logo);
+    text(ctx, upper(team?.name ?? `#${row.teamId}`), nameX + 34 + ST.logo + 20, cy + 2, { max: nameW - ST.logo - 100, weight: 700, px: 40, min: 24, color: C.white });
+    // sayı hücreleri
+    for (const [c, col] of ST_COLS.entries()) {
+      hexCell(ctx, cellX(c), y, ST.cellW, ST.rowH);
+      const isPoints = col.key === "P";
+      panel(ctx, y, ST.rowH, isPoints ? { hot: true } : {});
+      text(ctx, col.get(row), cellX(c) + ST.cellW / 2, cy + 2, { max: ST.cellW - 24, weight: isPoints ? 900 : 700, px: isPoints ? 42 : 38, color: isPoints ? C.white : C.silver, align: "center" });
+    }
+  }
+  if (rows.length === 0) text(ctx, "Henüz takım yok", W / 2, bodyTop + ST.rowH / 2, { max: W - 100, weight: 600, px: 40, color: C.muted, align: "center" });
+
+  footer(ctx, W, H, `${input.playedRounds} / ${input.totalRounds} hafta oynandı`, input.seasonNumber);
   return canvas.toBuffer("image/png");
 }

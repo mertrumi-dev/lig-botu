@@ -1,5 +1,5 @@
 // /basvuru — takım başvurularını yönetir. Yalnızca "Sunucuyu Yönet" izni olanlar görür; cevaplar kanalda herkese açıktır.
-//   /basvuru ac sezon:15   sezonu (yoksa) oluşturur ve başvuruları açar
+//   /basvuru ac sezon:1    sezonu (yoksa) oluşturur ve başvuruları açar
 //   /basvuru kapat         başvuruları kapatır; bekleyenlerin tümü yetkili kanalına düşer
 //   /basvuru durum         açık/kapalı, sayılar ve takım adları
 
@@ -26,7 +26,7 @@ export const basvuru: SlashCommand = {
         .setName("ac")
         .setDescription("Sezonu başlatır ve takım başvurularını açar")
         .addIntegerOption((opt) =>
-          opt.setName("sezon").setDescription("Sezon numarası (örn. 15)").setMinValue(1).setMaxValue(999).setRequired(true),
+          opt.setName("sezon").setDescription("Sezon numarası (örn. 1)").setMinValue(1).setMaxValue(999).setRequired(true),
         ),
     )
     .addSubcommand((sub) =>
