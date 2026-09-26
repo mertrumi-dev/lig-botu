@@ -10,7 +10,7 @@ import type { AppContext } from "../src/discord/types.ts";
 import { renderMoveCardImage, renderScheduleStartImage, renderTransferWindowImage } from "../src/gorsel/duyuru.ts";
 import { setLevel } from "../src/logger.ts";
 import { clockTR } from "../src/saat/daily.ts";
-import { releasePayload, transferPayload } from "../src/transfer/images.ts";
+import { officialTransferPayload, releasePayload, transferPayload } from "../src/transfer/images.ts";
 
 function pngSize(buf: Buffer): { w: number; h: number } {
   assert.equal(buf.toString("latin1", 1, 4), "PNG", "PNG imzası");
@@ -76,6 +76,15 @@ describe("transfer kanalı mesajları (görsel + butonlar)", () => {
     assert.equal(done.components?.length, 0);
     assert.doesNotMatch(done.content ?? "", /<@u1>/);
     assert.match(done.content ?? "", /Onaylandı/);
+  });
+
+  it("resmi transfer: onayda ayrı görsel + oyuncu etiketi, butonsuz", async () => {
+    const p = await officialTransferPayload(ctx, null, transfer("approved"), player, lite, 5);
+    assert.ok(p);
+    assert.equal(p.files?.length, 1);
+    assert.equal(p.components, undefined);
+    assert.match(p.content ?? "", /<@u1>/);
+    assert.match(p.content ?? "", /RESMİ/);
   });
 
   it("fesih: görsel + oyuncu etiketi", async () => {

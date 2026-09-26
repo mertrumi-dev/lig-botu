@@ -9,7 +9,7 @@ import { findTransferById, listPendingTransfers, setReleaseMessageId, setTransfe
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { applyRoleChanges } from "../takim/roles.ts";
-import { releasePayload, transferPayload, windowClosedEditPayload, windowClosedPayload, windowOpenPayload } from "./images.ts";
+import { officialTransferPayload, releasePayload, transferPayload, windowClosedEditPayload, windowClosedPayload, windowOpenPayload } from "./images.ts";
 import type { PlayerRef, TeamRefLite } from "./view.ts";
 
 async function sendTo(guild: Guild, channelId: string | null, what: string, payload: MessageCreateOptions): Promise<{ message: Message | null; warning: string | null }> {
@@ -107,6 +107,16 @@ export async function refreshTransferMessage(ctx: AppContext, guild: Guild, tran
   if (!t) return;
   const league = t.leagueId === null ? null : findLeagueById(ctx.db, t.leagueId);
   await editIn(guild, league?.transferChannelId ?? null, t.messageId, asEdit(await transferPayload(ctx, guild, league, t, playerRef(ctx, t.playerId), teamLite(ctx, t.teamId), rosterSize)));
+}
+
+/** Onaylanan (normal) transfer için transfer kanalına ayrı "RESMİ TRANSFER" görseli; uyarı metni döner. */
+export async function postOfficialTransfer(ctx: AppContext, guild: Guild, transferId: number, rosterSize: number): Promise<string | null> {
+  const t = findTransferById(ctx.db, transferId);
+  if (!t || t.status !== "approved") return null;
+  const league = t.leagueId === null ? null : findLeagueById(ctx.db, t.leagueId);
+  const payload = await officialTransferPayload(ctx, league, t, playerRef(ctx, t.playerId), teamLite(ctx, t.teamId), rosterSize);
+  if (!payload) return null;
+  return (await sendTo(guild, league?.transferChannelId ?? null, "Transfer", payload)).warning;
 }
 
 /** Fesih mesajı: fesih kanalı, yoksa transfer kanalı. */

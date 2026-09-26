@@ -161,3 +161,25 @@ export async function releasePayload(ctx: AppContext, guild: Guild, league: Leag
     return text;
   }
 }
+
+/** Onay anında transfer kanalına ayrı "RESMİ TRANSFER" görseli (talep kartı yerinde düzenlenir, bildirim gitmez; bu yeni mesajdır). */
+export async function officialTransferPayload(ctx: AppContext, league: League | null, t: Transfer, player: PlayerRef, team: TeamRefLite, rosterSize: number): Promise<MessageCreateOptions | null> {
+  try {
+    const png = await renderMoveCardImage({
+      leagueName: league?.name ?? null,
+      seasonNumber: seasonNumberOf(ctx, t.seasonId),
+      title: "RESMİ TRANSFER",
+      direction: "in",
+      player: cardPlayer(ctx, t.playerId),
+      team: cardTeam(ctx, t.teamId),
+      status: { text: `${team.name} ailesine hoş geldin`, tone: "ok" },
+      lines: [`Kadro ${rosterSize}/${TEAM_SIZE_MAX}`],
+      tag: `TRANSFER #${t.id}`,
+    });
+    return { content: `✅ **RESMİ:** ${userMention(player.discordUserId)} **${team.name}** takımına transfer oldu.`, files: [file(png, `resmi-transfer-${t.id}.png`)] };
+  } catch (err) {
+    // Talep kartı zaten "Onaylandı" olarak güncelleniyor; ek görsel çizilemezse atılmaz.
+    log.error("Resmi transfer görseli çizilemedi", { err, transferId: t.id });
+    return null;
+  }
+}

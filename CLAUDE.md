@@ -92,7 +92,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   Logo değişince tüm görseller kendiliğinden uyar. Fikstür yalnızca hafta hafta atılır.
   **Kanal mesajları görsel (kullanıcı kararı 2026-09-26: "yönetim/yetkili panelleri hariç her şey görsel"):** günün maçları kartı
   (`src/gorsel/macgunu.ts`: iki logo + ad, ortada saat ya da ERTELENDİ, altta iki kadro), saat ayarlama başladı, transfer dönemi
-  açıldı/kapandı, transfer ve fesih kartları (`src/gorsel/duyuru.ts`; veri `src/saat/daily.ts`, `src/transfer/images.ts`). Mesajda kısa
+  açıldı/kapandı, transfer ve fesih kartları (onayda ayrıca "RESMİ TRANSFER" görseli) (`src/gorsel/duyuru.ts`; veri `src/saat/daily.ts`, `src/transfer/images.ts`). Mesajda kısa
   metin satırı + etiketler + butonlar aynen kalır; görsel çizilemezse eski yazılı kart gider. Yetkili panelleri, onay kartları ve maç
   konusu içindeki teklif/erteleme yazışmaları yazılı kalır. Duyurular da görsel (sezon takımları, isim/logo, takım geçir; `lig/announce.ts`). Sıradaki: ELO/Ranked.
 - **Maç sonucu:** yalnızca kaptan (C1/C2) bildirir — panel/fikstür mesajındaki buton, o haftaki kendi maçı otomatik. Tek form: skor +
