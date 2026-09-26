@@ -29,7 +29,8 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - `/panel mac` — bulunulan kanala "Maç Sonucu Bildir" butonu (haftalık fikstür mesajında da bulunur).
 - `/panel yetkili` — bulunulan kanala yetkili paneli (Oyuncu İsim/ID Güncelle, Takım Kadrosu Düzenle, Takım Adı / Logo, Lig Ayarla,
   Yetki Yönet, Yetkili Listesi, Kanal Ayarla, Kural Kartı, Zorunlu Transfer, Zorunlu Fesih).
-- `/ayar ana-yonetici ekle|cikar kullanici:@...` — bot yetkisi dağıtabilen kişiler; yalnızca sunucu sahibi kullanır.
+- `/ayar ana-yonetici ekle|cikar kullanici:@...` — bot yetkisi dağıtabilen kişiler. Sunucu sahibi ve mevcut ana yöneticiler
+  kullanır; sunucuda **henüz ana yönetici yoksa** "Yönetici" izni olan biri ilkini atayabilir (ilk kurulum), sonra bu kapı kapanır.
 - `/profil [oyuncu:@kişi | isim:<ara>]` — oyuncu profili (Maçkolik düzeni): sezon istatistikleri, sezon bazında tablo, son
   maçlar, transferler, kariyer, ödüller. Herkes kullanabilir; `isim` otomatik tamamlar.
 - `/takim [ad:<ara>]` — takım profili: puan durumu ve form, maçlar, istatistik (içerde/dışarda oranları), kadro (değerli), transfer, tarihçe.

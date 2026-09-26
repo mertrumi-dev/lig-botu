@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { openDatabase, type Database } from "../src/db/index.ts";
-import { grant, hasGrant, listGrants, revoke, setGrants } from "../src/db/staff.ts";
+import { countGrants, grant, hasGrant, listGrants, revoke, setGrants } from "../src/db/staff.ts";
+import { canManageMainAdmins } from "../src/discord/permissions.ts";
+import type { GuildMember } from "discord.js";
 import { setLevel } from "../src/logger.ts";
 import { MAIN_ADMIN, PERMISSION_KEYS, isPermission, permissionLabel } from "../src/yetkili/permissions.ts";
 
@@ -50,6 +52,22 @@ describe("yetki deposu", () => {
     const r3 = setGrants(db, GUILD, "u1", PERMISSION_KEYS, [], "owner");
     assert.deepEqual(r3, { added: [], removed: ["takim-duzenle"] }, "boş küme → hepsi alınır");
     assert.equal(listGrants(db, GUILD).length, 0);
+  });
+
+  it("ana yönetici ataması: ilkini Yönetici izinli biri yapar, sonrasında yalnızca sahip/ana yönetici", () => {
+    // Discord üyesinin yalnızca kullanılan alanları: kimlik, sunucu (sahip) ve izin kontrolü.
+    const member = (id: string, admin: boolean) =>
+      ({ id, guild: { id: GUILD, ownerId: "owner" }, permissions: { has: () => admin } }) as unknown as GuildMember;
+
+    assert.equal(countGrants(db, GUILD, MAIN_ADMIN), 0);
+    assert.equal(canManageMainAdmins(member("owner", false), db), true, "sunucu sahibi her zaman");
+    assert.equal(canManageMainAdmins(member("u1", true), db), true, "ana yönetici yokken Yönetici ilkini atar");
+    assert.equal(canManageMainAdmins(member("u2", false), db), false, "Yönetici izni olmayan atayamaz");
+
+    grant(db, GUILD, "u1", MAIN_ADMIN, "u1");
+    assert.equal(countGrants(db, GUILD, MAIN_ADMIN), 1);
+    assert.equal(canManageMainAdmins(member("u1", true), db), true, "ana yönetici yönetmeye devam eder");
+    assert.equal(canManageMainAdmins(member("u3", true), db), false, "ilk atamadan sonra Yönetici kapısı kapanır");
   });
 
   it("setGrants ana-yonetici satırına ve listede olmayan anahtarlara dokunmaz", () => {

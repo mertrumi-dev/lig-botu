@@ -30,6 +30,12 @@ export function listGrants(db: Database, guildId: string): StaffGrant[] {
   return rows.map(toGrant);
 }
 
+/** Sunucuda o yetkiye sahip kişi sayısı (ör. ana yönetici var mı). */
+export function countGrants(db: Database, guildId: string, permission: string): number {
+  const row = db.prepare("SELECT COUNT(*) AS n FROM staff_permissions WHERE guild_id = ? AND permission = ?").get(guildId, permission) as { n: number };
+  return row.n;
+}
+
 export function hasGrant(db: Database, guildId: string, discordUserId: string, permission: string): boolean {
   const row = db
     .prepare("SELECT 1 AS ok FROM staff_permissions WHERE guild_id = ? AND discord_user_id = ? AND permission = ?")

@@ -48,7 +48,9 @@ bot aynı anda yalnızca bir makinede çalışır.
   İsim/ID değişikliğini yalnızca yetkili yapar (panel); kart güncellenir.
 - Takım başvurusu: tek form (ad, logo PNG/JPG ≤256 KB, C1, C2, 2-5 oyuncu); gönderen kaptan olmalı; herkes onaylı kayıtlı; oyuncu
   sezonda tek takımda. Kapanışta toplu onay; onayda takım rolü (logo rol ikonu — sunucu Boost 2+ ise), rol kadroya, kaptan rolü C1/C2'ye.
-- Yetki: kişiye verilir. Ana yönetici = sunucu sahibi + `/ayar ana-yonetici`. Panelden Yetki Yönet (oyuncu-duzenle, takim-duzenle).
+- Yetki: kişiye verilir. Ana yönetici = sunucu sahibi + `/ayar ana-yonetici`. **İlk ana yöneticiyi** (kullanıcı kararı 2026-09-26: lig
+  sunucusunun tacı botu kuranda olmayabiliyor) sunucuda hiç ana yönetici yokken **Yönetici** izni olan biri atar (`canManageMainAdmins`);
+  ilk atamadan sonra yalnızca sahip ve ana yöneticiler ekleyip çıkarır. Panelden Yetki Yönet (oyuncu-duzenle, takim-duzenle).
   Onay/red yetkisi = yetkili rolü veya Sunucuyu Yönet. **Sunucu geneli kanallar** panelden Kanal Ayarla (üç form: **Genel** = yetkili/
   log/ID/kurallar; **ELO** = Rush kuyruk, ELO maç, ELO sonuç, ELO liderlik; **Ranked** = lobi, Ranked maç, Ranked sonuç, Ranked
   liderlik — ELO/Ranked isteğe bağlı); `/ayar` yalnızca roller. **Maç, krallık ve duyuru kanalları lige özeldir** (kullanıcı kararı 2026-09-20: her ligin kendi

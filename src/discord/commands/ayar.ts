@@ -21,6 +21,7 @@ import { grant, listGrants, revoke } from "../../db/staff.ts";
 import { log } from "../../logger.ts";
 import { MAIN_ADMIN } from "../../yetkili/permissions.ts";
 import { audit } from "../audit.ts";
+import { canManageMainAdmins } from "../permissions.ts";
 import type { SlashCommand } from "../types.ts";
 import { msg, ui, withWarnings } from "../ui.ts";
 
@@ -100,7 +101,7 @@ export const ayar: SlashCommand = {
     .addSubcommandGroup((group) =>
       group
         .setName("ana-yonetici")
-        .setDescription("Bot yetkisi dağıtabilen ana yöneticiler (yalnızca sunucu sahibi)")
+        .setDescription("Bot yetkisi dağıtabilen ana yöneticiler (sunucu sahibi / ana yönetici; ilkini Yönetici atar)")
         .addSubcommand((sub) =>
           sub
             .setName("ekle")
@@ -131,8 +132,14 @@ export const ayar: SlashCommand = {
 
     if (interaction.options.getSubcommandGroup() === "ana-yonetici") {
       const ownerId = interaction.guild.ownerId;
-      if (interaction.user.id !== ownerId) {
-        await interaction.reply(msg.error("Ana yöneticileri yalnızca sunucu sahibi ekleyip çıkarabilir.", "Yetki yok"));
+      // Sunucu sahibi ve mevcut ana yöneticiler; hiç ana yönetici yoksa Yönetici izni olan biri ilkini atayabilir.
+      if (!canManageMainAdmins(interaction.member, ctx.db)) {
+        await interaction.reply(
+          msg.error(
+            "Ana yöneticileri sunucu sahibi ya da mevcut bir ana yönetici ekleyip çıkarabilir. Sunucuda henüz ana yönetici yoksa **Yönetici** izni olan biri ilkini atayabilir.",
+            "Yetki yok",
+          ),
+        );
         return;
       }
       const target = interaction.options.getUser("kullanici", true);
