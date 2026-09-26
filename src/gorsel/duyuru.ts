@@ -17,11 +17,11 @@ export interface CardTeam {
 }
 
 /** Durum rengi: bekleyen sarı, olumlu yeşil, olumsuz kırmızı, kapanmış gri (renk tek başına anlam taşımaz; yanında yazı var). */
-const TONE = { pending: "#e0a800", ok: "#1f9d55", bad: C.red, off: "#5a5a60" } as const;
-type Tone = keyof typeof TONE;
+export const TONE = { pending: "#e0a800", ok: "#1f9d55", bad: C.red, off: "#5a5a60" } as const;
+export type Tone = keyof typeof TONE;
 
 /** Bölüm başlığı: kırmızı eğik şerit + beyaz yazı. Bittiği y'yi döner. */
-function sectionTitle(ctx: SKRSContext2D, y: number, title: string): number {
+export function sectionTitle(ctx: SKRSContext2D, y: number, title: string): number {
   slant(ctx, 50, y, 460, 48, 14);
   ctx.fillStyle = C.red;
   ctx.fill();
@@ -32,7 +32,7 @@ function sectionTitle(ctx: SKRSContext2D, y: number, title: string): number {
 }
 
 /** Madde işaretli kısa kurallar. Bittiği y'yi döner. */
-function bullets(ctx: SKRSContext2D, y: number, lines: readonly string[]): number {
+export function bullets(ctx: SKRSContext2D, y: number, lines: readonly string[]): number {
   for (const [i, l] of lines.entries()) {
     const cy = y + i * 46 + 23;
     slant(ctx, 60, cy - 8, 22, 16, 6);
@@ -42,10 +42,10 @@ function bullets(ctx: SKRSContext2D, y: number, lines: readonly string[]): numbe
   }
   return y + lines.length * 46;
 }
-const bulletsH = (n: number) => n * 46;
+export const bulletsH = (n: number) => n * 46;
 
 /** Büyük durum paneli (ör. "AÇILDI", "SON SAAT 20:00"). */
-function statusPanel(ctx: SKRSContext2D, y: number, big: string, small: string, hot: boolean): number {
+export function statusPanel(ctx: SKRSContext2D, y: number, big: string, small: string, hot: boolean): number {
   const h = 150;
   chamfer(ctx, 50, y, W - 100, h, 28, "diag");
   panel(ctx, y, h, { hot, stroke: hot ? C.red : C.muted, lineWidth: 4 });

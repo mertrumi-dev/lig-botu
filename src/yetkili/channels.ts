@@ -39,14 +39,14 @@ export const CHANNEL_SETTINGS: readonly ChannelSetting[] = [
   { key: "logChannelId", group: "genel", label: "Log kanalı", description: "Yetkililerin bot üzerindeki her işleminin kaydı.", needs: VIEW_SEND_EMBED },
   { key: "idChannelId", group: "genel", label: "ID kanalı", description: "Onaylanan oyuncuların profil resmi + isim + ID kartları.", needs: WITH_FILES },
   { key: "rulesChannelId", group: "genel", label: "Kurallar kanalı", description: "Bot tarafından güncellenen sabit kural kartı (yetkili paneli → Kural Kartı).", needs: [...VIEW_SEND_EMBED, PermissionFlagsBits.ManageMessages] },
-  { key: "eloQueueChannelId", group: "elo", label: "Rush kuyruk kanalı", description: "Butonlu Rush kuyruk mesajı (Kaleci / Hücum olarak gir, çık).", needs: VIEW_SEND_EMBED, optional: true },
+  { key: "eloQueueChannelId", group: "elo", label: "Rush kuyruk kanalı", description: "Butonlu Rush kuyruk mesajı (görsel; Kaleci / Hücum olarak gir, çık).", needs: WITH_FILES, optional: true },
   { key: "eloMatchChannelId", group: "elo", label: "ELO maç kanalı", description: "Her Rush maçı için konu: takımlar, oda bilgisi, sonuç bildirimi ve onay.", needs: WITH_THREADS, optional: true },
   { key: "eloResultsChannelId", group: "elo", label: "ELO sonuç kanalı", description: "Kesinleşen Rush sonuçları (SS ile) ve ELO cezaları.", needs: WITH_FILES, optional: true },
-  { key: "eloLeaderboardChannelId", group: "elo", label: "ELO liderlik kanalı", description: "Sabit ELO liderlik tablosu mesajı (Rush).", needs: VIEW_SEND_EMBED, optional: true },
-  { key: "rankedChannelId", group: "ranked", label: "Ranked lobi kanalı", description: "1v1–4v4 lobi paneli ve lobi kartları (kabul, eşleşme ara).", needs: VIEW_SEND_EMBED, optional: true },
+  { key: "eloLeaderboardChannelId", group: "elo", label: "ELO liderlik kanalı", description: "Sabit ELO liderlik tablosu (görsel, Rush).", needs: WITH_FILES, optional: true },
+  { key: "rankedChannelId", group: "ranked", label: "Ranked lobi kanalı", description: "1v1–4v4 lobi paneli ve lobi kartları (görsel; kabul, eşleşme ara).", needs: WITH_FILES, optional: true },
   { key: "rankedMatchChannelId", group: "ranked", label: "Ranked maç kanalı", description: "Her Ranked maçı için konu: takımlar, oda bilgisi, sonuç bildirimi ve onay.", needs: WITH_THREADS, optional: true },
   { key: "rankedResultsChannelId", group: "ranked", label: "Ranked sonuç kanalı", description: "Kesinleşen Ranked sonuçları (SS ile) ve Ranked cezaları.", needs: WITH_FILES, optional: true },
-  { key: "rankedLeaderboardChannelId", group: "ranked", label: "Ranked liderlik kanalı", description: "Sabit Ranked liderlik tablosu mesajı (1v1, 2v2, 3v3, 4v4).", needs: VIEW_SEND_EMBED, optional: true },
+  { key: "rankedLeaderboardChannelId", group: "ranked", label: "Ranked liderlik kanalı", description: "Sabit Ranked liderlik tablosu (görsel; 1v1, 2v2, 3v3, 4v4).", needs: WITH_FILES, optional: true },
 ];
 
 export function channelSettingsOf(group: ChannelGroup): ChannelSetting[] {
