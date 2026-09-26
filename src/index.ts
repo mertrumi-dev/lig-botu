@@ -13,6 +13,9 @@ import type { AppContext } from "./discord/types.ts";
 import { startScheduler, stopScheduler } from "./lig/scheduler.ts";
 import { closeFile, enableFile, log, setLevel } from "./logger.ts";
 
+/** Ayar/token hatası çıkış kodu: run-bot.cmd bu kodda 5 dk bekler (boşuna yeniden denemesin). */
+const CONFIG_EXIT_CODE = 78;
+
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
 async function main(): Promise<void> {
@@ -75,22 +78,31 @@ async function main(): Promise<void> {
     await client.login(config.discordToken);
   } catch (err) {
     const code = (err as { code?: unknown }).code;
-    if (code === "TokenInvalid") {
-      log.error("Discord token geçersiz. .env dosyasındaki DISCORD_TOKEN değerini kontrol edin.");
+    const badToken = code === "TokenInvalid";
+    if (badToken) {
+      log.error("Discord token geçersiz. .env dosyasındaki DISCORD_TOKEN değerini kontrol edin (deploy/switch-bot.ps1).");
     } else {
       log.error("Discord'a giriş yapılamadı", { err });
     }
+    try {
+      await client.destroy();
+    } catch {
+      // giriş yapılamadığı için zaten bağlantı yok
+    }
     db.close();
     closeFile();
-    process.exit(1);
+    // 78: ayar/token hatası — çalıştırıcı bu kodda uzun bekler (10 sn'lik döngüyle Discord'u zorlamamak için).
+    // Çıkış 250 ms geciktirilir: log dosyası kapanırken process.exit çağırmak libuv'da çökmeye yol açıyordu.
+    setTimeout(() => process.exit(badToken ? CONFIG_EXIT_CODE : 1), 250);
+    return;
   }
 }
 
 main().catch((err: unknown) => {
   if (err instanceof ConfigError) {
     console.error(err.message);
-  } else {
-    console.error("Başlatma hatası:", err);
+    process.exit(CONFIG_EXIT_CODE);
   }
+  console.error("Başlatma hatası:", err);
   process.exit(1);
 });
