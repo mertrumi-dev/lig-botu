@@ -209,6 +209,9 @@ bot aynı anda yalnızca bir makinede çalışır.
   değilse davet linkiyle bekler, finally'de botu her durumda geri başlatır. Komut kaydı guild'e özeldir; yeni sunucuda tüm ayarlar
   (roller, kanallar, paneller) yeniden yapılır. Token/ayar hatasında bot çıkış kodu **78** döner; `run-bot.cmd` bu kodda 5 dk bekler.
 - Veri sunucuda `C:\tpl-bot\data`, günlük yedek `C:\tpl-bot\backups`. Loglar: `C:\tpl-bot\data\logs\bot.log`, `C:\tpl-bot\logs\deploy.log`.
+- **DNS tuzağı (2026-09-26 yaşandı):** GoodbyeDPI `--dns-addr 77.88.8.8 --dns-port 1253` ile tüm DNS'i yönlendiriyordu; o üst sunucu
+  ölünce sunucuda DNS tamamen durdu (git fetch 128, Discord "internal network error"). Çözüm: servis parametreleri `-5 --set-ttl 5`
+  olarak değiştirildi (DNS yönlendirmesi yok, DPI atlatma duruyor). Ayrıntı ve teşhis komutları: `deploy/README.md`.
 - Bilinen risk: Windows "Evaluation" lisansı süreli (kalan süre sorgulanamadı); dolarsa sunucu saatte bir kapanır.
 
 ## Durum

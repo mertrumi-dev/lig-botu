@@ -40,6 +40,24 @@ C:\Tools\goodbyedpi-...\   GoodbyeDPI, Windows servisi "GoodbyeDPI" (Türkiye'de
   `/panel yetkili` → Kanal Ayarla, lig kartı → Kanallar.
 - Token/ayar hatasında bot 10 sn'de bir değil **5 dakikada bir** dener (çıkış kodu 78); `.env` düzeltilince kendi kendine bağlanır.
 
+## DNS çalışmıyorsa (git fetch / Discord hataları)
+
+Belirti: `deploy.log`'da sürekli `git fetch basarisiz (kod 128)`, Discord istekleri "remote name could not be resolved" ya da
+`internal network error`. Sebep: **GoodbyeDPI tüm DNS isteklerini kendi üst sunucusuna yönlendirir**; o sunucu cevap vermezse
+sunucuda DNS tamamen ölür (2026-09-26'da `77.88.8.8:1253` böyle öldü).
+
+Teşhis (servis kapalıyken DNS çalışıyorsa sebep budur):
+```
+Stop-Service GoodbyeDPI; nslookup discord.com 8.8.8.8; Start-Service GoodbyeDPI
+```
+Çözüm — DNS yönlendirmesini kaldır (Windows'un kendi DNS'i 8.8.8.8 kullanılır, DPI atlatma kalır):
+```
+Set-ItemProperty -Path 'HKLM:SYSTEMCurrentControlSetServicesGoodbyeDPI' -Name ImagePath -Value 'C:Toolsgoodbyedpi-0.2.3rc3-turkey_64goodbyedpi.exe -5 --set-ttl 5'
+Restart-Service GoodbyeDPI; ipconfig /flushdns; nslookup discord.com
+```
+DNS yine hijack edilirse `C:Toolsgoodbyedpi-0.2.3rc3-turkey` altındaki `*_alternative*` hazır ayarlarındaki başka bir
+`--dns-addr` değeriyle denenir.
+
 ## Kurallar
 
 - Sunucu çalışırken Mac/Windows'ta botu **başlatma** (aynı token, iki bağlantı birbirini düşürür).
