@@ -125,8 +125,9 @@ bot aynı anda yalnızca bir makinede çalışır.
   **Maç konuları (2026-09-20):** hafta açılınca saat kanalında her maç için "H{n} · A vs B" thread'i (`match_scheduling.thread_id`);
   teklif, erteleme talebi, rakip gelmedi ve kapanış mesajları oraya düşer ("DM'deki anlaşma geçersiz"). Hükmen/erteleme/süre doldu →
   arşiv; anlaşılan maç açık kalır. Hafta kapanınca hepsi arşivlenir. Konu açılamazsa (izin) kanala yazılır.
-  **Karşılıklı erteleme:** Ertele → rakibe sorulur (`postpone_requested_*`); Kabul → iki tarafın da hakkı düşmez; Red ya da 1 saat
-  cevapsız (ya da süre bitimi) → tek taraflı (hak düşer). Talep beklerken başka işlem yapılamaz.
+  **Erteleme talebi:** Ertele → rakibe sorulur (`postpone_requested_*`); Kabul → maç hemen ertelenir; Red ya da 1 saat cevapsız (ya da
+  süre bitimi) → yine ertelenir. **Erteleme hakkı her durumda talebi AÇAN takımdan düşer** (kullanıcı kararı 2026-09-26;
+  `resolveMutualPostpone` da `team_rights_used`'a yazar). Talep beklerken başka işlem yapılamaz.
   **Rakip gelmedi:** kesin saat (`kickoffAt` = süre günü 20:00 + dakika) + 10 dk sonra (TPL kural 1.4), sonuç bildirilmemişse kaptan paneli/konudan
   "Rakip Gelmedi" + oda ekran görüntüsü (zorunlu) → konuya kart (rakip "Geldik / İtiraz", yetkili "Hükmen Onayla / Reddet") →
   onayda rakip hükmen 3-0 (hak düşmez, `noshow_claims`). **Yetkili geri alma:** konunun kapanış mesajında "Hükmeni Geri Al" /

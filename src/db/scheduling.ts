@@ -358,7 +358,7 @@ export function setForfeitResultMessage(db: Database, matchId: number, messageId
   db.prepare("UPDATE match_scheduling SET result_message_id = ? WHERE match_id = ?").run(messageId, matchId);
 }
 
-/** Karşılıklı erteleme talebi (yalnızca açık maç, bekleyen talep yokken). */
+/** Erteleme talebi rakibe sorulur (yalnızca açık maç, bekleyen talep yokken). Hak, sonuç ne olursa olsun talebi açandan düşer. */
 export function requestPostpone(db: Database, matchId: number, teamId: number, by: string, now: Date): boolean {
   const r = db
     .prepare(
@@ -386,9 +386,16 @@ export function resolveMutualPostpone(db: Database, matchId: number, acceptedBy:
   db.exec("BEGIN");
   try {
     const m = db
-      .prepare("SELECT round, COALESCE(play_round, round) AS play_round FROM matches WHERE id = ? AND status = 'scheduled'")
-      .get(matchId) as { round: number; play_round: number } | undefined;
+      .prepare("SELECT league_id, half, round, COALESCE(play_round, round) AS play_round FROM matches WHERE id = ? AND status = 'scheduled'")
+      .get(matchId) as { league_id: number; half: 1 | 2; round: number; play_round: number } | undefined;
     if (!m || m.play_round > m.round) {
+      db.exec("ROLLBACK");
+      return false;
+    }
+    const req = db
+      .prepare("SELECT postpone_requested_by AS team_id, postpone_requested_user AS user_id FROM match_scheduling WHERE match_id = ? AND status = 'open' AND postpone_requested_by IS NOT NULL")
+      .get(matchId) as { team_id: number; user_id: string | null } | undefined;
+    if (!req) {
       db.exec("ROLLBACK");
       return false;
     }
@@ -403,6 +410,10 @@ export function resolveMutualPostpone(db: Database, matchId: number, acceptedBy:
       return false;
     }
     db.prepare("UPDATE matches SET play_round = ? WHERE id = ?").run(m.play_round + 1, matchId);
+    // Hak, rakip kabul etse de talebi AÇAN takımdan düşer (kullanıcı kararı 2026-09-26).
+    db.prepare("INSERT INTO team_rights_used (league_id, team_id, match_id, half, kind, used_by) VALUES (?, ?, ?, ?, 'ertele', ?)").run(
+      m.league_id, req.team_id, matchId, m.half, req.user_id ?? acceptedBy,
+    );
     db.exec("COMMIT");
     return true;
   } catch (err) {

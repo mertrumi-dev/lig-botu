@@ -148,7 +148,7 @@ export function statusLine(v: MatchView): string {
       if (s.postponeRequestedBy !== null) {
         const req = teamOf(v, s.postponeRequestedBy);
         const until = new Date(new Date(s.postponeRequestedAt ?? s.deadlineAt).getTime() + POSTPONE_REQUEST_TTL_MS);
-        return `⏸️ **${req.name}** karşılıklı erteleme istedi — rakip ${time(until, TimestampStyles.ShortTime)}'e kadar Kabul/Red demeli (cevapsız → tek taraflı erteleme, hak düşer)`;
+        return `⏸️ **${req.name}** erteleme istedi (kendi erteleme hakkından düşer) — rakip ${time(until, TimestampStyles.ShortTime)}'e kadar Kabul/Red demeli; cevapsız kalırsa maç yine ertelenir`;
       }
       const last = latestProposal(v);
       if (!last) return `⏳ Henüz teklif yok · süre ${time(new Date(s.deadlineAt), TimestampStyles.ShortTime)}`;
@@ -363,9 +363,10 @@ export function buildPostponeConfirm(v: MatchView, myTeamId: number) {
     .setTitle("⏸️ Erteleme isteyeceksin — emin misin?")
     .setDescription(
       [
-        `**${opp.name}** kaptanlarına sorulur: **kabul ederse** maç karşılıklı ertelenir ve **kimsenin hakkı düşmez**; **reddederse ya da 1 saat cevap vermezse** maç senin tarafından ertelenmiş sayılır ve erteleme hakkın düşer.`,
+        `**${opp.name}** kaptanlarına sorulur: **kabul ederse** maç hemen ertelenir; **reddederse ya da ${Math.round(POSTPONE_REQUEST_TTL_MS / 60_000)} dk cevap vermezse** yine ertelenir.`,
+        "⚠️ Her iki durumda da **erteleme hakkı senden düşer** — talebi açan takım hakkını kullanmış sayılır.",
         "Maç sıradaki haftaya kayar; o hafta iki maçın olur ve ertelenen maç **tekrar ertelenemez**.",
-        `Bu devre erteleme hakkın: **${POSTPONE_RIGHTS_PER_HALF - r.postponeUsed}**/${POSTPONE_RIGHTS_PER_HALF}.`,
+        `Bu devre erteleme hakkın: **${POSTPONE_RIGHTS_PER_HALF - r.postponeUsed}**/${POSTPONE_RIGHTS_PER_HALF} → kullanırsan **${POSTPONE_RIGHTS_PER_HALF - r.postponeUsed - 1}** kalır.`,
       ].join("\n"),
     )
     .setFooter({ text: FOOTER });
@@ -385,8 +386,8 @@ export function buildPostponeRequestMessage(v: MatchView, requesterTeamId: numbe
     .setDescription(
       [
         `**${req.name}** maçı sıradaki haftaya ertelemek istiyor.`,
-        `**${opp.name}** kaptanları: **Kabul Et** → karşılıklı erteleme, kimsenin hakkı düşmez · **Reddet** → ${req.name} tek taraflı erteler (kendi hakkı düşer).`,
-        `⏱️ ${time(until, TimestampStyles.ShortTime)}'e kadar cevap gelmezse tek taraflı erteleme sayılır.`,
+        `**${opp.name}** kaptanları: **Kabul Et** → maç hemen ertelenir · **Reddet** → yine ertelenir, beklemeden. Her durumda erteleme hakkı **${req.name}** takımından düşer.`,
+        `⏱️ ${time(until, TimestampStyles.ShortTime)}'e kadar cevap gelmezse maç yine ertelenir.`,
       ].join("\n"),
     )
     .setFooter({ text: FOOTER })

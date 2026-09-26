@@ -307,7 +307,7 @@ async function handlePostponeAnswer(interaction: ButtonInteraction<"cached">, ct
     const w = await postDailyMatch(ctx, interaction.guild, fresh, { kind: "postponed", byTeamName: "iki takım (karşılıklı)" });
     if (w) log.warn("Günün maçları yazılamadı", { matchId, warning: w });
     await closeProposalMessage(interaction.guild, fresh);
-    await interaction.message.edit({ components: [], embeds: [ui.success("Karşılıklı erteleme kabul edildi", `**${fresh.home.name} - ${fresh.away.name}** sıradaki haftaya kaydı; kimsenin erteleme hakkı düşmedi. Ertelenen maç tekrar ertelenemez.`)] }).catch(() => null);
+    await interaction.message.edit({ components: [], embeds: [ui.success("Erteleme kabul edildi", `**${fresh.home.name} - ${fresh.away.name}** sıradaki haftaya kaydı; **${requester.name}** takımının erteleme hakkı düştü. Ertelenen maç tekrar ertelenemez.`)] }).catch(() => null);
     await finishMatchThread(ctx, interaction.guild, matchId);
     await audit(ctx, interaction.guild, { action: "Maç karşılıklı ertelendi", actorId: interaction.user.id, lines: [`**Lig:** ${fresh.leagueName} · ${fresh.match.round}. hafta → ${fresh.match.playRound}. hafta`, `**Maç:** ${fresh.home.name} - ${fresh.away.name} · talep: ${requester.name}`] });
     return;

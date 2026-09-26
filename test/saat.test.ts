@@ -305,7 +305,7 @@ describe("saat ayarlama deposu", () => {
     assert.equal(findMatchById(db, m.id)!.status, "played");
   });
 
-  it("karşılıklı erteleme: talep → kabul → hak düşmez; talep yalnızca açık maçta ve bir kez", () => {
+  it("erteleme talebi: kabulde de hak TALEBİ AÇAN takımdan düşer; talep yalnızca açık maçta ve bir kez", () => {
     const m = match();
     assert.equal(requestPostpone(db, m.id, m.homeTeamId, "capA", NOW), true);
     assert.equal(requestPostpone(db, m.id, m.awayTeamId, "capB", NOW), false, "bekleyen talep varken ikincisi olmaz");
@@ -315,8 +315,8 @@ describe("saat ayarlama deposu", () => {
     assert.equal(s.status, "postponed");
     assert.equal(s.resolvedTeamId, m.homeTeamId);
     assert.equal(findMatchById(db, m.id)!.playRound, 2);
-    assert.equal(rightsUsed(db, leagueId, m.homeTeamId, 1, "ertele"), 0, "karşılıklı: hak düşmez");
-    assert.equal(rightsUsed(db, leagueId, m.awayTeamId, 1, "ertele"), 0);
+    assert.equal(rightsUsed(db, leagueId, m.homeTeamId, 1, "ertele"), 1, "kabul edilse de talebi açanın hakkı düşer");
+    assert.equal(rightsUsed(db, leagueId, m.awayTeamId, 1, "ertele"), 0, "kabul eden taraftan düşmez");
     // Yetkili geri alır (asıl hafta hâlâ açık)
     assert.equal(undoPostpone(db, m.id, true), true);
     assert.deepEqual([findMatchById(db, m.id)!.playRound, findScheduling(db, m.id)!.status], [1, "open"]);

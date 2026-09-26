@@ -102,8 +102,9 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - **Onayı geri al / geç onay:** yetkili onaylı sonuç kartındaki **Onayı Geri Al** ile bildirimi yeniden bekletir (maç puan tablosundan
   düşer), skoru düzeltip yeniden onaylar; sonuç kanalındaki mesaj düzenlenir. Haftası kapanmış bir sonuç sonradan onaylanırsa o
   haftanın krallık görselleri yeniden atılır.
-- **Maç konuları, karşılıklı erteleme, rakip gelmedi:** her maç için saat kanalında konu (thread) açılır; teklifler orada. Ertele
-  → rakibe sorulur (kabul: hak düşmez; red/1 saat: tek taraflı). Kesin saatten 10 dk sonra gelmeyen rakibe karşı oda ekran görüntüsüyle
+- **Maç konuları, erteleme, rakip gelmedi:** her maç için saat kanalında konu (thread) açılır; teklifler orada. Ertele
+  → rakibe sorulur (kabul: hemen ertelenir; red ya da 1 saat cevapsızlık: yine ertelenir). **Erteleme hakkı her durumda talebi açan
+  takımdan düşer.** Kesin saatten 10 dk sonra gelmeyen rakibe karşı oda ekran görüntüsüyle
   "Rakip Gelmedi" → yetkili onaylarsa 3-0 hükmen. Yetkili konudan hükmeni/ertelemeyi geri alabilir; lig kartında Telafi Günü ve
   "şimdi işlet/at/hesapla" araçları. Taraflar anlaşamazsa yetkili konudaki **Saat Ata (yetkili)** ile saati doğrudan belirler
   (kaptan teklifleri yerine geçer; günün maçlarına "saat yetkili tarafından belirlendi" notuyla düşer).
