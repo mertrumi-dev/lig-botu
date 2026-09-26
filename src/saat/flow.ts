@@ -32,10 +32,8 @@ import { log } from "../logger.ts";
 import { postResultMessage } from "../mac/post.ts";
 import { loadMatchView } from "./state.ts";
 import { decideSettlement } from "./time.ts";
+import { proposalPayload, resolvedProposalPayload, supersededProposalPayload, type CardPayload } from "./images.ts";
 import {
-  buildProposalMessage,
-  buildResolvedProposalMessage,
-  buildSupersededProposalMessage,
   teamOf,
   type DailyKind,
   type MatchView,
@@ -79,13 +77,13 @@ export async function sendToMatch(ctx: AppContext, guild: Guild, v: MatchView, p
 /** Yeni teklif: eski teklif mesajının butonları kalkar, yenisi rakip kaptanlar etiketlenerek maçın konusuna atılır. */
 export async function sendProposalMessage(ctx: AppContext, guild: Guild, previous: MatchView, v: MatchView, proposal: Proposal, extendedTo: Date | null): Promise<string | null> {
   const prevProposal = previous.proposals.at(-1);
-  if (prevProposal) await editProposalMessage(guild, previous, buildSupersededProposalMessage(previous, prevProposal));
-  const r = await sendToMatch(ctx, guild, v, buildProposalMessage(v, proposal, extendedTo));
+  if (prevProposal) await editProposalMessage(guild, previous, await supersededProposalPayload(ctx, previous, prevProposal));
+  const r = await sendToMatch(ctx, guild, v, await proposalPayload(ctx, v, proposal, extendedTo));
   if (r.message) setSchedulingMessage(ctx.db, v.match.id, r.message.channelId, r.message.id);
   return r.warning;
 }
 
-async function editProposalMessage(guild: Guild, v: MatchView, payload: ReturnType<typeof buildResolvedProposalMessage>): Promise<void> {
+async function editProposalMessage(guild: Guild, v: MatchView, payload: CardPayload): Promise<void> {
   const { messageChannelId, messageId } = v.scheduling;
   if (!messageChannelId || !messageId) return;
   try {
@@ -99,8 +97,9 @@ async function editProposalMessage(guild: Guild, v: MatchView, payload: ReturnTy
 }
 
 /** Karara bağlanan maç: son teklif mesajı sonuç satırıyla güncellenir (butonsuz). `v` güncel durum olmalı. */
-export async function closeProposalMessage(guild: Guild, v: MatchView): Promise<void> {
-  await editProposalMessage(guild, v, buildResolvedProposalMessage(v));
+export async function closeProposalMessage(ctx: AppContext, guild: Guild, v: MatchView): Promise<void> {
+  if (!v.scheduling.messageId) return;
+  await editProposalMessage(guild, v, await resolvedProposalPayload(ctx, v));
 }
 
 /** Karar sonrası konuya kapanış: hükmen / erteleme / süre doldu → arşiv; anlaşma → açık kalır (rakip gelmedi için). */
@@ -122,7 +121,7 @@ export async function postForfeitResult(ctx: AppContext, guild: Guild, matchId: 
   const m = findMatchById(ctx.db, matchId);
   if (!m || m.homeScore === null || m.awayScore === null) return "Hükmen skoru bulunamadı; sonuç yayınlanmadı.";
   const league = findLeagueById(ctx.db, m.leagueId);
-  const r = await postResultMessage(ctx, guild, league?.resultsChannelId ?? null, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note: "Hükmen" });
+  const r = await postResultMessage(ctx, guild, league?.resultsChannelId ?? null, { leagueId: m.leagueId, round: m.round, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note: "Hükmen" });
   if (r.messageId) setForfeitResultMessage(ctx.db, matchId, r.messageId);
   return r.warning;
 }
@@ -150,7 +149,7 @@ export async function applyUnilateralPostpone(ctx: AppContext, guild: Guild, mat
   log.info("Maç ertelendi (tek taraflı)", { matchId, teamId, by, reason, playRound: v.match.playRound });
   const w = await postDailyMatch(ctx, guild, v, { kind: "postponed", byTeamName: teamOf(v, teamId).name });
   if (w) log.warn("Günün maçları yazılamadı", { matchId, warning: w });
-  await closeProposalMessage(guild, v);
+  await closeProposalMessage(ctx, guild, v);
   await finishMatchThread(ctx, guild, matchId);
   return true;
 }
@@ -176,7 +175,7 @@ export async function applyAuto(ctx: AppContext, guild: Guild, matchId: number, 
   log.info("Maç saati otomatik belirlendi (ortası)", { matchId, timeMin });
   const w = await postDailyMatch(ctx, guild, v, { kind: "time", timeMin, auto: true });
   if (w) log.warn("Günün maçları yazılamadı", { matchId, warning: w });
-  await closeProposalMessage(guild, v);
+  await closeProposalMessage(ctx, guild, v);
   await finishMatchThread(ctx, guild, matchId);
 }
 
@@ -188,7 +187,7 @@ export async function applyStaffTime(ctx: AppContext, guild: Guild, matchId: num
   log.info("Maç saati yetkili tarafından atandı", { matchId, timeMin, by });
   const w = await postDailyMatch(ctx, guild, v, { kind: "time", timeMin, auto: false, staff: true });
   if (w) log.warn("Günün maçları yazılamadı", { matchId, warning: w });
-  await closeProposalMessage(guild, v);
+  await closeProposalMessage(ctx, guild, v);
   await closeMatchThread(ctx, guild, v, false);
   return { ok: true, warning: w };
 }
@@ -224,7 +223,7 @@ async function settleOne(ctx: AppContext, guild: Guild, matchId: number, reason:
   const w = await postForfeitResult(ctx, guild, matchId);
   if (w) log.warn("Hükmen sonucu yayınlanamadı", { matchId, warning: w });
   const fresh = loadMatchView(ctx, matchId);
-  if (fresh) await closeProposalMessage(guild, fresh);
+  if (fresh) await closeProposalMessage(ctx, guild, fresh);
   await finishMatchThread(ctx, guild, matchId);
   await afterForfeit(ctx, guild, matchId, decision.loserTeamId);
 }

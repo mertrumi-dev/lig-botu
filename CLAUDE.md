@@ -93,8 +93,10 @@ bot aynı anda yalnızca bir makinede çalışır.
   **Kanal mesajları görsel (kullanıcı kararı 2026-09-26: "yönetim/yetkili panelleri hariç her şey görsel"):** günün maçları kartı
   (`src/gorsel/macgunu.ts`: iki logo + ad, ortada saat ya da ERTELENDİ, altta iki kadro), saat ayarlama başladı, transfer dönemi
   açıldı/kapandı, transfer ve fesih kartları (onayda ayrıca "RESMİ TRANSFER" görseli) (`src/gorsel/duyuru.ts`; veri `src/saat/daily.ts`, `src/transfer/images.ts`). Mesajda kısa
-  metin satırı + etiketler + butonlar aynen kalır; görsel çizilemezse eski yazılı kart gider. Yetkili panelleri, onay kartları ve maç
-  konusu içindeki teklif/erteleme yazışmaları yazılı kalır. Duyurular da görsel (sezon takımları, isim/logo, takım geçir; `lig/announce.ts`). ELO/Ranked da görsel (`src/gorsel/rekabet.ts`,
+  metin satırı + etiketler + butonlar aynen kalır; görsel çizilemezse eski yazılı kart gider. Yetkili panelleri ve onay kartları yazılı kalır.
+  **Maç sonucu ve maç konusu mesajları da görsel** (kullanıcı kararı 2026-09-26: "tıklananlar hariç bot yazı atmasın"): ortak iskelet
+  `src/gorsel/mackart.ts` (iki logo + ad, ortada skor / saat / ERTELENDİ / hükmen skoru, altta G/A/CS tabloları, durum şeridi ya da maddeler);
+  sonuç `mac/post.ts`, konu mesajları (açılış, teklif, eski teklif, karar, erteleme talebi ve cevabı, rakip gelmedi, kapanış) `saat/images.ts`. Duyurular da görsel (sezon takımları, isim/logo, takım geçir; `lig/announce.ts`). ELO/Ranked da görsel (`src/gorsel/rekabet.ts`,
   veri `src/elo/images.ts`): Rush kuyruğu, Ranked paneli, lobi kartı, maç kartı (takımlar Kırmızı/Mavi, host, oda/şifre), kesin sonuç
   (puan değişimi + SS ayrı ek), iptal, liderlik (Rush ilk 15, Ranked mod başına ilk 10), ceza, `/elo` ve `/rank`. Sonuç onay kartı yazılı kalır.
 - **Maç sonucu:** yalnızca kaptan (C1/C2) bildirir — panel/fikstür mesajındaki buton, o haftaki kendi maçı otomatik. Tek form: skor +
@@ -104,7 +106,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   maç puan tablosuna işlenir ve **maç sonuçları kanalına** skor + KK + istatistikler + görüntüler düşer. Süre: 01:59 — 02:00'de
   sıradaki hafta atılırken bildirilmemiş maç 0-0 biter, o haftanın girişleri kapanır; bekleyen bildirim onayı bekler. Onay ve sonuç
   kanalları lige özel (lig kartı → Kanallar). Test: `seed:test -- --kaptan ID1,ID2` gerçek kullanıcıları sırayla test takımlarının C1'i yapar.
-- **Sonuç kanalı formatı** (kullanıcının elle yazdığı format, embed değil): `Ev <emoji> 3 – 1 <emoji> Dep`, boş satır, takım başına
+- **Sonuç kanalı formatı** (2026-09-26'dan beri asıl içerik görsel + tek skor satırı; aşağıdaki yazılı format görsel çizilemezse yedek; kullanıcının elle yazdığı format, embed değil): `Ev <emoji> 3 – 1 <emoji> Dep`, boş satır, takım başına
   `<emoji> | Oyuncu ⚽⚽🅰️` satırları (KK satırı dahil), takımlar arası `– – – – – –`, altında TYL çizgi görseli (`renderDivider`).
   Ekran görüntüsü sonuç kanalına GİTMEZ. Hükmen ve süre sonu 0-0 maçlar da aynı formatta `( Hükmen )` / `( Sonuç bildirilmedi )` (hiç saat teklifi yapılmamışsa `( Saat önerisi yapılmadı )`).
   Takım emojisi: bot logodan sunucu emojisi oluşturur (İfadeleri Yönet izni gerekir; yoksa ad yalnız). Gol/asist/CS emojileri
@@ -197,13 +199,17 @@ bot aynı anda yalnızca bir makinede çalışır.
   `ranked_leaderboard_message_id`), cezalar (`elo_penalties.system/mode`; yasak yalnızca o sistemde), sezon sıfırlama
   (`elo_season_archive.system`), bugünkü maç sayacı (**günlük maç sınırı YOK** — kullanıcı kararı 2026-09-26: eski ELO botunun premium kısıtıydı, bizde yok), kartlar (`/elo` yalnızca Rush, `/rank` yalnızca Ranked), yetkili paneli satırları
   (ELO: Panellerini Kur / Ceza / Sezonunu Sıfırla; Ranked: aynı üçlü). Ranked metinlerinde "ELO" denmez (puan / seviye). Ortak: puan
-  formülü (her modun kendi puanı `elo_ratings`, herkes **1000**; gerçek Elo, takım ortalaması, K=32, ilk 10 maç K=48, en az ±1; seviye
+  formülü (**puan ORTAK** — kullanıcı kararı 2026-09-26 "elo ve rank puanı aynı, eş ilerler": tek satır `elo_ratings` mode=`RATING_MODE` ('rush'),
+  migration 31 eskileri arşivleyip sıfırladı; herkes **1000**; gerçek Elo, takım ortalaması, K=32, ilk 10 maç K=48, en az ±1; seviye
   Lv1–Lv10 `LEVEL_THRESHOLDS`), maç konusu/sonuç onay akışı ve "oyuncu aynı anda tek kuyruk / lobi / açık maç" kuralı (iki sistemde
   birden maç oynanamaz; `checkEligible`). Kanal boşsa ilgili özellik kapalı.
   **Rush (ELO):** yetkili paneli → **ELO Panellerini Kur** (ana yönetici) → Rush kuyruk kanalına sabit mesaj
   (Kaleci / Hücum olarak gir, çık; canlı liste; `guild_settings.elo_queue_message_id`). 8 kişi + tam 2 kaleci → `balancedTeams`
-  (her takımda 1 kaleci, puan ortalaması en yakın) → ELO maç kanalında "Rush · Maç #N" konusu: takımlar, rastgele host (oda **TYL RUSH** /
-  şifre **TYL**), 10 dk lobi, 7 dk tek yarı, altın gol. **Sonuç Bildir** (maçtaki oyuncu; skor + SS zorunlu, beraberlik yok) → onay
+  (her takımda 1 kaleci, puan ortalaması en yakın) → ELO maç kanalında "Rush · Maç #N" konusu: takımlar, rastgele oda kurucu (odayı `HOST_SETUP_MIN` 5 dk
+  içinde kurmak zorunda, kurmazsa yetkili Ceza verir), oda adı maça özel **TYL #N**, şifre rastgele 3 hane (açık maçlarda tekrar etmez,
+  `elo_matches.room_password`), 10 dk lobi, süre `MODES[mode]` (ELO 7 dk tek yarı; Ranked 1v1 2×3, 2v2 2×4, 3v3 2×5, 4v4 2×7), altın gol.
+  Kullanıcı arayüzünde "Rush" adı yok, yalnızca **ELO** (iç anahtar `rush` kaldı). Kuyruk: kaleci olarak giren sıradan çıkmadan hücuma
+  geçemez (tersi de); 8 kişi doluyken (1 kaleci + 7 hücum) gelen kaleci son giren hücumu çıkarıp yerine girer. **Sonuç Bildir** (maçtaki oyuncu; skor + SS zorunlu, beraberlik yok) → onay
   kartı: **Onayla / İtiraz** (maçtaki oyuncular), **Kesinleştir Kırmızı/Mavi** ve **Maçı İptal Et** (yetkili). Bildirenin rakibinden
   2 onay ya da 10 dk itirazsız → otomatik kesinleşir (scheduler `runEloTicks`, her dakika); itiraz varsa yalnızca yetkili karar verir.
   Kesinleşince puanlar tek işlemde (`elo_match_players.rating_before/after`, seri, en iyi), sonuç kartı (SS'li) konuya + SİSTEMİN sonuç

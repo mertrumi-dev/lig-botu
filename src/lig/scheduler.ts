@@ -63,7 +63,7 @@ async function announceDecided(ctx: AppContext, guild: Guild, leagueId: number, 
   for (const m of listMatchesPlayedIn(ctx.db, leagueId, playRound)) {
     if (!wasScheduled.has(m.id) || m.status === "scheduled" || m.homeScore === null || m.awayScore === null) continue;
     const text = note === "unreported" ? unreportedNote(findScheduling(ctx.db, m.id), listProposals(ctx.db, m.id).length) : note;
-    const r = await postResultMessage(ctx, guild, resultsChannelId, { homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note: text });
+    const r = await postResultMessage(ctx, guild, resultsChannelId, { leagueId: m.leagueId, round: m.round, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note: text });
     if (r.warning) log.warn("Otomatik sonuç yayınlanamadı", { leagueId, matchId: m.id, warning: r.warning });
   }
 }

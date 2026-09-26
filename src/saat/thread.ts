@@ -7,7 +7,8 @@ import { listOpenScheduling, setSchedulingThread } from "../db/scheduling.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { loadMatchView } from "./state.ts";
-import { buildThreadClosing, buildThreadOpening, type MatchView } from "./view.ts";
+import { threadClosingPayload, threadOpeningPayload } from "./images.ts";
+import type { MatchView } from "./view.ts";
 
 /** Hafta açılınca: o haftanın açık maçları için konu açar (varsa atlar). */
 export async function openMatchThreads(ctx: AppContext, guild: Guild, leagueId: number, playRound: number): Promise<void> {
@@ -31,7 +32,7 @@ export async function openMatchThreads(ctx: AppContext, guild: Guild, leagueId: 
         reason: `Maç konusu (${playRound}. hafta)`,
       });
       setSchedulingThread(ctx.db, s.matchId, thread.id);
-      await thread.send(buildThreadOpening(v));
+      await thread.send(await threadOpeningPayload(ctx, v));
     } catch (err) {
       log.warn("Maç konusu açılamadı (kanal izinleri: Konu Oluştur / Konularda Mesaj Gönder)", { err, matchId: s.matchId });
     }
@@ -68,7 +69,7 @@ export async function closeMatchThread(ctx: AppContext, guild: Guild, v: MatchVi
     const thread = await guild.channels.fetch(v.scheduling.threadId);
     if (!thread?.isThread()) return;
     if (thread.archived) await thread.setArchived(false).catch(() => null);
-    await thread.send(buildThreadClosing(v));
+    await thread.send(await threadClosingPayload(ctx, v));
     if (archive) await thread.setArchived(true).catch(() => null);
   } catch (err) {
     log.warn("Maç konusu kapatılamadı", { err, matchId: v.match.id });

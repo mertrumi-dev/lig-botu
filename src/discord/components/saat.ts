@@ -19,6 +19,7 @@ import { getGuildSettings } from "../../db/settings.ts";
 import { closeMatchThread } from "../../saat/thread.ts";
 import { FORFEIT_RIGHTS_PER_HALF, FORFEIT_SCORE, POSTPONE_RIGHTS_PER_HALF } from "../../lig/validation.ts";
 import { log } from "../../logger.ts";
+import { noShowPayload, postponeAnsweredPayload, postponeRequestPayload } from "../../saat/images.ts";
 import { afterForfeit, applyAuto, applyStaffTime, applyUnilateralPostpone, closeProposalMessage, deleteForfeitResult, finishMatchThread, postDailyMatch, postForfeitResult, sendProposalMessage, sendToMatch } from "../../saat/flow.ts";
 import { loadMatchView, loadTeamViews } from "../../saat/state.ts";
 import { EXTEND_BY_MS, EXTEND_WITHIN_MS, NOSHOW_WAIT_MIN, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, formatTime, middleTime, parseTimeOption } from "../../saat/time.ts";
@@ -28,10 +29,8 @@ import {
   SAAT_IDS,
   buildCaptainPanel,
   buildForfeitConfirm,
-  buildNoShowMessage,
   buildNoShowModal,
   buildPostponeConfirm,
-  buildPostponeRequestMessage,
   buildStaffTimeModal,
   buildTimeModal,
   noShowAvailable,
@@ -209,7 +208,7 @@ async function handleAccept(interaction: ButtonInteraction<"cached">, ctx: AppCo
   const view = loadMatchView(ctx, matchId)!;
   log.info("Saat teklifi kabul edildi", { matchId, teamId: acting.cap.teamId, timeMin: accepted.timeMin, by: interaction.user.id });
   const warning = await postDailyMatch(ctx, interaction.guild, view, { kind: "time", timeMin: accepted.timeMin, auto: false });
-  await closeProposalMessage(interaction.guild, view);
+  await closeProposalMessage(ctx, interaction.guild, view);
   const done = ui.success(`Maç saati kesinleşti: ${formatTime(accepted.timeMin)}`, `**${view.home.name} - ${view.away.name}** günün maçlarına yazıldı.`);
   await interaction.editReply({ embeds: [withWarnings(done, warning ? [warning] : [])] });
 }
@@ -240,7 +239,7 @@ async function handleForfeit(interaction: ButtonInteraction<"cached">, ctx: AppC
   const opp = opponentOf(view, acting.cap.teamId);
   log.info("Hükmen verildi", { matchId, teamId: me.id, by: interaction.user.id });
   const warning = await postForfeitResult(ctx, interaction.guild, matchId);
-  await closeProposalMessage(interaction.guild, view);
+  await closeProposalMessage(ctx, interaction.guild, view);
   await afterForfeit(ctx, interaction.guild, matchId, me.id);
   const done = ui.success("Hükmen verildi", `**${opp.name} ${FORFEIT_SCORE} - 0 ${me.name}** sonuç kanalına yazıldı.`);
   await interaction.editReply({ embeds: [withWarnings(done, warning ? [warning] : [])] });
@@ -283,7 +282,7 @@ async function handlePostpone(interaction: ButtonInteraction<"cached">, ctx: App
   const me = teamOf(view, acting.cap.teamId);
   const until = new Date(now.getTime() + POSTPONE_REQUEST_TTL_MS);
   log.info("Erteleme talebi açıldı", { matchId, teamId: me.id, by: interaction.user.id });
-  const r = await sendToMatch(ctx, interaction.guild, view, buildPostponeRequestMessage(view, me.id, until));
+  const r = await sendToMatch(ctx, interaction.guild, view, await postponeRequestPayload(ctx, view, me.id, until));
   const done = ui.success("Erteleme talebi gönderildi", `**${opponentOf(view, me.id).name}** kaptanları ${time(until, TimestampStyles.ShortTime)}'e kadar Kabul/Red der. Kabul ederse kimsenin hakkı düşmez; red ya da cevapsızlıkta maç senin tarafından ertelenmiş sayılır (hakkın düşer).`);
   await interaction.editReply({ embeds: [withWarnings(done, r.warning ? [r.warning] : [])] });
 }
@@ -306,15 +305,15 @@ async function handlePostponeAnswer(interaction: ButtonInteraction<"cached">, ct
     log.info("Maç karşılıklı ertelendi", { matchId, requester: requester.id, acceptedBy: interaction.user.id, playRound: fresh.match.playRound });
     const w = await postDailyMatch(ctx, interaction.guild, fresh, { kind: "postponed", byTeamName: "iki takım (karşılıklı)" });
     if (w) log.warn("Günün maçları yazılamadı", { matchId, warning: w });
-    await closeProposalMessage(interaction.guild, fresh);
-    await interaction.message.edit({ components: [], embeds: [ui.success("Erteleme kabul edildi", `**${fresh.home.name} - ${fresh.away.name}** sıradaki haftaya kaydı; **${requester.name}** takımının erteleme hakkı düştü. Ertelenen maç tekrar ertelenemez.`)] }).catch(() => null);
+    await closeProposalMessage(ctx, interaction.guild, fresh);
+    await interaction.message.edit(await postponeAnsweredPayload(ctx, fresh, requester.id, true)).catch(() => null);
     await finishMatchThread(ctx, interaction.guild, matchId);
     await audit(ctx, interaction.guild, { action: "Maç karşılıklı ertelendi", actorId: interaction.user.id, lines: [`**Lig:** ${fresh.leagueName} · ${fresh.match.round}. hafta → ${fresh.match.playRound}. hafta`, `**Maç:** ${fresh.home.name} - ${fresh.away.name} · talep: ${requester.name}`] });
     return;
   }
   const ok = await applyUnilateralPostpone(ctx, interaction.guild, matchId, requester.id, view.scheduling.postponeRequestedUser ?? "?", "rakip reddetti");
   if (!ok) return void (await interaction.followUp({ ...msg.info("Talep az önce kapanmış"), ...EPHEMERAL }));
-  await interaction.message.edit({ components: [], embeds: [ui.warning("Erteleme talebi reddedildi", `**${requester.name}** maçı tek taraflı erteledi (erteleme hakkı düştü); maç sıradaki haftaya kaydı.`)] }).catch(() => null);
+  await interaction.message.edit(await postponeAnsweredPayload(ctx, view, requester.id, false)).catch(() => null);
   await audit(ctx, interaction.guild, { action: "Maç ertelendi (talep reddedildi, tek taraflı)", actorId: interaction.user.id, lines: [`**Maç:** ${view.home.name} - ${view.away.name} · erteleyen: **${requester.name}**`] });
 }
 
@@ -365,8 +364,8 @@ async function handleNoShowForm(interaction: ModalSubmitInteraction<"cached">, c
   }
   const view = loadMatchView(ctx, matchId)!;
   log.info("Rakip gelmedi talebi açıldı", { claimId: claim.id, matchId, teamId: acting.cap.teamId, by: interaction.user.id });
-  const payload = buildNoShowMessage(view, claim);
-  const r = await sendToMatch(ctx, interaction.guild, view, { ...payload, files: [new AttachmentBuilder(uploadAbsolutePath(ctx.config.dataDir, saved.relativePath))] });
+  const payload = await noShowPayload(ctx, view, claim);
+  const r = await sendToMatch(ctx, interaction.guild, view, { ...payload, files: [...payload.files, new AttachmentBuilder(uploadAbsolutePath(ctx.config.dataDir, saved.relativePath))] });
   if (r.message) setClaimMessage(ctx.db, claim.id, r.message.id);
   const opp = opponentOf(view, acting.cap.teamId);
   const done = ui.success("Talep açıldı", `**${opp.name}** kaptanları etiketlendi; yetkili ekran görüntüsüne bakıp karar verir. Onaylanırsa **${opp.name}** hükmen kaybeder (${FORFEIT_SCORE}-0).`);
@@ -379,8 +378,11 @@ async function editClaimMessage(interaction: ButtonInteraction<"cached">, ctx: A
   const view = claim ? loadMatchView(ctx, claim.matchId) : null;
   if (!claim || !view) return;
   try {
-    const payload = buildNoShowMessage(view, claim);
-    await interaction.message.edit({ embeds: payload.embeds, components: payload.components });
+    // Kart görseli değişir, oda ekran görüntüsü (kanıt) ekte kalır.
+    const payload = await noShowPayload(ctx, view, claim);
+    const cardNames = new Set(payload.files.map((f) => f.name));
+    const keep = [...interaction.message.attachments.values()].filter((a) => !cardNames.has(a.name));
+    await interaction.message.edit({ content: payload.content, embeds: payload.embeds, components: payload.components, files: payload.files, attachments: keep });
   } catch (err) {
     log.warn("Rakip gelmedi kartı güncellenemedi", { err, claimId });
   }
