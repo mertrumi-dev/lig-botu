@@ -1,6 +1,6 @@
 # LİG BOTU — Claude Code çalışma notu
 
-Mamoball oyununun Discord üzerinden yürütülen **TYL** ligi (Türkiye Yüceler Ligi, 15. sezon) için Discord botu. Bot 2026-09-26'da TYL
+Mamoball oyununun Discord üzerinden yürütülen **TYL** ligi (Türkiye Yüceler Ligi; 1. sezondan başlar) için Discord botu. Bot 2026-09-26'da TYL
 sunucusunda (1343134947418046486) `TYL BOT` olarak çalışmaya başladı; tüm metinler TYL'dir. Kural kitabı ve mesaj biçimleri
 örnek alınan TPL liginden geldi — aşağıdaki "TPL" referansları o kaynağı gösterir, ürün adı değildir. Kullanıcı (Mert) ile sistemler tek tek
 kurulur; bir sistem Discord'da canlı doğrulanmadan sonrakine geçilmez. İki bilgisayar (Mac / Windows) aynı GitHub deposunu kullanır;
