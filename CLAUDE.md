@@ -143,7 +143,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   Şimdi At (onaylı), Krallığı Yeniden Hesapla.
 - **İstatistik / Krallık:** her gün fikstürle birlikte (ve son paylaşımda) **krallık kanalına** biten haftanın ONAYLI sonuçlarından:
   Gol / Asist / CS Kralı (sezon toplamı, ilk 3; şablon: gri bar oyuncu, kırmızı bar takım, daire sayı), **Maçın Adamı** (haftanın en çok
-  gol+asist+CS yapanı; eşitlikte gol → asist → CS; kurdele isim+takım, yuva profil resmi, daireler gol/asist/CS) ve **Haftanın Takımı**
+  gol+asist+CS yapanı; eşitlikte gol → asist → CS; "Haftanın Oyuncusu" kartı şablonsuz koddan çizilir: logo.png başlıkta + filigran, profil resmi, mevki, takım logosu, gol/asist/CS kartları) ve **Haftanın Takımı**
   (mevki başına 2: ilk 4 sahada, 4 yedek soldaki şeritlerde; kaleci CS → gol → asist, diğerleri gol+asist+CS → gol → asist; mevkisiz ya da
   istatistiksiz oyuncu giremez). Veri yoksa görsel atılmaz. Şablonlar `assets/brand/*-sablon.jpg`; koordinatlar `src/istatistik/image.ts`.
   Onay bekleyen bildirimlerin istatistikleri o günün görsellerine girmez (sonuç sistemiyle aynı mantık). 4v4: takım ilk 4 + yedekler.

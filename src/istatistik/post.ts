@@ -6,6 +6,7 @@
 import { AttachmentBuilder, type Guild, type MessageCreateOptions } from "discord.js";
 import type { League } from "../db/leagues.ts";
 import { getSeasonById } from "../db/seasons.ts";
+import { findApplicationById } from "../db/teams.ts";
 import type { AppContext } from "../discord/types.ts";
 import { POSITIONS, POSITION_KEYS } from "../kayit/positions.ts";
 import { log } from "../logger.ts";
@@ -79,11 +80,19 @@ export async function postKings(ctx: AppContext, guild: Guild, league: League, p
   const mvp = playerOfWeek(week);
   if (mvp) {
     try {
-      const png = await renderMvpImage({ seasonNumber, player: mvp, avatarPath: uploadAbsolutePath(ctx.config.dataDir, mvp.avatarPath) });
+      const teamLogo = findApplicationById(ctx.db, mvp.teamId)?.logoPath ?? null;
+      const png = await renderMvpImage({
+        seasonNumber,
+        round: playedRound,
+        leagueName: league.name,
+        player: mvp,
+        avatarPath: uploadAbsolutePath(ctx.config.dataDir, mvp.avatarPath),
+        teamLogoPath: teamLogo ? uploadAbsolutePath(ctx.config.dataDir, teamLogo) : null,
+      });
       const target = await channelFor(league.potwChannelId, "Haftanın oyuncusu");
       await target.send({
         content: `⭐ **${playedRound}. Haftanın Adamı:** ${line(mvp)} — ${mvp.goals} gol · ${mvp.assists} asist · ${mvp.cleanSheets} CS${lateNote}`,
-        files: [new AttachmentBuilder(png, { name: "macin-adami.png" })],
+        files: [new AttachmentBuilder(png, { name: "haftanin-oyuncusu.png" })],
       });
     } catch (err) {
       log.error("Krallık: maçın adamı gönderilemedi", { err, leagueId: league.id });
