@@ -9,6 +9,7 @@ import {
   channelMention,
   userMention,
   type ButtonInteraction,
+  type ModalSubmitFields,
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from "discord.js";
@@ -134,7 +135,7 @@ async function handleManageForm(interaction: ModalSubmitInteraction<"cached">, c
   }
 
   // Boş gönderim (hiçbir yetki seçilmedi) geçerlidir: kişinin tüm yetkileri alınır.
-  const selected = (interaction.fields.getStringSelectValues(YETKILI_FIELDS.permissions) ?? []).filter(isPermission);
+  const selected = optionalSelectValues(interaction.fields, YETKILI_FIELDS.permissions).filter(isPermission);
   const { added, removed } = setGrants(ctx.db, guildId, target.id, PERMISSION_KEYS, selected, interaction.user.id);
   const now = selected.length > 0 ? selected.map(permissionLabel).join("\n") : "— yetki yok";
 
@@ -197,6 +198,15 @@ function optionalText(interaction: ModalSubmitInteraction<"cached">, customId: s
   return interaction.fields.fields.has(customId) ? interaction.fields.getTextInputValue(customId).trim() : "";
 }
 
+/**
+ * İsteğe bağlı (en az 0) seçim menüsünün değerleri. Hiçbir şey seçilmeden gönderilirse Discord alanı ya da `values`'ı
+ * göndermeyebilir; discord.js o zaman `getStringSelectValues` içinde hata fırlatır ya da `undefined` döner. İkisi de "seçim yok".
+ */
+export function optionalSelectValues(fields: ModalSubmitFields, customId: string): readonly string[] {
+  if (!fields.fields.has(customId)) return [];
+  return fields.getStringSelectValues(customId) ?? [];
+}
+
 async function handlePlayerForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext): Promise<void> {
   // Takma ad ayarlama ağ işlemi; 3 sn sınırı için önce "bekle".
   await interaction.deferReply(EPHEMERAL);
@@ -219,7 +229,7 @@ async function handlePlayerForm(interaction: ModalSubmitInteraction<"cached">, c
 
   const rawName = optionalText(interaction, YETKILI_FIELDS.name);
   const rawId = optionalText(interaction, YETKILI_FIELDS.id);
-  const newPosition = parsePosition(interaction.fields.getStringSelectValues(YETKILI_FIELDS.position)[0]);
+  const newPosition = parsePosition(optionalSelectValues(interaction.fields, YETKILI_FIELDS.position)[0]);
   if (!rawName && !rawId && !newPosition) return void (await fail("Yeni isim, yeni ID ya da mevkiden en az birini gir."));
 
   let newName = player.gameName;

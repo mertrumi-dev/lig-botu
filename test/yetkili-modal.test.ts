@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ComponentType } from "discord.js";
+import { ComponentType, ModalSubmitFields } from "discord.js";
+import { optionalSelectValues } from "../src/discord/components/yetkili.ts";
 import {
   TEAM_PICKER_MAX,
   YETKILI_FIELDS,
@@ -161,5 +162,23 @@ describe("kanal ayarları formu (sunucu geneli: genel + ELO + Ranked)", () => {
     assert.ok(elo.length <= 5 && ranked.length <= 5, "Discord form sınırı");
     const row = buildChannelGroupChooser().components[0]!.toJSON();
     assert.deepEqual(row.components.map((c) => (c as { custom_id: string }).custom_id), ["yetkili:kanal:genel", "yetkili:kanal:elo", "yetkili:kanal:ranked"]);
+  });
+});
+
+describe("isteğe bağlı seçim menüsü gönderimi", () => {
+  const label = (component: Record<string, unknown>) => ({ type: ComponentType.Label, component });
+  // Kurucu tip tanımında private; Discord'dan gelen gönderimi taklit etmek için doğrudan çağırıyoruz.
+  const Fields = ModalSubmitFields as unknown as new (components: unknown[], resolved: null) => ModalSubmitFields;
+  it("seçim yapılmadan gönderilen form çökmez (alan yok ya da values yok → boş liste)", () => {
+    // Alan hiç gelmemiş: discord.js getStringSelectValues burada hata fırlatırdı ("Beklenmeyen hata").
+    const missing = new Fields([label({ type: ComponentType.TextInput, customId: YETKILI_FIELDS.name, value: "yeni" })], null);
+    assert.throws(() => missing.getStringSelectValues(YETKILI_FIELDS.position));
+    assert.deepEqual(optionalSelectValues(missing, YETKILI_FIELDS.position), []);
+    // Alan var ama values yok: eski kod `undefined[0]` ile çökerdi.
+    const noValues = new Fields([label({ type: ComponentType.StringSelect, customId: YETKILI_FIELDS.position })], null);
+    assert.deepEqual(optionalSelectValues(noValues, YETKILI_FIELDS.position), []);
+    // Normal seçim aynen okunur.
+    const chosen = new Fields([label({ type: ComponentType.StringSelect, customId: YETKILI_FIELDS.position, values: ["fw"] })], null);
+    assert.deepEqual(optionalSelectValues(chosen, YETKILI_FIELDS.position), ["fw"]);
   });
 });
