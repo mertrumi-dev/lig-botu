@@ -127,13 +127,13 @@ describe("krallık görselleri", () => {
     assert.equal(buf.toString("latin1", 1, 4), "PNG");
     return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
   }
-  it("şablon boyutunda PNG üretir (liderler, haftanın takımı) ve haftanın oyuncusu kartını üretir", async () => {
+  it("TYL görselleri beklenen boyutta PNG üretir (krallık, haftanın oyuncusu, haftanın takımı)", async () => {
     const rows = [P("onbirnumarayim", "fw", 12, 4), P("kohn", "fw", 9, 7), P("Çok Uzun Bir Oyuncu Adı Burada", "os", 5, 1, 0, "Uzun Takım Adı Deneme FC")];
-    assert.deepEqual(pngSize(await renderLeadersImage("goals", rows)), { w: 2048, h: 2573 });
-    assert.deepEqual(pngSize(await renderLeadersImage("assists", rows.slice(0, 1))), { w: 2048, h: 2578 });
-    assert.deepEqual(pngSize(await renderLeadersImage("cleanSheets", [])), { w: 2047, h: 2576 });
-    assert.deepEqual(pngSize(await renderMvpImage({ seasonNumber: 15, round: 3, leagueName: "1. Lig", player: rows[0]!, avatarPath: null, teamLogoPath: null })), { w: 1200, h: 1500 });
+    assert.deepEqual(pngSize(await renderLeadersImage("goals", rows, { leagueName: "1. Lig", seasonNumber: 1, chip: "1. LİG · 3. HAFTA SONU" })), { w: 1200, h: 1200 });
+    assert.deepEqual(pngSize(await renderLeadersImage("assists", rows.slice(0, 1))), { w: 1200, h: 1200 });
+    assert.deepEqual(pngSize(await renderLeadersImage("cleanSheets", [])), { w: 1200, h: 1200 });
+    assert.deepEqual(pngSize(await renderMvpImage({ seasonNumber: 1, round: 3, leagueName: "1. Lig", player: rows[0]!, avatarPath: null, teamLogoPath: null })), { w: 1200, h: 1500 });
     const team = teamOfWeek([P("ralsei", "gk", 0, 0, 1), P("Def", "def", 1, 2), P("Os", "os", 2, 3), P("Fw", "fw", 4, 1), P("Fw2", "fw", 2)]);
-    assert.deepEqual(pngSize(await renderTeamOfWeekImage({ seasonNumber: 15, team })), { w: 1600, h: 1382 });
+    assert.deepEqual(pngSize(await renderTeamOfWeekImage({ seasonNumber: 1, round: 3, leagueName: "1. Lig", team })), { w: 1200, h: 1500 });
   });
 });

@@ -4,8 +4,8 @@
 
 import { AttachmentBuilder, PermissionFlagsBits, type Guild } from "discord.js";
 import { existsSync, statSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import type { AppContext } from "../discord/types.ts";
+import { renderDivider } from "../gorsel/tyl.ts";
 import { getGuildSettings, type GuildSettings } from "../db/settings.ts";
 import type { StatRow } from "../db/reports.ts";
 import { findApplicationById, setTeamEmojiId, type TeamApplication } from "../db/teams.ts";
@@ -13,7 +13,6 @@ import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { DEFAULT_EMOJIS, formatResultMessage, type ResultEmojis } from "./format.ts";
 
-const DIVIDER = fileURLToPath(new URL("../../assets/brand/sonuc-cizgi.png", import.meta.url));
 const EMOJI_MAX_BYTES = 256 * 1024; // Discord emoji sınırı
 
 export function resultEmojis(settings: GuildSettings): ResultEmojis {
@@ -90,7 +89,7 @@ export async function postResultMessage(ctx: AppContext, guild: Guild, resultsCh
       emojis: resultEmojis(settings),
       ...(m.note ? { note: m.note } : {}),
     });
-    const files = existsSync(DIVIDER) ? [new AttachmentBuilder(DIVIDER, { name: "tpl-cizgi.png" })] : [];
+    const files = [new AttachmentBuilder(renderDivider(), { name: "tyl-cizgi.png" })];
     if (editMessageId) {
       const existing = await channel.messages.fetch(editMessageId).catch(() => null);
       if (existing) {

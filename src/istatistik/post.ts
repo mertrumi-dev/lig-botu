@@ -34,6 +34,17 @@ async function sendableChannel(guild: Guild, id: string | null): Promise<Sendabl
   }
 }
 
+/** Krallık görselleri için profil resmi / takım logosu yollarını DATA_DIR'e göre çözer. */
+export function imagePaths(ctx: AppContext): { avatarPath: (p: PlayerTotals) => string | null; teamLogoPath: (teamId: number) => string | null } {
+  return {
+    avatarPath: (p) => (p.avatarPath ? uploadAbsolutePath(ctx.config.dataDir, p.avatarPath) : null),
+    teamLogoPath: (teamId) => {
+      const logo = findApplicationById(ctx.db, teamId)?.logoPath;
+      return logo ? uploadAbsolutePath(ctx.config.dataDir, logo) : null;
+    },
+  };
+}
+
 /** Krallık kanalına günün görsellerini atar; uyarı metinlerini döner (boş → sorun yok). `late`: geç onay sonrası yeniden hesap. */
 export async function postKings(ctx: AppContext, guild: Guild, league: League, playedRound: number, opts: { late?: boolean } = {}): Promise<string[]> {
   const lateNote = opts.late ? ` · 🔁 geç onay sonrası güncellendi` : "";
@@ -45,6 +56,7 @@ export async function postKings(ctx: AppContext, guild: Guild, league: League, p
   }
   const seasonNumber = getSeasonById(ctx.db, league.seasonId)?.number ?? 0;
   const warnings: string[] = [];
+  const paths = imagePaths(ctx);
 
   const kings = await sendableChannel(guild, league.kingsChannelId);
   if (!kings) return ["Krallık kanalı bulunamadı ya da bot yazamıyor."];
@@ -64,7 +76,7 @@ export async function postKings(ctx: AppContext, guild: Guild, league: League, p
     for (const kind of ["goals", "assists", "cleanSheets"] as const) {
       const rows = leaders(totals, kind, 3);
       if (rows.length === 0) continue;
-      files.push(new AttachmentBuilder(await renderLeadersImage(kind, rows), { name: LEADER_FILE[kind] }));
+      files.push(new AttachmentBuilder(await renderLeadersImage(kind, rows, { ...paths, leagueName: league.name, seasonNumber, chip: `${league.name.toLocaleUpperCase("tr-TR")} · ${playedRound}. HAFTA SONU` }), { name: LEADER_FILE[kind] }));
       captions.push(`${LEADER_LABEL[kind]}: ${line(rows[0]!)} — ${rows[0]![kind]}`);
     }
     if (files.length > 0) {
@@ -80,14 +92,13 @@ export async function postKings(ctx: AppContext, guild: Guild, league: League, p
   const mvp = playerOfWeek(week);
   if (mvp) {
     try {
-      const teamLogo = findApplicationById(ctx.db, mvp.teamId)?.logoPath ?? null;
       const png = await renderMvpImage({
         seasonNumber,
         round: playedRound,
         leagueName: league.name,
         player: mvp,
-        avatarPath: uploadAbsolutePath(ctx.config.dataDir, mvp.avatarPath),
-        teamLogoPath: teamLogo ? uploadAbsolutePath(ctx.config.dataDir, teamLogo) : null,
+        avatarPath: paths.avatarPath(mvp),
+        teamLogoPath: paths.teamLogoPath(mvp.teamId),
       });
       const target = await channelFor(league.potwChannelId, "Haftanın oyuncusu");
       await target.send({
@@ -102,7 +113,7 @@ export async function postKings(ctx: AppContext, guild: Guild, league: League, p
   const team = teamOfWeek(week);
   if (hasAnyone(team)) {
     try {
-      const png = await renderTeamOfWeekImage({ seasonNumber, team });
+      const png = await renderTeamOfWeekImage({ ...paths, seasonNumber, round: playedRound, leagueName: league.name, team });
       const lines = POSITION_KEYS.map((p) => `${POSITIONS[p].short}: ${line(team.starters[p])} · yedek: ${line(team.subs[p])}`);
       const missing = week.filter((p) => p.position === null).length;
       const target = await channelFor(league.totwChannelId, "Haftanın takımı");

@@ -12,6 +12,7 @@ import { findApplicationById } from "../db/teams.ts";
 import type { AppContext } from "../discord/types.ts";
 import { UI_COLORS } from "../discord/ui.ts";
 import { renderLeadersImage } from "../istatistik/image.ts";
+import { imagePaths } from "../istatistik/post.ts";
 import { leaders, playerOfWeek, teamOfWeek } from "../istatistik/rank.ts";
 import { leagueTotals, roundTotals, type PlayerTotals } from "../istatistik/stats.ts";
 import { POSITIONS, POSITION_KEYS, type Position } from "../kayit/positions.ts";
@@ -209,7 +210,7 @@ export async function postSeasonSummary(ctx: AppContext, guild: Guild, league: L
         const files: AttachmentBuilder[] = [];
         for (const kind of ["goals", "assists", "cleanSheets"] as const) {
           const rows = leaders(totals, kind, 3);
-          if (rows.length > 0) files.push(new AttachmentBuilder(await renderLeadersImage(kind, rows), { name: `final-${kind}.png` }));
+          if (rows.length > 0) files.push(new AttachmentBuilder(await renderLeadersImage(kind, rows, { ...imagePaths(ctx), leagueName: league.name, seasonNumber: archive.seasonNumber, chip: "SEZON FİNALİ" }), { name: `final-${kind}.png` }));
         }
         if (files.length > 0) await channel.send({ content: `👑 **Sezon ${archive.seasonNumber} — ${league.name} final kralları**`, files });
       }

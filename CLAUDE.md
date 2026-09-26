@@ -87,7 +87,9 @@ bot aynı anda yalnızca bir makinede çalışır.
   "Takımı Kapat / Yok Say" kartı (`team_alerts`). Takım kapatılınca C1/C2'ye sonraki sezon kaptanlık yasağı
   (`players.captain_ban_until_season`; başvuru formu reddeder, oyuncu olabilir). **Canlı puan durumu:** puan kanalında sabit mesaj
   (`leagues.live_standings_message_id`), her onay/geri alma/hükmen/kapatma ve günlük paylaşımda yeniden çizilir.
-- Fikstür/puan tablosu görselleri kullanıcının el şablonları (assets/brand) üzerine çizilir; fikstür yalnızca hafta hafta atılır.
+- **Görseller (TYL tasarımı, 2026-09-26):** fikstür, puan tablosu, krallık, haftanın oyuncusu/takımı ve sonuç çizgisi şablon dosyası
+  olmadan koddan çizilir; ortak stil `src/gorsel/tyl.ts` (siyah zemin, kırmızı paneller, Saira Condensed, logo `assets/brand/logo.png`).
+  Logo değişince tüm görseller kendiliğinden uyar. Fikstür yalnızca hafta hafta atılır.
 - **Maç sonucu:** yalnızca kaptan (C1/C2) bildirir — panel/fikstür mesajındaki buton, o haftaki kendi maçı otomatik. Tek form: skor +
   iki yarının ekran görüntüsü (zorunlu) + KK videoları (0-10). Bildirim hemen **maç sonuç onay kanalına** düşer (kaptanlar + yetkililer);
   rakip kaptanlar etiketlenir. Her kaptan kendi kadrosundan oyuncu başına gol/asist/CS girer (sınırsız satır, isteğe bağlı), **Tamam** der;
@@ -96,7 +98,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   sıradaki hafta atılırken bildirilmemiş maç 0-0 biter, o haftanın girişleri kapanır; bekleyen bildirim onayı bekler. Onay ve sonuç
   kanalları lige özel (lig kartı → Kanallar). Test: `seed:test -- --kaptan ID1,ID2` gerçek kullanıcıları sırayla test takımlarının C1'i yapar.
 - **Sonuç kanalı formatı** (kullanıcının elle yazdığı format, embed değil): `Ev <emoji> 3 – 1 <emoji> Dep`, boş satır, takım başına
-  `<emoji> | Oyuncu ⚽⚽🅰️` satırları (KK satırı dahil), takımlar arası `– – – – – –`, altında `assets/brand/sonuc-cizgi.png`.
+  `<emoji> | Oyuncu ⚽⚽🅰️` satırları (KK satırı dahil), takımlar arası `– – – – – –`, altında TYL çizgi görseli (`renderDivider`).
   Ekran görüntüsü sonuç kanalına GİTMEZ. Hükmen ve süre sonu 0-0 maçlar da aynı formatta `( Hükmen )` / `( Sonuç bildirilmedi )` (hiç saat teklifi yapılmamışsa `( Saat önerisi yapılmadı )`).
   Takım emojisi: bot logodan sunucu emojisi oluşturur (İfadeleri Yönet izni gerekir; yoksa ad yalnız). Gol/asist/CS emojileri
   `/ayar emoji` ile (varsayılan ⚽ 🅰️ 🧤). KK videoları skor formunda değil, ayrı isteğe bağlı buton.
@@ -145,7 +147,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   Gol / Asist / CS Kralı (sezon toplamı, ilk 3; şablon: gri bar oyuncu, kırmızı bar takım, daire sayı), **Maçın Adamı** (haftanın en çok
   gol+asist+CS yapanı; eşitlikte gol → asist → CS; "Haftanın Oyuncusu" kartı şablonsuz koddan çizilir: logo.png başlıkta + filigran, profil resmi, mevki, takım logosu, gol/asist/CS kartları) ve **Haftanın Takımı**
   (mevki başına 2: ilk 4 sahada, 4 yedek soldaki şeritlerde; kaleci CS → gol → asist, diğerleri gol+asist+CS → gol → asist; mevkisiz ya da
-  istatistiksiz oyuncu giremez). Veri yoksa görsel atılmaz. Şablonlar `assets/brand/*-sablon.jpg`; koordinatlar `src/istatistik/image.ts`.
+  istatistiksiz oyuncu giremez). Veri yoksa görsel atılmaz. Çizim `src/istatistik/image.ts`.
   Onay bekleyen bildirimlerin istatistikleri o günün görsellerine girmez (sonuç sistemiyle aynı mantık). 4v4: takım ilk 4 + yedekler.
   **Kanallar (2026-09-20):** lig kartı → Kanallar → Krallık kanalları: krallık (zorunlu) + isteğe bağlı haftanın oyuncusu
   (`leagues.potw_channel_id`) ve haftanın takımı (`leagues.totw_channel_id`) kanalları (TPL'deki ayrı kanallar); boşsa hepsi krallık kanalına.
