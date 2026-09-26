@@ -16,7 +16,7 @@ import {
 import { unlink } from "node:fs/promises";
 import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, findById, updateIdentity, updatePosition } from "../../db/players.ts";
 import { parsePosition, positionLabel } from "../../kayit/positions.ts";
-import { getCurrentSeason } from "../../db/seasons.ts";
+import { getCurrentSeason, getSeasonById } from "../../db/seasons.ts";
 import { getGuildSettings, setGuildSetting } from "../../db/settings.ts";
 import { hasGrant, listGrants, setGrants } from "../../db/staff.ts";
 import {
@@ -31,7 +31,7 @@ import {
   type TeamApplication,
 } from "../../db/teams.ts";
 import { imageExtension } from "../../kayit/validation.ts";
-import { buildTeamRenamedAnnouncement, logoFile, postAnnouncement } from "../../lig/announce.ts";
+import { logoFile, postAnnouncement, teamRenamedPayload } from "../../lig/announce.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { buildTeamStaffEmbed, type TeamDecisionInfo } from "../../takim/staffMessage.ts";
 import { LOGO_MAX_BYTES, teamNameKey, validateLogo, validateTeamName } from "../../takim/validation.ts";
@@ -585,13 +585,14 @@ async function handleTeamIdentityForm(interaction: ModalSubmitInteraction<"cache
       setTeamEmojiId(ctx.db, fresh.id, null);
     }
     const captains = getRoster(ctx.db, fresh.id).filter((m) => m.role !== "player").map((m) => m.discordUserId);
-    const logo = logoFile(ctx, fresh);
     const league = findLeagueForTeam(ctx.db, fresh.seasonId, fresh.id);
     const w = league
-      ? await postAnnouncement(ctx, interaction.guild, league, {
-          ...buildTeamRenamedAnnouncement(app.name, { name: fresh.name, roleId: fresh.roleId, captainIds: captains }, { name: nameChanged, logo: Boolean(newLogo) }, logo?.name ?? null),
-          files: logo ? [logo.file] : [],
-        })
+      ? await postAnnouncement(
+          ctx,
+          interaction.guild,
+          league,
+          await teamRenamedPayload(ctx, league.name, getSeasonById(ctx.db, fresh.seasonId)?.number ?? null, app.name, fresh, { name: fresh.name, roleId: fresh.roleId, captainIds: captains }, { name: nameChanged, logo: Boolean(newLogo) }),
+        )
       : "Takım bu sezon bir ligde değil; duyuru atılmadı.";
     if (w) warnings.push(w);
   }

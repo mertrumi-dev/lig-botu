@@ -85,3 +85,38 @@ describe("transfer kanalı mesajları (görsel + butonlar)", () => {
     assert.match(p.content ?? "", /<@u1>/);
   });
 });
+
+describe("duyuru kanalı görselleri", () => {
+  it("sezon takımları takım sayısıyla uzar; takım değişikliği tek ve iki takımla çizilir", async () => {
+    const { renderSeasonTeamsImage, renderTeamChangeImage } = await import("../src/gorsel/duyuru.ts");
+    const teams = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `T${i}`, logoPath: null, captains: i === 0 ? [] : ["a", "b"] }));
+    const small = pngSize(await renderSeasonTeamsImage({ leagueName: "1. Lig", seasonNumber: 1, teams: teams(3) }));
+    const big = pngSize(await renderSeasonTeamsImage({ leagueName: "1. Lig", seasonNumber: 1, teams: teams(10) }));
+    assert.ok(big.h > small.h);
+    const base = { leagueName: "1. Lig", seasonNumber: 1, title: "X", chip: "1. LİG", to: { name: "Yeni", logoPath: null }, headline: "h", lines: ["l"] };
+    assert.equal(pngSize(await renderTeamChangeImage({ ...base, from: null })).w, 1200);
+    assert.equal(pngSize(await renderTeamChangeImage({ ...base, from: { name: "Eski", logoPath: "/yok.png" } })).w, 1200);
+  });
+});
+
+describe("duyuru mesajları (görsel + etiketler)", () => {
+  it("sezon takımları: görsel + takım rolleri; takım geçir: görsel + kaptan etiketi", async () => {
+    const { seasonTeamsPayload, teamReplacedPayload } = await import("../src/lig/announce.ts");
+    const dir = mkdtempSync(join(tmpdir(), "lig-duyuru2-"));
+    const db = openDatabase(dir);
+    try {
+      const ctx = { db, config: { dataDir: dir } } as unknown as AppContext;
+      const p = await seasonTeamsPayload(ctx, "g", "1. Lig", 1, [{ id: 99, name: "A", roleId: "r1", captainIds: ["u1"] }, { id: 98, name: "B", roleId: null, captainIds: [] }]);
+      assert.equal(p.files?.length, 1);
+      assert.match(p.content ?? "", /<@&r1>/);
+      assert.match(p.content ?? "", /1\. Sezon Takımları/);
+      const app = (id: number, name: string) => ({ id, name, logoPath: "teams/yok.png" }) as never;
+      const r = await teamReplacedPayload(ctx, "1. Lig", 1, app(1, "Eski"), app(2, "Yeni"), { name: "Yeni", roleId: "r2", captainIds: ["c1"] });
+      assert.equal(r.files?.length, 1);
+      assert.match(r.content ?? "", /<@c1>.*<@&r2>/);
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

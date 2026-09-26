@@ -79,7 +79,7 @@ export interface ScheduleStartInput {
   readonly rules: readonly string[];
 }
 
-const MATCH_ROW_H = 96;
+const MATCH_ROW_H = 100;
 
 export async function renderScheduleStartImage(input: ScheduleStartInput): Promise<Buffer> {
   ensureFonts();
@@ -104,11 +104,19 @@ export async function renderScheduleStartImage(input: ScheduleStartInput): Promi
     text(ctx, m.home.name, 160, cy, { max: 330, weight: 700, px: 32, min: 20, color: C.white });
     await teamLogo(ctx, m.away, W - 76 - 68, cy - 34, 68, 68);
     text(ctx, m.away.name, W - 160, cy, { max: 330, weight: 700, px: 32, min: 20, color: C.white, align: "right" });
-    slant(ctx, W / 2 - 55, cy - 22, 110, 44, 12);
-    ctx.fillStyle = C.red;
-    ctx.fill();
-    text(ctx, "VS", W / 2, cy + 1, { max: 90, weight: 900, px: 30, color: C.white, align: "center" });
-    if (m.postponedFrom !== null) text(ctx, `ertelenen maç (${m.postponedFrom}. hafta)`, W / 2, cy + 36, { max: 300, weight: 600, px: 18, color: TONE.pending, align: "center" });
+    if (m.postponedFrom === null) {
+      slant(ctx, W / 2 - 55, cy - 22, 110, 44, 12);
+      ctx.fillStyle = C.red;
+      ctx.fill();
+      text(ctx, "VS", W / 2, cy + 1, { max: 90, weight: 900, px: 30, color: C.white, align: "center" });
+    } else {
+      // ertelenen maç: VS yerine sarı, iki satırlı etiket (okunaklı; kullanıcı geri bildirimi 2026-09-26)
+      slant(ctx, W / 2 - 110, cy - 32, 220, 64, 14);
+      ctx.fillStyle = TONE.pending;
+      ctx.fill();
+      text(ctx, "ERTELENEN MAÇ", W / 2, cy - 11, { max: 190, weight: 900, px: 26, color: C.bg, align: "center" });
+      text(ctx, `${m.postponedFrom}. HAFTADAN`, W / 2, cy + 15, { max: 190, weight: 700, px: 22, color: C.bg, align: "center" });
+    }
   }
   y += rows * MATCH_ROW_H + 30;
 
@@ -258,6 +266,108 @@ export async function renderMoveCardImage(input: MoveCardInput): Promise<Buffer>
   for (const [i, l] of input.lines.entries()) {
     text(ctx, l, W / 2, sy + 130 + i * 44, { max: W - 160, weight: 600, px: 28, min: 18, color: C.silver, align: "center" });
   }
+  footer(ctx, W, H, input.leagueName ?? "", input.seasonNumber);
+  return canvas.toBuffer("image/png");
+}
+
+// ---------------------------------------------------------------- Duyurular: sezon takımları, takım güncellemesi, takım geçir
+
+export interface SeasonTeam extends CardTeam {
+  /** Kaptan adları (C1, C2 sırasıyla) */
+  readonly captains: readonly string[];
+}
+
+export interface SeasonTeamsInput {
+  readonly leagueName: string;
+  readonly seasonNumber: number;
+  readonly teams: readonly SeasonTeam[];
+}
+
+const SEASON_COLS = 3;
+const SEASON_CELL_H = 300;
+
+export async function renderSeasonTeamsImage(input: SeasonTeamsInput): Promise<Buffer> {
+  ensureFonts();
+  const rows = Math.max(1, Math.ceil(input.teams.length / SEASON_COLS));
+  const H = 330 + 20 + rows * SEASON_CELL_H + 170;
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext("2d");
+  await background(ctx, W, H);
+  const y = (await header(ctx, W, { kicker: `${input.seasonNumber}. SEZON`, title: "TAKIMLARI", chip: `${upper(input.leagueName)} · ${input.teams.length} TAKIM` })) + 20;
+  const cellW = (W - 100 - (SEASON_COLS - 1) * 24) / SEASON_COLS;
+  for (const [i, t] of input.teams.entries()) {
+    const x = 50 + (i % SEASON_COLS) * (cellW + 24);
+    const top = y + Math.floor(i / SEASON_COLS) * SEASON_CELL_H;
+    chamfer(ctx, x, top, cellW, SEASON_CELL_H - 24, 22, "diag");
+    panel(ctx, top, SEASON_CELL_H - 24, { stroke: C.red, lineWidth: 2 });
+    await teamLogo(ctx, t, x + cellW / 2 - 75, top + 16, 150, 150);
+    text(ctx, upper(t.name), x + cellW / 2, top + 196, { max: cellW - 30, weight: 900, px: 36, min: 18, color: C.white, align: "center" });
+    const caps = t.captains.length > 0 ? t.captains.map((c, j) => `${j === 0 ? "C1" : "C2"} ${c}`).join(" · ") : "kaptan yok";
+    text(ctx, caps, x + cellW / 2, top + 240, { max: cellW - 30, weight: 600, px: 24, min: 14, color: C.silver, align: "center" });
+  }
+  footer(ctx, W, H, input.leagueName, input.seasonNumber);
+  return canvas.toBuffer("image/png");
+}
+
+export interface TeamChangeInput {
+  readonly leagueName: string | null;
+  readonly seasonNumber: number | null;
+  /** Başlık (ör. "TAKIM GÜNCELLEMESİ", "LİGE YENİ TAKIM") */
+  readonly title: string;
+  readonly chip: string;
+  /** Solda soluk gösterilen eski/kapanan takım (yoksa yeni takım ortada tek başına) */
+  readonly from: CardTeam | null;
+  readonly to: CardTeam;
+  /** Kırmızı şeritteki ana cümle */
+  readonly headline: string;
+  readonly lines: readonly string[];
+}
+
+export async function renderTeamChangeImage(input: TeamChangeInput): Promise<Buffer> {
+  ensureFonts();
+  const H = 330 + 420 + 120 + input.lines.length * 44 + 190;
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext("2d");
+  await background(ctx, W, H);
+  const top = (await header(ctx, W, { kicker: "TYL", title: input.title, chip: input.chip })) + 20;
+  const box = async (cx: number, team: CardTeam, faded: boolean, label: string) => {
+    ctx.save();
+    if (faded) ctx.globalAlpha = 0.45;
+    chamfer(ctx, cx - 135, top, 270, 270, 26);
+    panel(ctx, top, 270, { stroke: faded ? C.muted : C.red, lineWidth: 3 });
+    await teamLogo(ctx, team, cx - 115, top + 20, 230, 230);
+    text(ctx, upper(team.name), cx, top + 318, { max: 440, weight: 900, px: 46, min: 22, color: C.white, align: "center" });
+    ctx.restore();
+    text(ctx, label, cx, top + 366, { max: 440, weight: 600, px: 24, color: C.silver, align: "center" });
+  };
+  if (input.from) {
+    await box(280, input.from, true, "AYRILAN");
+    await box(W - 280, input.to, false, "YERİNE GELEN");
+    ctx.save();
+    ctx.translate(W / 2, top + 135);
+    ctx.fillStyle = C.red;
+    ctx.beginPath();
+    ctx.moveTo(-110, -22);
+    ctx.lineTo(40, -22);
+    ctx.lineTo(40, -52);
+    ctx.lineTo(110, 0);
+    ctx.lineTo(40, 52);
+    ctx.lineTo(40, 22);
+    ctx.lineTo(-110, 22);
+    ctx.closePath();
+    ctx.shadowColor = C.redGlow;
+    ctx.shadowBlur = 30;
+    ctx.fill();
+    ctx.restore();
+  } else {
+    await box(W / 2, input.to, false, "");
+  }
+  const sy = top + 410;
+  chamfer(ctx, 50, sy, W - 100, 90, 22, "diag");
+  ctx.fillStyle = C.red;
+  ctx.fill();
+  text(ctx, input.headline, W / 2, sy + 46, { max: W - 180, weight: 700, px: 36, min: 20, color: C.white, align: "center" });
+  for (const [i, l] of input.lines.entries()) text(ctx, l, W / 2, sy + 130 + i * 44, { max: W - 160, weight: 600, px: 28, min: 18, color: C.silver, align: "center" });
   footer(ctx, W, H, input.leagueName ?? "", input.seasonNumber);
   return canvas.toBuffer("image/png");
 }

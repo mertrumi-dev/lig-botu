@@ -74,7 +74,7 @@ function rosterPanel(ctx: SKRSContext2D, x: number, y: number, w: number, rows: 
       slant(ctx, bx, cy - 15, 56, 30, 8);
       ctx.fillStyle = C.red;
       ctx.fill();
-      text(ctx, p.role === "c1" ? "C" : "C2", bx + 28, cy + 1, { max: 48, weight: 900, px: 20, color: C.white, align: "center" });
+      text(ctx, p.role === "c1" ? "C1" : "C2", bx + 28, cy + 1, { max: 48, weight: 900, px: 20, color: C.white, align: "center" });
     }
   }
 }
