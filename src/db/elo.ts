@@ -5,7 +5,7 @@
 // birden maç oynanamaz); sonuç yalnızca 'open' maça bildirilir; kesinleşme tek işlemde puanları yazar.
 
 import type { Database } from "./index.ts";
-import { ALL_MODES, DAILY_MATCH_LIMIT, START_RATING, SYSTEMS, ratingDeltas, systemOf, type EloMode, type EloSystem, type Position, type RatedPlayer, type Team } from "../elo/rating.ts";
+import { ALL_MODES, START_RATING, SYSTEMS, ratingDeltas, systemOf, type EloMode, type EloSystem, type Position, type RatedPlayer, type Team } from "../elo/rating.ts";
 
 export interface EloRating {
   readonly playerId: number;
@@ -108,7 +108,7 @@ function toMatch(r: MatchRow): EloMatch {
 
 export class EloError extends Error {
   override readonly name = "EloError";
-  readonly code: "banned" | "in_queue" | "in_match" | "in_party" | "daily_limit" | "not_open" | "not_member" | "full" | "invalid";
+  readonly code: "banned" | "in_queue" | "in_match" | "in_party" | "not_open" | "not_member" | "full" | "invalid";
   constructor(code: EloError["code"], message: string) {
     super(message);
     this.code = code;
@@ -150,12 +150,13 @@ export function rankOf(db: Database, playerId: number, mode: EloMode): number | 
 
 /**
  * Yetkili cezası (sisteme bağlı): puan (negatif) `mode` puanından düşer (ELO'da her zaman rush); yasak yalnızca o sistemde geçer.
- * ELO yasağı Rush kuyruğundan düşürür; Ranked yasağı oyuncunun açık/arayan lobisini kapatır (lobi dağılır). Tek işlem.
+ * ELO yasağı Rush kuyruğundan düşürür; Ranked yasağı oyuncunun açık/arayan lobisini kapatır (lobi dağılır) — "eşleşme arayamama"
+ * cezası budur, `banHours` ile saat bazında verilir (ör. odaya gelmeyene 6 saat). Tek işlem.
  */
-export function addPenalty(db: Database, input: { playerId: number; system: EloSystem; mode?: EloMode; points: number; banDays: number; reason: string; issuedBy: string }): Penalty {
+export function addPenalty(db: Database, input: { playerId: number; system: EloSystem; mode?: EloMode; points: number; banHours: number; reason: string; issuedBy: string }): Penalty {
   const mode: EloMode = input.system === "elo" ? "rush" : (input.mode ?? "r4v4");
   if (systemOf(mode) !== input.system) throw new EloError("invalid", "Mod bu sisteme ait değil.");
-  const banUntil = input.banDays > 0 ? new Date(Date.now() + input.banDays * 86_400_000).toISOString() : null;
+  const banUntil = input.banHours > 0 ? new Date(Date.now() + input.banHours * 3_600_000).toISOString() : null;
   db.exec("BEGIN");
   try {
     ensureRating(db, input.playerId, mode);
@@ -186,7 +187,7 @@ export function banUntil(db: Database, playerId: number, system: EloSystem, now 
   return row.u;
 }
 
-/** Bugün (UTC gün) o sistemde oynanan/açılan maç sayısı (günlük limit sistem başına). */
+/** Bugün (UTC gün) o sistemde oynanan/açılan maç sayısı. Yalnızca bilgi amaçlı: günlük maç sınırı YOKTUR (kullanıcı kararı 2026-09-26). */
 export function matchesToday(db: Database, playerId: number, system: EloSystem, now = new Date()): number {
   const day = now.toISOString().slice(0, 10);
   const modes = SYSTEMS[system].modes;
@@ -201,7 +202,7 @@ export function openMatchOf(db: Database, playerId: number): EloMatch | null {
   return row ? toMatch(row) : null;
 }
 
-/** Kuyruğa / lobiye girmeye engel var mı? Yasak ve günlük limit sisteme özel; açık maç / başka kuyruk-lobi engeli sistemler arası (aynı anda tek maç). */
+/** Kuyruğa / lobiye girmeye engel var mı? Yasak sisteme özel; açık maç / başka kuyruk-lobi engeli sistemler arası (aynı anda tek maç). Günlük maç sınırı yok. */
 export function checkEligible(db: Database, playerId: number, system: EloSystem, opts: { allowQueue?: boolean; allowParty?: boolean } = {}, now = new Date()): void {
   const ban = banUntil(db, playerId, system, now);
   if (ban) throw new EloError("banned", `${SYSTEMS[system].label} yasağın var; bitiş: <t:${Math.floor(new Date(ban).getTime() / 1000)}:R>.`);
@@ -209,7 +210,6 @@ export function checkEligible(db: Database, playerId: number, system: EloSystem,
   if (open) throw new EloError("in_match", `Açık bir ${SYSTEMS[systemOf(open.mode)].label} maçın var (#${open.id}); önce sonucu kesinleşsin.`);
   if (!opts.allowQueue && db.prepare("SELECT 1 FROM elo_queue WHERE player_id = ?").get(playerId)) throw new EloError("in_queue", "Zaten bir kuyruktasın; önce çık.");
   if (!opts.allowParty && activePartyOf(db, playerId)) throw new EloError("in_party", "Zaten bir lobidesin; önce lobiden ayrıl.");
-  if (matchesToday(db, playerId, system, now) >= DAILY_MATCH_LIMIT) throw new EloError("daily_limit", `Günlük ${DAILY_MATCH_LIMIT} ${SYSTEMS[system].label} maçı limitine ulaştın.`);
 }
 
 // ---------------------------------------------------------------- Rush kuyruğu

@@ -60,7 +60,7 @@ export function systemChannels(settings: GuildSettings, system: EloSystem): { ma
     : { match: settings.rankedMatchChannelId, results: settings.rankedResultsChannelId, leaderboard: settings.rankedLeaderboardChannelId, leaderboardKey: "rankedLeaderboardMessageId" };
 }
 
-/** `/elo` ve `/rank` kartının verisi: sistemin modları, sıra, son maçlar, yasak ve günlük sayaç. */
+/** `/elo` ve `/rank` kartının verisi: sistemin modları, sıra, son maçlar, yasak ve bugünkü maç sayısı (sınır değil, bilgi). */
 export function profileView(ctx: AppContext, system: EloSystem, playerId: number): ProfileView {
   const modes = SYSTEMS[system].modes;
   return {

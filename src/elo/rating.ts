@@ -15,8 +15,6 @@ export const PLACEMENT_MATCHES = 10;
 /** Rush: kuyruk 8 kişi, tam 2 kaleci. */
 export const RUSH_SIZE = 8;
 export const RUSH_GOALKEEPERS = 2;
-/** Günlük maç limiti (TYL kuralı). */
-export const DAILY_MATCH_LIMIT = 50;
 /** Kuyrukta hareketsiz kalma süresi (düşürülür). */
 export const QUEUE_IDLE_MS = 60 * 60 * 1000;
 /** Sonuç bildirildikten sonra itiraz gelmezse kesinleşme süresi. */
@@ -30,13 +28,19 @@ export const MATCH_RANGE_START = 150;
 export const MATCH_RANGE_STEP = 100;
 export const MATCH_RANGE_MAX = 1000;
 
-export const MODES: Record<EloMode, { readonly label: string; readonly teamSize: number; readonly ranked: boolean }> = {
-  rush: { label: "Rush (4v4 solo)", teamSize: 4, ranked: false },
-  r1v1: { label: "Ranked 1v1", teamSize: 1, ranked: true },
-  r2v2: { label: "Ranked 2v2", teamSize: 2, ranked: true },
-  r3v3: { label: "Ranked 3v3", teamSize: 3, ranked: true },
-  r4v4: { label: "Ranked 4v4", teamSize: 4, ranked: true },
+/**
+ * Modlar. `scrim` = "Hazırlık Maçı" (kullanıcı kararı 2026-09-26): 4v4 eşleşmesi hazırlık maçı adıyla yapılır, puanı yine
+ * Ranked puanıdır. Buton ve başlıklarda `label`, kısa yerlerde `short` kullanılır.
+ */
+export const MODES: Record<EloMode, { readonly label: string; readonly short: string; readonly teamSize: number; readonly ranked: boolean; readonly scrim?: true }> = {
+  rush: { label: "Rush (4v4 solo)", short: "Rush", teamSize: 4, ranked: false },
+  r1v1: { label: "Ranked 1v1", short: "1v1", teamSize: 1, ranked: true },
+  r2v2: { label: "Ranked 2v2", short: "2v2", teamSize: 2, ranked: true },
+  r3v3: { label: "Ranked 3v3", short: "3v3", teamSize: 3, ranked: true },
+  r4v4: { label: "Hazırlık Maçı (4v4)", short: "Hazırlık 4v4", teamSize: 4, ranked: true, scrim: true },
 };
+/** Eşleşme bulunduktan sonra odaya gelmek için tanınan süre; sonrasında yetkili ceza verebilir. */
+export const SHOW_UP_MIN = 10;
 export const RANKED_MODES: readonly EloMode[] = ["r1v1", "r2v2", "r3v3", "r4v4"];
 export const ALL_MODES: readonly EloMode[] = ["rush", ...RANKED_MODES];
 

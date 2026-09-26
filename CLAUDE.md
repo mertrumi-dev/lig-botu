@@ -184,7 +184,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   lobi eşleşmesi). Ayrı olanlar: kanallar (ELO: Rush kuyruk / ELO maç / ELO sonuç / ELO liderlik; Ranked: lobi / Ranked maç / Ranked
   sonuç / Ranked liderlik — `guild_settings.elo_*` ve `ranked_*`), sonuç kartları, liderlik mesajları (`elo_leaderboard_message_id`,
   `ranked_leaderboard_message_id`), cezalar (`elo_penalties.system/mode`; yasak yalnızca o sistemde), sezon sıfırlama
-  (`elo_season_archive.system`), günlük 50 maç sayacı, kartlar (`/elo` yalnızca Rush, `/rank` yalnızca Ranked), yetkili paneli satırları
+  (`elo_season_archive.system`), bugünkü maç sayacı (**günlük maç sınırı YOK** — kullanıcı kararı 2026-09-26: eski ELO botunun premium kısıtıydı, bizde yok), kartlar (`/elo` yalnızca Rush, `/rank` yalnızca Ranked), yetkili paneli satırları
   (ELO: Panellerini Kur / Ceza / Sezonunu Sıfırla; Ranked: aynı üçlü). Ranked metinlerinde "ELO" denmez (puan / seviye). Ortak: puan
   formülü (her modun kendi puanı `elo_ratings`, herkes **1000**; gerçek Elo, takım ortalaması, K=32, ilk 10 maç K=48, en az ±1; seviye
   Lv1–Lv10 `LEVEL_THRESHOLDS`), maç konusu/sonuç onay akışı ve "oyuncu aynı anda tek kuyruk / lobi / açık maç" kuralı (iki sistemde
@@ -198,13 +198,18 @@ bot aynı anda yalnızca bir makinede çalışır.
   Kesinleşince puanlar tek işlemde (`elo_match_players.rating_before/after`, seri, en iyi), sonuç kartı (SS'li) konuya + SİSTEMİN sonuç
   kanalına, konu arşivlenir, sistemin liderlik tablosu yenilenir (ELO: Rush ilk 15; Ranked: mod başına ilk 10). Kuyrukta 60 dk
   hareketsiz → düşer. **Ranked:** yetkili paneli → **Ranked Panellerini Kur** → Ranked lobi kanalındaki panel → 1v1/2v2/3v3/4v4
-  **Lobi Kur** → form (takım arkadaşları kişi seçici; 1v1 davetsiz, hemen arar) → lobi kartı (Kabul Et · Eşleşme Ara [lider, herkes
+  **Lobi Kur** (kullanıcı kararı 2026-09-26: **1v1/2v2/3v3 rekabetçi**, **4v4 "Hazırlık Maçı"** adıyla ama puanı yine Ranked puanı —
+  `MODES[mode].scrim`; buton "4v4 Hazırlık Maçı") → form (takım arkadaşları kişi seçici; 1v1 davetsiz, hemen arar) → lobi kartı (Kabul Et · Eşleşme Ara [lider, herkes
   kabul edince] · Aramayı Durdur · Ayrıl/Kapat) → `searching` lobiler aynı modda puan farkı aralığında (150, dakikada +100, en fazla
   1000) en yakın çiftle eşleşir (`tryMatchParties`; anında + her dakika) → Ranked maç kanalında konu, aynı maç akışı (lobi lideri host);
-  kesinleşince/iptalde lobiler kapanır. **Cezalar:** **ELO Ceza** (oyuncu, puan [Rush], kuyruk yasağı 0/1/2/7 gün, sebep) → ELO sonuç
-  kanalına kart, yasaklı Rush kuyruğuna giremez/düşer; **Ranked Ceza** (oyuncu, **mod**, puan [o mod], lobi yasağı, sebep) → Ranked
+  kesinleşince/iptalde lobiler kapanır. **Cezalar:** **ELO Ceza** (oyuncu, puan [Rush], kuyruğa girme yasağı [saat bazlı], sebep) → ELO sonuç
+  kanalına kart, yasaklı Rush kuyruğuna giremez/düşer; **Ranked Ceza** (oyuncu, **mod**, puan [o mod], eşleşme arama yasağı, sebep) → Ranked
   sonuç kanalına kart, yasaklı lobi kuramaz/davet edilemez, açık lobisi dağılır. **ELO / Ranked Sezonunu Sıfırla** (ana yönetici,
-  onay adımı): yalnızca o sistemin modları arşivlenir ve 1000'e döner. `/elo` ve `/rank` kartları; kural kartında ayrı ELO ve Ranked satırı.
+  onay adımı): yalnızca o sistemin modları arşivlenir ve 1000'e döner. Yasak süreleri **saat** bazlı (`banHours`; `BAN_OPTIONS`: 1 saat,
+  6 saat, 1/3/7 gün) — odaya gelmeyene kısa "eşleşme arayamama" cezası verilebilsin diye. Eşleşme sonrası odaya gelme süresi
+  `SHOW_UP_MIN` (10 dk) maç kartında ve kural kartında yazar. `/elo` ve `/rank` kartları; kural kartında ELO, Ranked ve Hazırlık Maçı bölümleri.
+  **Profillerde rekabet:** `/profil` başlığında en iyi puan, "⚡ Rekabet — Rush / Ranked" alanında oynanmış modlar (puan, seviye, sıra,
+  G-M, en yüksek); `/takim` kadro bölümünde "⚡ Rush (ELO)" özeti (kadro ortalaması, en yüksek oyuncu).
 
 ## Sunucu (2026-09-18'den itibaren bot burada çalışır)
 

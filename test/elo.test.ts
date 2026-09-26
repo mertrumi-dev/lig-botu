@@ -169,7 +169,7 @@ describe("elo deposu", () => {
 
   it("ELO cezası: Rush puanı düşer, yasak yalnızca Rush kuyruğunu kapatır (Ranked etkilenmez)", () => {
     joinRushQueue(db, ids[0]!, "gk");
-    const pen = addPenalty(db, { playerId: ids[0]!, system: "elo", points: -50, banDays: 1, reason: "odadan çıktı", issuedBy: "staff" });
+    const pen = addPenalty(db, { playerId: ids[0]!, system: "elo", points: -50, banHours: 24, reason: "odadan çıktı", issuedBy: "staff" });
     assert.equal(pen.mode, "rush");
     assert.equal(getRating(db, ids[0]!, "rush").rating, 950);
     assert.equal(listQueue(db, "rush").length, 0);
@@ -182,7 +182,7 @@ describe("elo deposu", () => {
 
   it("Ranked cezası: seçilen modun puanı düşer, yasak lobiyi kapatır ve yeni lobiyi engeller; Rush etkilenmez", () => {
     const party = createParty(db, "r2v2", 2, ids[0]!, [ids[1]!]);
-    const pen = addPenalty(db, { playerId: ids[0]!, system: "ranked", mode: "r2v2", points: -30, banDays: 2, reason: "sabote", issuedBy: "staff" });
+    const pen = addPenalty(db, { playerId: ids[0]!, system: "ranked", mode: "r2v2", points: -30, banHours: 48, reason: "sabote", issuedBy: "staff" });
     assert.equal(getRating(db, ids[0]!, "r2v2").rating, 970);
     assert.equal(getRating(db, ids[0]!, "rush").rating, 1000, "Rush puanı ayrı");
     assert.equal(findParty(db, party.id)!.status, "closed", "yasaklı oyuncunun lobisi dağılır");
@@ -192,7 +192,7 @@ describe("elo deposu", () => {
     assert.throws(() => createParty(db, "r2v2", 2, ids[2]!, [ids[0]!]), (e: unknown) => e instanceof EloError && e.code === "banned", "davetli yasaklı");
     joinRushQueue(db, ids[0]!, "fw");
     assert.equal(listQueue(db, "rush").length, 1, "Ranked yasağı Rush kuyruğunu engellemez");
-    assert.throws(() => addPenalty(db, { playerId: ids[0]!, system: "ranked", mode: "rush", points: 0, banDays: 0, reason: "x", issuedBy: "s" }), (e: unknown) => e instanceof EloError && e.code === "invalid");
+    assert.throws(() => addPenalty(db, { playerId: ids[0]!, system: "ranked", mode: "rush", points: 0, banHours: 0, reason: "x", issuedBy: "s" }), (e: unknown) => e instanceof EloError && e.code === "invalid");
   });
 
   it("ranked lobi: davet, kabul, hazır, eşleşme arama, tek lobi kuralı, kapatma; 1v1 lobisi davetsiz", () => {

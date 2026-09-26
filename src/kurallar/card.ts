@@ -10,7 +10,7 @@ import type { AppContext } from "../discord/types.ts";
 import { UI_COLORS } from "../discord/ui.ts";
 import {
   CONFIRMS_TO_FINAL,
-  DAILY_MATCH_LIMIT,
+  SHOW_UP_MIN,
   K_FACTOR,
   K_PLACEMENT,
   LOBBY_WAIT_MIN,
@@ -291,10 +291,17 @@ function eloEmbed(): EmbedBuilder {
         ].join("\n"),
       },
       {
-        name: "🎯 Ranked (1v1 – 4v4)",
+        name: "🎯 Ranked (1v1 · 2v2 · 3v3)",
         value: [
           "Lobini kur, arkadaşlarını davet et, herkes kabul edince **Eşleşme Ara**. Bot aynı modda en yakın puanlı lobiyle eşleştirir.",
           `Eşleşme aralığı ±${MATCH_RANGE_START} puanla başlar, bekledikçe genişler. Her modun **kendi puanı ve seviyesi** vardır (Rush'a karışmaz). Kartın: \`/rank\``,
+        ].join("\n"),
+      },
+      {
+        name: "🤝 Hazırlık Maçı (4v4)",
+        value: [
+          "Takımların birbirini denemesi için **Hazırlık Maçı** adıyla yapılır; kurulumu ve akışı Ranked ile aynıdır.",
+          "Sonucu **Ranked puanına işler**: kazanan puan alır, kaybeden kaybeder. Yani hazırlık maçı da ciddiyetle oynanır.",
         ].join("\n"),
       },
       {
@@ -303,11 +310,16 @@ function eloEmbed(): EmbedBuilder {
       },
       {
         name: "📊 Puanlar",
-        value: `Herkes **${START_RATING}** puanla başlar; seviye **Lv1–Lv10**. Değişim gerçek Elo formülüyle: K=${K_FACTOR} (ilk ${PLACEMENT_MATCHES} maçta ${K_PLACEMENT}). Günlük **${DAILY_MATCH_LIMIT} maç** sınırı vardır (sistem başına).`,
+        value: `Herkes **${START_RATING}** puanla başlar; seviye **Lv1–Lv10**. Değişim gerçek Elo formülüyle: K=${K_FACTOR} (ilk ${PLACEMENT_MATCHES} maçta ${K_PLACEMENT}). **Günlük maç sınırı yoktur** — istediğin kadar oynayabilirsin.`,
       },
       {
         name: "⚠️ Cezalar",
-        value: "Odadan çıkmak, odaya gelmemek, kaleye geçmemek, sabote etmek: **−50 puan** ve **1-2 gün** kuyruk/lobi yasağı. Cezayı yetkili verir; ilgili sonuç kanalına yazılır.",
+        value: [
+          `**Eşleşme bulununca ${SHOW_UP_MIN} dk içinde odaya gelmek zorunludur.** Gelmeyeni ekran görüntüsüyle maç konusunda yetkiliye bildirin.`,
+          "Yetkilinin verebileceği cezalar: **puan cezası** (örn. −50) ve/veya **süreli yasak** — 1 saat, 6 saat, 1 gün, 3 gün, 7 gün.",
+          "Yasaklı oyuncu o sistemde **kuyruğa giremez / eşleşme arayamaz**, açık lobisi dağılır.",
+          "Ceza sebepleri: odaya gelmemek, maçı yarıda bırakmak, kaleye geçmemek, sabote etmek, oda adını/şifresini değiştirmek, sonucu yanlış bildirmek.",
+        ].join("\n"),
       },
     );
 }

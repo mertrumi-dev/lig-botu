@@ -16,6 +16,8 @@ import { leagueTotals, roundTotals } from "../istatistik/stats.ts";
 import { listArchives } from "../lig/archive.ts";
 import { computeStandings, type StandingRow } from "../lig/standings.ts";
 import { computeValue, type ValueInput } from "../deger/value.ts";
+import { getRating, rankOf } from "../db/elo.ts";
+import { ALL_MODES, type EloMode } from "../elo/rating.ts";
 
 export type ResultLetter = "G" | "B" | "M";
 
@@ -131,6 +133,16 @@ export interface PlayerTransferLine {
   readonly teamName: string;
 }
 
+export interface PlayerEloLine {
+  readonly mode: EloMode;
+  readonly rating: number;
+  readonly matches: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly best: number;
+  readonly rank: number | null;
+}
+
 export interface PlayerProfile {
   readonly player: Player;
   readonly current: {
@@ -153,6 +165,8 @@ export interface PlayerProfile {
   readonly teams: Array<{ readonly seasonNumber: number; readonly teamName: string; readonly role: MemberRole | null; readonly current: boolean }>;
   readonly transfers: PlayerTransferLine[];
   readonly honours: { readonly champion: number; readonly goals: number; readonly assists: number; readonly cleanSheets: number; readonly potw: number; readonly totw: number };
+  /** Rush ve Ranked puanları (maç oynanmamış modlar da listede; `rank` yalnızca maçı olanlarda dolu) */
+  readonly elo: PlayerEloLine[];
   /** Sezonluk piyasa değerleri (yeni sezon önce); `current` = güncel sezon (yoksa taban), `peak` = en yüksek */
   readonly values: { readonly current: number; readonly peak: number; readonly seasons: Array<{ readonly seasonNumber: number; readonly value: number; readonly input: ValueInput }> };
 }
@@ -366,7 +380,13 @@ export function loadPlayerProfile(db: Database, playerId: number, currentSeason:
   const currentValue = currentSeason ? (valueSeasons.find((v) => v.seasonNumber === currentSeason.number)?.value ?? computeValue({ position: player.position, matches: 0, won: 0, drawn: 0, goals: 0, assists: 0, cleanSheets: 0, potw: 0, totw: 0 })) : (valueSeasons[0]?.value ?? 0);
   const values = { current: currentValue, peak: Math.max(currentValue, ...valueSeasons.map((v) => v.value)), seasons: valueSeasons };
 
-  return { player, current, career, seasons, recentMatches: lines.slice(-8).reverse(), teams, transfers, honours, values };
+  // Rekabet: Rush ve Ranked puanları (sıra yalnızca maçı olanlarda).
+  const elo: PlayerEloLine[] = ALL_MODES.map((mode) => {
+    const r = getRating(db, playerId, mode);
+    return { mode, rating: r.rating, matches: r.matches, wins: r.wins, losses: r.losses, best: r.best, rank: rankOf(db, playerId, mode) };
+  });
+
+  return { player, current, career, seasons, recentMatches: lines.slice(-8).reverse(), teams, transfers, honours, elo, values };
 }
 
 /** Sezonun oyuncu değer sıralaması: bu sezon bir takımda olan onaylı oyuncular (Transfermarkt "en değerli oyuncular"). */
@@ -453,6 +473,8 @@ export interface TeamProfile {
   readonly allTimeScorers: Array<{ readonly name: string; readonly goals: number; readonly assists: number }>;
   /** Kadro toplam piyasa değeri (M €) */
   readonly squadValue: number;
+  /** Kadronun Rush (ELO) özeti: yalnızca maç oynamış oyuncular sayılır */
+  readonly squadElo: { readonly rated: number; readonly average: number | null; readonly best: { readonly name: string; readonly rating: number } | null };
 }
 
 function split(lines: readonly TeamMatchLine[]): TeamResultSplit {
@@ -574,11 +596,23 @@ export function loadTeamProfile(db: Database, teamId: number): TeamProfile | nul
       .all(...sameName) as Array<{ name: string; goals: number; assists: number }>
   ).map((r) => ({ name: r.name, goals: r.goals, assists: r.assists }));
 
+  // Kadronun Rush (ELO) özeti: yalnızca maç oynamış oyuncular.
+  const rated = rosterLines
+    .map((r) => ({ name: r.player.gameName, ...getRating(db, r.player.playerId, "rush" as EloMode) }))
+    .filter((r) => r.matches > 0);
+  const best = rated.reduce<{ name: string; rating: number } | null>((acc, r) => (acc === null || r.rating > acc.rating ? { name: r.name, rating: r.rating } : acc), null);
+  const squadElo = {
+    rated: rated.length,
+    average: rated.length > 0 ? Math.round(rated.reduce((s, r) => s + r.rating, 0) / rated.length) : null,
+    best,
+  };
+
   return {
     team, season, league, captains, roster: rosterLines, standing,
     form: withResult.slice(-5).map((m) => m.result!),
     matches, stats, transfers, history, allTimeScorers,
     squadValue: Math.round(rosterLines.reduce((s, r) => s + r.value, 0) * 100) / 100,
+    squadElo,
   };
 }
 

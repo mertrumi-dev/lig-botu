@@ -44,7 +44,7 @@ import {
   tryMatchParties,
   tryStartRush,
 } from "../../elo/flow.ts";
-import { ELO_FIELDS, ELO_IDS, buildLobbyModal, buildPenaltyMessage, buildPenaltyModal, buildRankedPanel, buildReportModal, buildResetConfirm, buildRushQueueMessage } from "../../elo/view.ts";
+import { BAN_OPTIONS, ELO_FIELDS, ELO_IDS, buildLobbyModal, buildPenaltyMessage, buildPenaltyModal, buildRankedPanel, buildReportModal, buildResetConfirm, buildRushQueueMessage } from "../../elo/view.ts";
 import { log } from "../../logger.ts";
 import { MEDIA_MAX_BYTES, isImageType, mediaExtension } from "../../mac/validation.ts";
 import { UploadError, saveUploadFromUrl } from "../../storage/uploads.ts";
@@ -364,12 +364,12 @@ async function handlePenaltyForm(interaction: ModalSubmitInteraction<"cached">, 
   const mode: EloMode = rawMode;
   const points = Number.parseInt(interaction.fields.getTextInputValue(ELO_FIELDS.points).trim(), 10);
   if (!Number.isInteger(points) || points < 0 || points > 1000) return void (await fail("Puan 0-1000 arası olmalı."));
-  const banDays = Number.parseInt(interaction.fields.getStringSelectValues(ELO_FIELDS.ban)[0] ?? "0", 10);
+  const banHours = Number.parseInt(interaction.fields.getStringSelectValues(ELO_FIELDS.ban)[0] ?? "0", 10);
   const reason = interaction.fields.getTextInputValue(ELO_FIELDS.reason).trim();
   const before = getRating(ctx.db, target.id, mode).rating;
-  const party = system === "ranked" && banDays > 0 ? activePartyOf(ctx.db, target.id) : null;
-  const pen = addPenalty(ctx.db, { playerId: target.id, system, mode, points: -points, banDays, reason, issuedBy: interaction.user.id });
-  log.info(`${label} cezası`, { playerId: target.id, mode, points: -points, banDays, by: interaction.user.id });
+  const party = system === "ranked" && banHours > 0 ? activePartyOf(ctx.db, target.id) : null;
+  const pen = addPenalty(ctx.db, { playerId: target.id, system, mode, points: -points, banHours, reason, issuedBy: interaction.user.id });
+  log.info(`${label} cezası`, { playerId: target.id, mode, points: -points, banHours, by: interaction.user.id });
   const lite = { ...playerLite(ctx, target.id, mode), rating: before - points };
   const settings = getGuildSettings(ctx.db, interaction.guildId);
   const resultsChannelId = system === "elo" ? settings.eloResultsChannelId : settings.rankedResultsChannelId;
@@ -383,8 +383,10 @@ async function handlePenaltyForm(interaction: ModalSubmitInteraction<"cached">, 
   const lb = await refreshLeaderboard(ctx, interaction.guild, system);
   if (lb) warnings.push(lb);
   const modeLabel = system === "elo" ? "Rush" : MODES[mode].label;
-  await interaction.editReply({ embeds: [withWarnings(ui.success("Ceza verildi", `${userMention(user.id)} — ${reason}: ${points > 0 ? `**−${points}** ${modeLabel} puanı (${before} → ${before - points})` : "puan yok"}${pen.banUntil ? ` · ${system === "elo" ? "kuyruk" : "lobi"} yasağı ${banDays} gün` : ""}`), warnings)] });
-  await audit(ctx, interaction.guild, { action: `${label} cezası`, actorId: interaction.user.id, kind: "warning", lines: [`**Oyuncu:** ${target.gameName}${target.gameId} (${userMention(user.id)})`, `**Mod:** ${modeLabel} · **Puan:** −${points} · **Yasak:** ${banDays} gün`, `**Sebep:** ${reason}`] });
+  const banLabel = BAN_OPTIONS.find((o) => o.hours === banHours)?.label ?? `${banHours} saat`;
+  const banWord = system === "elo" ? "kuyruğa girme" : "eşleşme arama";
+  await interaction.editReply({ embeds: [withWarnings(ui.success("Ceza verildi", `${userMention(user.id)} — ${reason}: ${points > 0 ? `**−${points}** ${modeLabel} puanı (${before} → ${before - points})` : "puan yok"}${pen.banUntil ? ` · ${banWord} yasağı ${banLabel}` : ""}`), warnings)] });
+  await audit(ctx, interaction.guild, { action: `${label} cezası`, actorId: interaction.user.id, kind: "warning", lines: [`**Oyuncu:** ${target.gameName}${target.gameId} (${userMention(user.id)})`, `**Mod:** ${modeLabel} · **Puan:** −${points} · **Yasak:** ${pen.banUntil ? `${banLabel} ${banWord}` : "yok"}`, `**Sebep:** ${reason}`] });
 }
 
 async function handleSetup(interaction: ButtonInteraction<"cached">, ctx: AppContext, system: EloSystem): Promise<void> {

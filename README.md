@@ -31,7 +31,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   Yetki Yönet, Yetkili Listesi, Kanal Ayarla, Kural Kartı, Zorunlu Transfer, Zorunlu Fesih).
 - `/ayar ana-yonetici ekle|cikar kullanici:@...` — bot yetkisi dağıtabilen kişiler. Sunucu sahibi ve mevcut ana yöneticiler
   kullanır; sunucuda **henüz ana yönetici yoksa** "Yönetici" izni olan biri ilkini atayabilir (ilk kurulum), sonra bu kapı kapanır.
-- `/profil [oyuncu:@kişi | isim:<ara>]` — oyuncu profili (Maçkolik düzeni): sezon istatistikleri, sezon bazında tablo, son
+- `/profil [oyuncu:@kişi | isim:<ara>]` — oyuncu profili (Maçkolik düzeni): piyasa değeri, **Rush/Ranked puanları**, sezon istatistikleri, sezon bazında tablo, son
   maçlar, transferler, kariyer, ödüller. Herkes kullanabilir; `isim` otomatik tamamlar.
 - `/takim [ad:<ara>]` — takım profili: puan durumu ve form, maçlar, istatistik (içerde/dışarda oranları), kadro (değerli), transfer, tarihçe.
 - `/elo [oyuncu:@kişi]` — ELO (Rush) kartı: puan, seviye (Lv1–10), sıra, G-M, seri, son Rush maçları.
@@ -122,13 +122,14 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   Panellerini Kur**. Kuyruk mesajından Kaleci / Hücum olarak gir; 8 kişi ve tam 2 kaleci olunca bot puana göre dengeli iki takım
   kurar ve ELO maç kanalında konu açılır (oda TYL RUSH / şifre TYL, 10 dk lobi, 7 dk tek yarı, altın gol). Maç bitince **Sonuç
   Bildir** (skor + ekran görüntüsü); rakip takımdan 2 onay ya da 10 dk itirazsız → kesinleşir, puanlar işlenir, ELO sonuç kanalına
-  ve ELO liderlik tablosuna düşer; itirazda yetkili Kesinleştir / İptal. Herkes 1000 puan, K=32 (ilk 10 maç 48); günlük 50 maç;
-  60 dk hareketsiz kuyruktan düşer. Yetkili: **ELO Ceza** (Rush puanı / kuyruk yasağı), **ELO Sezonunu Sıfırla**.
-- **Ranked (ELO'dan AYRI sistem, FACEIT usulü):** **Kanal Ayarla → Ranked kanalları** (lobi, Ranked maç, Ranked sonuç, Ranked
-  liderlik), sonra **Ranked Panellerini Kur**. 1v1–4v4 lobi kur (arkadaşlarını seç), herkes kabul edince **Eşleşme Ara**; aynı
-  modda en yakın puanlı lobiyle eşleşir (aralık bekledikçe genişler); her modun kendi puanı ve seviyesi var, Rush puanına
-  karışmaz. Maç, sonuç ve liderlik yalnızca Ranked kanallarına düşer. Yetkili: **Ranked Ceza** (mod puanı / lobi yasağı), **Ranked
-  Sezonunu Sıfırla**. Ortak kural: oyuncu aynı anda tek kuyruk / lobi / açık maçta olabilir.
+  ve ELO liderlik tablosuna düşer; itirazda yetkili Kesinleştir / İptal. Herkes 1000 puan, K=32 (ilk 10 maç 48); **günlük maç
+  sınırı yok**; 60 dk hareketsiz kuyruktan düşer. Yetkili: **ELO Ceza** (Rush puanı / kuyruk yasağı), **ELO Sezonunu Sıfırla**.
+- **Ranked (ELO'dan AYRI sistem):** **Kanal Ayarla → Ranked kanalları** (lobi, Ranked maç, Ranked sonuç, Ranked liderlik), sonra
+  **Ranked Panellerini Kur**. **1v1 / 2v2 / 3v3** rekabetçi eşleşme, **4v4** ise **Hazırlık Maçı** adıyla yapılır ama sonucu yine
+  Ranked puanına işler. Lobi kur (arkadaşlarını seç), herkes kabul edince **Eşleşme Ara**; aynı modda en yakın puanlı lobiyle
+  eşleşir (aralık bekledikçe genişler); her modun kendi puanı ve seviyesi var, Rush puanına karışmaz. Eşleşme bulununca **10 dk**
+  içinde odaya gelinmelidir; gelmeyene yetkili **puan cezası** ve/veya **süreli eşleşme arama yasağı** (1 saat – 7 gün) verir
+  (**Ranked Ceza**). Ortak kural: oyuncu aynı anda tek kuyruk / lobi / açık maçta olabilir.
 - **Krallık (istatistik):** her gün fikstürle birlikte ligin **krallık kanalına** (lig kartı → Kanallar; isteğe bağlı ayrı
   "haftanın oyuncusu" ve "haftanın takımı" kanalları ayarlanırsa maçın adamı / haftanın takımı oraya düşer) biten haftanın onaylı
   sonuçlarından üç görsel grubu: Gol / Asist / CS Kralı (sezon toplamı, ilk 3), **Maçın Adamı** (haftanın en çok gol+asist+CS yapanı,

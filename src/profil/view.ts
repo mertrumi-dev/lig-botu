@@ -8,10 +8,11 @@
 
 import { EmbedBuilder, TimestampStyles, roleMention, time, userMention } from "discord.js";
 import { formatValue, valueBreakdown } from "../deger/value.ts";
+import { MODES, levelBadge } from "../elo/rating.ts";
 import { UI_COLORS } from "../discord/ui.ts";
 import { POSITIONS } from "../kayit/positions.ts";
 import { formatTime } from "../saat/time.ts";
-import type { PlayerProfile, ResultLetter, TeamMatchLine, TeamProfile } from "./data.ts";
+import type { PlayerEloLine, PlayerProfile, ResultLetter, TeamMatchLine, TeamProfile } from "./data.ts";
 
 const FOOTER = "TYL Lig Botu · Profil";
 const FIELD_MAX = 1024;
@@ -41,6 +42,23 @@ function pct(part: number, total: number): string {
   return total === 0 ? "% 0" : `% ${Math.round((part / total) * 100)}`;
 }
 
+/** Rekabet alanı: oynanmış modlar puan/seviye/sıra ile; hiç maç yoksa kısa bir bilgi satırı. */
+function eloBlock(lines: readonly PlayerEloLine[]): string {
+  const played = lines.filter((l) => l.matches > 0);
+  if (played.length === 0) return "Henüz Rush ya da Ranked maçı yok. Kuyruğa girerek başlayabilirsin (`/elo`, `/rank`).";
+  return played
+    .map((l) => `${MODES[l.mode].short} — **${l.rating}** ${levelBadge(l.rating)}${l.rank ? ` · #${l.rank}` : ""} · ${l.wins}G ${l.losses}M · en yüksek ${l.best}`)
+    .join("\n")
+    .slice(0, FIELD_MAX);
+}
+
+/** Başlıkta tek satır özet: en iyi Rush/Ranked puanı (yoksa boş). */
+function eloHeadline(lines: readonly PlayerEloLine[]): string | null {
+  const played = [...lines].filter((l) => l.matches > 0).sort((a, b) => b.rating - a.rating);
+  const top = played[0];
+  return top ? `${MODES[top.mode].short} **${top.rating}** ${levelBadge(top.rating)}${top.rank ? ` · #${top.rank}` : ""}` : null;
+}
+
 // ---------------------------------------------------------------- Oyuncu profili
 
 export function buildPlayerProfileEmbeds(p: PlayerProfile, avatarAttachment: string | null): EmbedBuilder[] {
@@ -57,6 +75,7 @@ export function buildPlayerProfileEmbeds(p: PlayerProfile, avatarAttachment: str
         `Discord : ${userMention(p.player.discordUserId)}${cur?.team?.roleId ? ` · ${roleMention(cur.team.roleId)}` : ""}`,
         `Kayıt : ${when(p.player.decidedAt ?? p.player.createdAt)}`,
         `Piyasa Değeri : **${formatValue(p.values.current)}**${p.values.peak > p.values.current ? ` · en yüksek ${formatValue(p.values.peak)}` : ""}`,
+        ...(eloHeadline(p.elo) ? [`Rekabet : ${eloHeadline(p.elo)}`] : []),
         "",
         `# ${p.career.matches}`,
         "-# KARİYER MAÇI",
@@ -73,13 +92,16 @@ export function buildPlayerProfileEmbeds(p: PlayerProfile, avatarAttachment: str
 
   // İstatistik — Sezon Bazında (Lig | Takım | Maç | Gol | A | CS) + TOPLAM
   const rows = p.seasons.map((s) => `${pad(`${s.seasonNumber}. Sz`, 7)} ${pad(s.leagueName, 12)} ${pad(s.teamName, 12)} ${num(s.matches)} ${num(s.goals)} ${num(s.assists)} ${num(s.cleanSheets)}`);
-  const stats = new EmbedBuilder()
-    .setColor(UI_COLORS.neutral)
-    .setTitle("İstatistik — Sezon Bazında")
-    .addFields(
-      { name: "Sezon · Lig · Takım · Maç · Gol · A · CS", value: code(rows.length > 0 ? [...rows, `${pad("TOPLAM", 33)} ${num(p.career.matches)} ${num(p.career.goals)} ${num(p.career.assists)} ${num(p.career.cleanSheets)}`] : ["Henüz maç yok."]) },
+  const stats = new EmbedBuilder().setColor(UI_COLORS.neutral).setTitle("İstatistik — Sezon Bazında");
+  if (rows.length > 0) {
+    stats.addFields(
+      { name: "Sezon · Lig · Takım · Maç · Gol · A · CS", value: code([...rows, `${pad("TOPLAM", 33)} ${num(p.career.matches)} ${num(p.career.goals)} ${num(p.career.assists)} ${num(p.career.cleanSheets)}`]) },
       { name: "Kulüp Kariyeri (Resmi)", value: `Maç **${p.career.matches}** · Gol **${p.career.goals}** · Asist **${p.career.assists}** · CS **${p.career.cleanSheets}**`, inline: false },
     );
+  } else {
+    stats.setDescription("Henüz onaylı lig maçı yok. İlk maç oynandığında sezon tablosu ve kariyer toplamları burada görünür.");
+  }
+  stats.addFields({ name: "⚡ Rekabet — Rush / Ranked", value: eloBlock(p.elo) });
 
   // Maçları (son 8): Hafta · Maç · Skor · Sonuç · gol/asist/cs
   const matchRows = p.recentMatches.map((m) => {
@@ -91,7 +113,7 @@ export function buildPlayerProfileEmbeds(p: PlayerProfile, avatarAttachment: str
     .setColor(UI_COLORS.neutral)
     .setTitle("Maçları · Transferler · Kariyer")
     .addFields(
-      { name: "Maçları (son 8)", value: code(matchRows.length > 0 ? matchRows : ["Henüz maç yok."]) },
+      { name: "Maçları (son 8)", value: matchRows.length > 0 ? code(matchRows) : "Henüz oynanmış lig maçı yok." },
       {
         name: "Transferler",
         value: p.transfers.length > 0
@@ -216,6 +238,13 @@ export function buildTeamProfileEmbeds(t: TeamProfile, logoAttachment: string | 
     .setTitle(t.season ? `Kadro — ${t.season.number}. Sezon` : "Kadro")
     .addFields(
       { name: "Poz · Ad · Değer (M €) · Maç · Gol · Asist · CS", value: code(rosterRows.length > 0 ? rosterRows : ["Kadro boş."]) },
+      {
+        name: "⚡ Rush (ELO)",
+        value:
+          t.squadElo.average === null
+            ? "Kadroda Rush maçı oynamış oyuncu yok."
+            : `Kadro ortalaması **${t.squadElo.average}** (${t.squadElo.rated} oyuncu)${t.squadElo.best ? ` · en yüksek **${t.squadElo.best.name}** ${t.squadElo.best.rating}` : ""}`,
+      },
       {
         name: "Transfer",
         value: [
