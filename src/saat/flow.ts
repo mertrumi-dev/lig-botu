@@ -19,6 +19,7 @@ import {
   setStaffTime,
   type Proposal,
 } from "../db/scheduling.ts";
+import { buildDailyMatchPayload, buildScheduleStartPayload } from "./daily.ts";
 import { closeMatchThread, matchChannel } from "./thread.ts";
 import { POSTPONE_REQUEST_TTL_MS } from "./time.ts";
 import { getGuildSettings } from "../db/settings.ts";
@@ -32,10 +33,8 @@ import { postResultMessage } from "../mac/post.ts";
 import { loadMatchView } from "./state.ts";
 import { decideSettlement } from "./time.ts";
 import {
-  buildDailyMatchMessage,
   buildProposalMessage,
   buildResolvedProposalMessage,
-  buildScheduleStartMessage,
   buildSupersededProposalMessage,
   teamOf,
   type DailyKind,
@@ -61,7 +60,7 @@ export async function postScheduleStart(ctx: AppContext, guild: Guild, league: L
   const postponed = listMatchesPlayedIn(ctx.db, league.id, round)
     .filter((m) => m.round < round && m.status === "scheduled")
     .map((m) => `${name(m.homeTeamId)} 🆚 ${name(m.awayTeamId)} (${m.round}. hafta)`);
-  const r = await sendTo(guild, league.scheduleChannelId, "Saat ayarlama", buildScheduleStartMessage(league.name, league.id, round, deadline, postponed));
+  const r = await sendTo(guild, league.scheduleChannelId, "Saat ayarlama", await buildScheduleStartPayload(ctx, league, round, deadline, postponed));
   return r.warning;
 }
 
@@ -114,7 +113,7 @@ export async function finishMatchThread(ctx: AppContext, guild: Guild, matchId: 
 
 export async function postDailyMatch(ctx: AppContext, guild: Guild, v: MatchView, info: DailyKind): Promise<string | null> {
   const league = findLeagueById(ctx.db, v.match.leagueId);
-  const r = await sendTo(guild, league?.dailyMatchesChannelId ?? null, "Günün maçları", buildDailyMatchMessage(v.leagueName, v.match.playRound, v.home.name, v.away.name, info));
+  const r = await sendTo(guild, league?.dailyMatchesChannelId ?? null, "Günün maçları", await buildDailyMatchPayload(ctx, v, info));
   return r.warning;
 }
 

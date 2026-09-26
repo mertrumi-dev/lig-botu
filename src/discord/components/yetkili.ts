@@ -9,13 +9,14 @@ import {
   channelMention,
   userMention,
   type ButtonInteraction,
+  type ModalSubmitFields,
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from "discord.js";
 import { unlink } from "node:fs/promises";
 import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, findById, updateIdentity, updatePosition } from "../../db/players.ts";
 import { parsePosition, positionLabel } from "../../kayit/positions.ts";
-import { getCurrentSeason } from "../../db/seasons.ts";
+import { getCurrentSeason, getSeasonById } from "../../db/seasons.ts";
 import { getGuildSettings, setGuildSetting } from "../../db/settings.ts";
 import { hasGrant, listGrants, setGrants } from "../../db/staff.ts";
 import {
@@ -30,7 +31,7 @@ import {
   type TeamApplication,
 } from "../../db/teams.ts";
 import { imageExtension } from "../../kayit/validation.ts";
-import { buildTeamRenamedAnnouncement, logoFile, postAnnouncement } from "../../lig/announce.ts";
+import { logoFile, postAnnouncement, teamRenamedPayload } from "../../lig/announce.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { buildTeamStaffEmbed, type TeamDecisionInfo } from "../../takim/staffMessage.ts";
 import { LOGO_MAX_BYTES, teamNameKey, validateLogo, validateTeamName } from "../../takim/validation.ts";
@@ -134,7 +135,7 @@ async function handleManageForm(interaction: ModalSubmitInteraction<"cached">, c
   }
 
   // Boş gönderim (hiçbir yetki seçilmedi) geçerlidir: kişinin tüm yetkileri alınır.
-  const selected = (interaction.fields.getStringSelectValues(YETKILI_FIELDS.permissions) ?? []).filter(isPermission);
+  const selected = optionalSelectValues(interaction.fields, YETKILI_FIELDS.permissions).filter(isPermission);
   const { added, removed } = setGrants(ctx.db, guildId, target.id, PERMISSION_KEYS, selected, interaction.user.id);
   const now = selected.length > 0 ? selected.map(permissionLabel).join("\n") : "— yetki yok";
 
@@ -197,6 +198,15 @@ function optionalText(interaction: ModalSubmitInteraction<"cached">, customId: s
   return interaction.fields.fields.has(customId) ? interaction.fields.getTextInputValue(customId).trim() : "";
 }
 
+/**
+ * İsteğe bağlı (en az 0) seçim menüsünün değerleri. Hiçbir şey seçilmeden gönderilirse Discord alanı ya da `values`'ı
+ * göndermeyebilir; discord.js o zaman `getStringSelectValues` içinde hata fırlatır ya da `undefined` döner. İkisi de "seçim yok".
+ */
+export function optionalSelectValues(fields: ModalSubmitFields, customId: string): readonly string[] {
+  if (!fields.fields.has(customId)) return [];
+  return fields.getStringSelectValues(customId) ?? [];
+}
+
 async function handlePlayerForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext): Promise<void> {
   // Takma ad ayarlama ağ işlemi; 3 sn sınırı için önce "bekle".
   await interaction.deferReply(EPHEMERAL);
@@ -219,7 +229,7 @@ async function handlePlayerForm(interaction: ModalSubmitInteraction<"cached">, c
 
   const rawName = optionalText(interaction, YETKILI_FIELDS.name);
   const rawId = optionalText(interaction, YETKILI_FIELDS.id);
-  const newPosition = parsePosition(interaction.fields.getStringSelectValues(YETKILI_FIELDS.position)[0]);
+  const newPosition = parsePosition(optionalSelectValues(interaction.fields, YETKILI_FIELDS.position)[0]);
   if (!rawName && !rawId && !newPosition) return void (await fail("Yeni isim, yeni ID ya da mevkiden en az birini gir."));
 
   let newName = player.gameName;
@@ -575,13 +585,14 @@ async function handleTeamIdentityForm(interaction: ModalSubmitInteraction<"cache
       setTeamEmojiId(ctx.db, fresh.id, null);
     }
     const captains = getRoster(ctx.db, fresh.id).filter((m) => m.role !== "player").map((m) => m.discordUserId);
-    const logo = logoFile(ctx, fresh);
     const league = findLeagueForTeam(ctx.db, fresh.seasonId, fresh.id);
     const w = league
-      ? await postAnnouncement(ctx, interaction.guild, league, {
-          ...buildTeamRenamedAnnouncement(app.name, { name: fresh.name, roleId: fresh.roleId, captainIds: captains }, { name: nameChanged, logo: Boolean(newLogo) }, logo?.name ?? null),
-          files: logo ? [logo.file] : [],
-        })
+      ? await postAnnouncement(
+          ctx,
+          interaction.guild,
+          league,
+          await teamRenamedPayload(ctx, league.name, getSeasonById(ctx.db, fresh.seasonId)?.number ?? null, app.name, fresh, { name: fresh.name, roleId: fresh.roleId, captainIds: captains }, { name: nameChanged, logo: Boolean(newLogo) }),
+        )
       : "Takım bu sezon bir ligde değil; duyuru atılmadı.";
     if (w) warnings.push(w);
   }

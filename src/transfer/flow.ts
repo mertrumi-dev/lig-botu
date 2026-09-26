@@ -1,7 +1,7 @@
 // Transfer akışının Discord'a dokunan kısmı: dönem aç/kapat mesajları, transfer/fesih mesajları, takım rolü ver/al.
 // Veritabanı kararı her zaman önce yazılır; gönderim/rol hataları uyarı olarak döner, işlem geri alınmaz.
 
-import type { Guild, Message, MessageCreateOptions } from "discord.js";
+import type { Guild, Message, MessageCreateOptions, MessageEditOptions } from "discord.js";
 import { findLeagueById, getLeagueTeamIds, setTransferWindow, type League } from "../db/leagues.ts";
 import { findById } from "../db/players.ts";
 import { findApplicationById, getRoster } from "../db/teams.ts";
@@ -9,15 +9,8 @@ import { findTransferById, listPendingTransfers, setReleaseMessageId, setTransfe
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { applyRoleChanges } from "../takim/roles.ts";
-import {
-  buildReleaseMessage,
-  buildTransferMessage,
-  buildWindowClosedEdit,
-  buildWindowClosedMessage,
-  buildWindowOpenMessage,
-  type PlayerRef,
-  type TeamRefLite,
-} from "./view.ts";
+import { officialTransferPayload, releasePayload, transferPayload, windowClosedEditPayload, windowClosedPayload, windowOpenPayload } from "./images.ts";
+import type { PlayerRef, TeamRefLite } from "./view.ts";
 
 async function sendTo(guild: Guild, channelId: string | null, what: string, payload: MessageCreateOptions): Promise<{ message: Message | null; warning: string | null }> {
   if (!channelId) return { message: null, warning: `${what} kanalı ayarlı değil (lig kartı → Kanallar → Transfer kanalları).` };
@@ -31,7 +24,12 @@ async function sendTo(guild: Guild, channelId: string | null, what: string, payl
   }
 }
 
-async function editIn(guild: Guild, channelId: string | null, messageId: string | null, payload: Parameters<Message["edit"]>[0]): Promise<void> {
+/** Gönderim içeriğini düzenleme içeriğine çevirir: eski embed ve ekli görsel kalkar, yenisi konur. */
+function asEdit(p: MessageCreateOptions): MessageEditOptions {
+  return { content: p.content ?? "", embeds: p.embeds ?? [], files: p.files ?? [], attachments: [], components: p.components ?? [] };
+}
+
+async function editIn(guild: Guild, channelId: string | null, messageId: string | null, payload: MessageEditOptions): Promise<void> {
   if (!channelId || !messageId) return;
   try {
     const channel = await guild.channels.fetch(channelId);
@@ -68,7 +66,7 @@ export async function openTransferWindow(ctx: AppContext, guild: Guild, league: 
   if (league.status === "finished") return { ok: false, error: "Lig kapatılmış." };
   if (league.transferOpen) return { ok: false, error: "Transfer dönemi zaten açık." };
   if (!league.transferChannelId) return { ok: false, error: "Ligin transfer kanalı ayarlı değil (lig kartı → Kanallar → Transfer kanalları)." };
-  const r = await sendTo(guild, league.transferChannelId, "Transfer", buildWindowOpenMessage(league, teamRoleIds(ctx, league.id)));
+  const r = await sendTo(guild, league.transferChannelId, "Transfer", await windowOpenPayload(ctx, league, teamRoleIds(ctx, league.id)));
   if (!r.message) return { ok: false, error: r.warning ?? "Transfer kanalına yazılamadı." };
   if (!setTransferWindow(ctx.db, league.id, true, r.message.id)) {
     await r.message.delete().catch(() => null);
@@ -88,8 +86,8 @@ export async function closeTransferWindow(ctx: AppContext, guild: Guild, league:
   }
   if (!setTransferWindow(ctx.db, league.id, false)) return { ok: false, error: "Transfer dönemi az önce kapatılmış." };
   log.info("Transfer dönemi kapandı", { leagueId: league.id, by });
-  await editIn(guild, league.transferChannelId, league.transferMessageId, buildWindowClosedEdit(league.name));
-  const r = await sendTo(guild, league.transferChannelId, "Transfer", buildWindowClosedMessage(league.name, teamRoleIds(ctx, league.id)));
+  await editIn(guild, league.transferChannelId, league.transferMessageId, await windowClosedEditPayload(ctx, league));
+  const r = await sendTo(guild, league.transferChannelId, "Transfer", await windowClosedPayload(ctx, league, teamRoleIds(ctx, league.id)));
   return { ok: true, warning: r.warning };
 }
 
@@ -97,7 +95,7 @@ export async function closeTransferWindow(ctx: AppContext, guild: Guild, league:
 
 /** Yeni transfer talebi (ya da zorunlu transfer) kanala düşer; mesaj ID'si kayda yazılır. */
 export async function postTransfer(ctx: AppContext, guild: Guild, league: League | null, transfer: Transfer, rosterSize?: number): Promise<string | null> {
-  const payload = buildTransferMessage({ transfer, player: playerRef(ctx, transfer.playerId), team: teamLite(ctx, transfer.teamId), ...(rosterSize !== undefined ? { rosterSize } : {}) });
+  const payload = await transferPayload(ctx, guild, league, transfer, playerRef(ctx, transfer.playerId), teamLite(ctx, transfer.teamId), rosterSize);
   const r = await sendTo(guild, league?.transferChannelId ?? null, "Transfer", payload);
   if (r.message) setTransferMessageId(ctx.db, transfer.id, r.message.id);
   return r.warning;
@@ -108,12 +106,22 @@ export async function refreshTransferMessage(ctx: AppContext, guild: Guild, tran
   const t = findTransferById(ctx.db, transferId);
   if (!t) return;
   const league = t.leagueId === null ? null : findLeagueById(ctx.db, t.leagueId);
-  await editIn(guild, league?.transferChannelId ?? null, t.messageId, buildTransferMessage({ transfer: t, player: playerRef(ctx, t.playerId), team: teamLite(ctx, t.teamId), ...(rosterSize !== undefined ? { rosterSize } : {}) }));
+  await editIn(guild, league?.transferChannelId ?? null, t.messageId, asEdit(await transferPayload(ctx, guild, league, t, playerRef(ctx, t.playerId), teamLite(ctx, t.teamId), rosterSize)));
+}
+
+/** Onaylanan (normal) transfer için transfer kanalına ayrı "RESMİ TRANSFER" görseli; uyarı metni döner. */
+export async function postOfficialTransfer(ctx: AppContext, guild: Guild, transferId: number, rosterSize: number): Promise<string | null> {
+  const t = findTransferById(ctx.db, transferId);
+  if (!t || t.status !== "approved") return null;
+  const league = t.leagueId === null ? null : findLeagueById(ctx.db, t.leagueId);
+  const payload = await officialTransferPayload(ctx, league, t, playerRef(ctx, t.playerId), teamLite(ctx, t.teamId), rosterSize);
+  if (!payload) return null;
+  return (await sendTo(guild, league?.transferChannelId ?? null, "Transfer", payload)).warning;
 }
 
 /** Fesih mesajı: fesih kanalı, yoksa transfer kanalı. */
 export async function postRelease(ctx: AppContext, guild: Guild, league: League | null, release: Release): Promise<string | null> {
-  const payload = buildReleaseMessage({ release, player: playerRef(ctx, release.playerId), team: teamLite(ctx, release.teamId), rosterSize: getRoster(ctx.db, release.teamId).length });
+  const payload = await releasePayload(ctx, guild, league, release, playerRef(ctx, release.playerId), teamLite(ctx, release.teamId), getRoster(ctx.db, release.teamId).length);
   const r = await sendTo(guild, league?.releaseChannelId ?? league?.transferChannelId ?? null, "Fesih", payload);
   if (r.message) setReleaseMessageId(ctx.db, release.id, r.message.id);
   return r.warning;

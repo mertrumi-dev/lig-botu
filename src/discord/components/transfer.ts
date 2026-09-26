@@ -20,7 +20,7 @@ import {
   releaseMember,
 } from "../../db/transfers.ts";
 import { log } from "../../logger.ts";
-import { postRelease, postTransfer, refreshTransferMessage, teamLite, teamRole } from "../../transfer/flow.ts";
+import { postOfficialTransfer, postRelease, postTransfer, refreshTransferMessage, teamLite, teamRole } from "../../transfer/flow.ts";
 import {
   TRANSFER_FIELDS,
   TRANSFER_IDS,
@@ -289,7 +289,10 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   const player = playerOf(ctx, t.playerId);
   log.info("Transfer onaylandı", { transferId, teamId: t.teamId, playerId: t.playerId, by: interaction.user.id });
   const warnings = await teamRole(interaction.guild, t.teamId, team.roleId, player.discordUserId, "add", `Transfer #${transferId} onayı (${interaction.user.tag})`);
-  await refreshTransferMessage(ctx, interaction.guild, transferId, getRoster(ctx.db, t.teamId).length);
+  const rosterSize = getRoster(ctx.db, t.teamId).length;
+  await refreshTransferMessage(ctx, interaction.guild, transferId, rosterSize);
+  const wo = await postOfficialTransfer(ctx, interaction.guild, transferId, rosterSize);
+  if (wo) warnings.push(wo);
   await interaction.followUp({ embeds: [withWarnings(ui.success("Transfer onaylandı", `${playerLabel(player)} **${team.name}** kadrosuna girdi; takım rolü verildi.`), warnings)], ...EPHEMERAL });
   await audit(ctx, interaction.guild, { action: "Transfer onaylandı", actorId: interaction.user.id, kind: "success", lines: [`**Transfer #${transferId}:** ${player.gameName}${player.gameId} → **${team.name}**`, ...warnings.map((x) => `⚠️ ${x}`)] });
 }

@@ -76,7 +76,7 @@ import { postScheduleStart, settleOpenForRound } from "../../saat/flow.ts";
 import { openMatchThreads } from "../../saat/thread.ts";
 import { scheduleDeadline } from "../../saat/time.ts";
 import { archiveLeague, closeBlockers, postSeasonSummary } from "../../lig/archive.ts";
-import { buildSeasonTeamsAnnouncement, buildTeamReplacedAnnouncement, logoFile, postAnnouncement, type AnnouncedTeam } from "../../lig/announce.ts";
+import { postAnnouncement, seasonTeamsPayload, teamReplacedPayload, type AnnouncedTeam } from "../../lig/announce.ts";
 import { maxRound } from "../../db/matches.ts";
 import { getSeasonById } from "../../db/seasons.ts";
 import { setCaptainBan } from "../../db/players.ts";
@@ -404,7 +404,7 @@ async function handleStart(interaction: ButtonInteraction<"cached">, ctx: AppCon
   const w = await postStandings(interaction.guild, ctx, started, 0);
   if (w) warnings.push(w);
   // Duyuru kanalına "N. Sezon Takımları" (TYL takımlar listesi pratiği); kanal ayarlı değilse yalnızca uyarı.
-  const wa = await postAnnouncement(ctx, interaction.guild, started, buildSeasonTeamsAnnouncement(started.name, getSeasonById(ctx.db, started.seasonId)?.number ?? 0, leagueTeamViews(ctx, started.id).map(announcedTeam)));
+  const wa = await postAnnouncement(ctx, interaction.guild, started, await seasonTeamsPayload(ctx, interaction.guildId, started.name, getSeasonById(ctx.db, started.seasonId)?.number ?? 0, leagueTeamViews(ctx, started.id).map((v) => ({ ...announcedTeam(v), id: v.id }))));
   if (wa) warnings.push(wa);
 
   const rounds = totalRounds(teamIds.length);
@@ -722,11 +722,12 @@ async function handleReplaceForm(interaction: ModalSubmitInteraction<"cached">, 
   log.info("Lig takımı geçirildi", { leagueId: league.id, closedId, newId, by: interaction.user.id, transferred });
   // Duyuru: "X takımı yerine Y takımı lige dahil olmuştur" (yeni takımın kaptanları etiketli, logo ekli).
   const newView = leagueTeamViews(ctx, league.id).find((v) => v.id === newId);
-  const logo = logoFile(ctx, newApp);
-  const wa = await postAnnouncement(ctx, interaction.guild, league, {
-    ...buildTeamReplacedAnnouncement(league.name, closedApp.name, newView ? announcedTeam(newView) : { name: newApp.name, roleId: newApp.roleId, captainIds: [] }, logo?.name ?? null),
-    files: logo ? [logo.file] : [],
-  });
+  const wa = await postAnnouncement(
+    ctx,
+    interaction.guild,
+    league,
+    await teamReplacedPayload(ctx, league.name, getSeasonById(ctx.db, league.seasonId)?.number ?? null, closedApp, newApp, newView ? announcedTeam(newView) : { name: newApp.name, roleId: newApp.roleId, captainIds: [] }),
+  );
 
   const done = ui.success(
     `${newApp.name} lige geçti`,

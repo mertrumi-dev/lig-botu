@@ -44,7 +44,8 @@ import {
   tryMatchParties,
   tryStartRush,
 } from "../../elo/flow.ts";
-import { BAN_OPTIONS, ELO_FIELDS, ELO_IDS, buildLobbyModal, buildPenaltyMessage, buildPenaltyModal, buildRankedPanel, buildReportModal, buildResetConfirm, buildRushQueueMessage } from "../../elo/view.ts";
+import { penaltyPayload, rankedPanelPayload } from "../../elo/images.ts";
+import { BAN_OPTIONS, ELO_FIELDS, ELO_IDS, buildLobbyModal, buildPenaltyModal, buildReportModal, buildResetConfirm, buildRushQueueMessage } from "../../elo/view.ts";
 import { log } from "../../logger.ts";
 import { MEDIA_MAX_BYTES, isImageType, mediaExtension } from "../../mac/validation.ts";
 import { UploadError, saveUploadFromUrl } from "../../storage/uploads.ts";
@@ -376,7 +377,7 @@ async function handlePenaltyForm(interaction: ModalSubmitInteraction<"cached">, 
   const warnings: string[] = [];
   if (resultsChannelId) {
     const ch = await interaction.guild.channels.fetch(resultsChannelId).catch(() => null);
-    if (ch && ch.isTextBased() && ch.isSendable()) await ch.send(buildPenaltyMessage(system, mode, lite, -points, pen.banUntil, reason, interaction.user.id)).catch(() => warnings.push("Ceza kanala yazılamadı."));
+    if (ch && ch.isTextBased() && ch.isSendable()) await ch.send(await penaltyPayload(ctx, interaction.guild, system, mode, lite, -points, pen.banUntil, reason, interaction.user.id)).catch(() => warnings.push("Ceza kanala yazılamadı."));
   } else warnings.push(`${label} sonuç kanalı ayarlı değil; ceza yalnızca loga yazıldı.`);
   if (system === "elo") await refreshRushQueue(ctx, interaction.guild);
   else if (party) await refreshLobbyCard(ctx, interaction.guild, party.id);
@@ -401,9 +402,9 @@ async function handleSetup(interaction: ButtonInteraction<"cached">, ctx: AppCon
     const ch = await interaction.guild.channels.fetch(settings.rankedChannelId).catch(() => null);
     if (ch && ch.isTextBased() && ch.isSendable()) {
       const existing = settings.rankedMessageId ? await ch.messages.fetch(settings.rankedMessageId).catch(() => null) : null;
-      if (existing) await existing.edit(buildRankedPanel()).catch(() => warnings.push("Ranked paneli düzenlenemedi."));
+      if (existing) await existing.edit(await rankedPanelPayload()).catch(() => warnings.push("Ranked paneli düzenlenemedi."));
       else {
-        const sent = await ch.send(buildRankedPanel()).catch(() => null);
+        const sent = await ch.send(await rankedPanelPayload()).catch(() => null);
         if (sent) {
           setGuildSetting(ctx.db, interaction.guildId, "rankedMessageId", sent.id);
           await sent.pin().catch(() => null);
