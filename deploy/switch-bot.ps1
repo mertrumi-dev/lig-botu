@@ -29,6 +29,11 @@ function Read-Snowflake($label) {
 
 # Discord bu sunucudan ara sira gecici hata dondurur (ornek: 40333 "internal network error", GoodbyeDPI uzerinden).
 # Bu yuzden her istek birkac kez denenir.
+# Tek deneme (istege bagli bilgiler icin; basarisiz olursa akis devam eder).
+function Invoke-DiscordOnce($token, $path) {
+  return Invoke-RestMethod -Uri ($api + $path) -Headers @{ Authorization = "Bot $token" } -Method Get -TimeoutSec 20
+}
+
 function Invoke-Discord($token, $path) {
   $lastErr = $null
   for ($i = 1; $i -le 4; $i++) {
@@ -74,15 +79,15 @@ try {
   # Bot hesaplarinda uygulama ID'si = bot kullanici ID'si; bu yuzden ek istek basarisiz olursa ona duseriz.
   $clientId = $me.id
   try {
-    $appInfo = Invoke-Discord $token "/oauth2/applications/@me"
+    $appInfo = Invoke-DiscordOnce $token "/oauth2/applications/@me"
     if ($appInfo.id) { $clientId = $appInfo.id }
   } catch {
-    Write-Host "  Uygulama bilgisi alinamadi (Discord gecici hatasi); bot ID'si uygulama ID'si olarak kullanilacak."
+    # Bu sunucudan Discord bu uc noktayi vermeyebiliyor; sorun degil, bot ID'si zaten uygulama ID'sidir.
   }
   Write-Host ("  Uygulama ID: {0}" -f $clientId)
 
   Write-Host ""
-  Write-Host "Botun calisacagi sunucunun ID'si (Discord'da Gelistirici Modu acikken sunucuya sag tik > Sunucu ID'sini Kopyala):"
+  Write-Host "Botun calisacagi sunucunun ID'si (Discord'da Gelistirici Modu acikken sunucuya sag tik > Sunucu ID'sini Kopyala)."
   $guildId = Read-Snowflake "DISCORD_GUILD_ID"
 
   # Bot o sunucuda mi? Degilse davet linki ve bekleme. Discord'a ulasilamazsa kullaniciya sorulur (akis tikanmasin).
