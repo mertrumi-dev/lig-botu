@@ -7,7 +7,7 @@
 import { GlobalFonts, createCanvas, type Canvas, type SKRSContext2D } from "@napi-rs/canvas";
 import { fileURLToPath } from "node:url";
 import { formatValue, valueBreakdown } from "../deger/value.ts";
-import { MODES, levelFor } from "../elo/rating.ts";
+import { LEVEL_THRESHOLDS, MODES, levelFor } from "../elo/rating.ts";
 import { brandLogo, loadImageCached, teamLogo } from "../gorsel/tyl.ts";
 import { POSITIONS } from "../kayit/positions.ts";
 import { formatTime } from "../saat/time.ts";
@@ -325,24 +325,116 @@ function page(): { canvas: Canvas; ctx: SKRSContext2D } {
   return { canvas, ctx: canvas.getContext("2d") };
 }
 
-function eloTiles(ctx: SKRSContext2D, x: number, y: number, w: number, lines: PlayerProfile["elo"]): number {
-  const gap = 12;
-  const n = lines.length;
-  const tw = (w - gap * (n - 1)) / n;
-  const h = 150;
-  for (const [i, l] of lines.entries()) {
-    const tx = x + i * (tw + gap);
-    const played = l.matches > 0;
-    rr(ctx, tx, y, tw, h, 10, played ? K.bar : K.tile);
-    const fg = played ? "#ffffff" : "#9aa0aa";
-    txt(ctx, MODES[l.mode].short.toLocaleUpperCase("tr-TR"), tx + 16, y + 26, { max: tw - 90, w: 700, px: 18, color: played ? "#c9ccd2" : K.sub });
-    if (played) {
-      rr(ctx, tx + tw - 70, y + 12, 56, 28, 6, K.red);
-      txt(ctx, `Lv${levelFor(l.rating)}`, tx + tw - 42, y + 27, { max: 50, w: 800, px: 17, color: "#ffffff", align: "center" });
+// Seviye rengi (FACEIT usulü kademeler): Lv1-3 gri, Lv4-7 sarı, Lv8-9 turuncu, Lv10 kırmızı
+function levelColor(level: number): string {
+  return level >= 10 ? K.red : level >= 8 ? "#f07b16" : level >= 4 ? "#e0a800" : "#8a929e";
+}
+
+/** Sıradaki seviyeye ilerleme: 0..1 ve kalan puan (Lv10'da null). */
+function levelProgress(rating: number): { frac: number; toNext: number | null } {
+  const lv = levelFor(rating);
+  if (lv >= LEVEL_THRESHOLDS.length) return { frac: 1, toNext: null };
+  const lo = LEVEL_THRESHOLDS[lv - 1]!;
+  const hi = LEVEL_THRESHOLDS[lv]!;
+  return { frac: Math.max(0, Math.min(1, (rating - lo) / (hi - lo))), toNext: hi - rating };
+}
+
+function levelBadgeAt(ctx: SKRSContext2D, x: number, cy: number, rating: number | null, size: number): void {
+  // rating null → maç yok: gri halka, "–"
+  const lv = rating === null ? null : levelFor(rating);
+  const col = lv === null ? "#4a505b" : levelColor(lv);
+  ctx.beginPath();
+  ctx.arc(x + size / 2, cy, size / 2, 0, Math.PI * 2);
+  ctx.fillStyle = col;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x + size / 2, cy, size / 2 - 4, 0, Math.PI * 2);
+  ctx.fillStyle = K.bar;
+  ctx.fill();
+  txt(ctx, lv === null ? "–" : String(lv), x + size / 2, cy + 1, { max: size - 8, w: 800, px: Math.round(size * 0.46), color: col, align: "center" });
+}
+
+function progressBar(ctx: SKRSContext2D, x: number, y: number, w: number, h: number, frac: number, color: string, track: string): void {
+  rr(ctx, x, y, w, h, h / 2, track);
+  if (frac > 0) rr(ctx, x, y, Math.max(h, w * frac), h, h / 2, color);
+}
+
+const winRate = (l: PlayerProfile["elo"][number]) => (l.matches > 0 ? `%${Math.round((l.wins / l.matches) * 100)}` : "—");
+
+/**
+ * Rekabet bölümü: solda büyük Rush (ELO) kartı — puan, seviye rozeti, sıradaki seviyeye ilerleme çubuğu, istatistik şeridi;
+ * sağda Ranked modları liste halinde (mod, seviye, puan + çubuk, G-M, kazanma %, sıra). Oynanmamış mod soluk satır.
+ */
+function eloSection(ctx: SKRSContext2D, x: number, y: number, w: number, lines: PlayerProfile["elo"]): number {
+  const h = 300;
+  const gap = 20;
+  const lw = Math.round(w * 0.4);
+  const rush = lines.find((l) => l.mode === "rush");
+  const ranked = lines.filter((l) => l.mode !== "rush");
+
+  // --- Rush kartı
+  rr(ctx, x, y, lw, h, 12, K.bar);
+  ctx.fillStyle = K.red;
+  ctx.fillRect(x, y + 18, 5, h - 36);
+  txt(ctx, "RUSH · ELO", x + 26, y + 32, { max: lw - 140, w: 700, px: 19, color: "#aab0ba" });
+  txt(ctx, "4v4 solo kuyruk", x + 26, y + 56, { max: lw - 140, w: 500, px: 16, color: "#7d8591" });
+  const played = rush !== undefined && rush.matches > 0;
+  const rating = rush?.rating ?? 1000;
+  levelBadgeAt(ctx, x + lw - 96, y + 58, played ? rating : null, 72);
+  txt(ctx, played ? String(rating) : "1000", x + 26, y + 116, { max: lw - 140, w: 800, px: 64, color: played ? "#ffffff" : "#6b717c" });
+  const prog = levelProgress(rating);
+  progressBar(ctx, x + 26, y + 158, lw - 52, 10, played ? prog.frac : 0, levelColor(levelFor(rating)), "#2c3038");
+  txt(ctx, played ? (prog.toNext === null ? `Lv${levelFor(rating)} · en üst seviye` : `Lv${levelFor(rating) + 1} için ${prog.toNext} puan`) : "Henüz Rush maçı yok · herkes 1000 ile başlar", x + 26, y + 186, { max: lw - 52, w: 500, px: 16, color: "#9aa0aa" });
+  // istatistik şeridi
+  const stats: Array<[string, string]> = [
+    ["Maç", played ? String(rush!.matches) : "0"],
+    ["G-M", played ? `${rush!.wins}-${rush!.losses}` : "—"],
+    ["Kazanma", played ? winRate(rush!) : "—"],
+    ["Sıra", played && rush!.rank ? `#${rush!.rank}` : "—"],
+    ["En yüksek", played ? String(rush!.best) : "—"],
+  ];
+  const sw = (lw - 52) / stats.length;
+  ctx.fillStyle = "#2c3038";
+  ctx.fillRect(x + 26, y + 212, lw - 52, 1);
+  for (const [i, [label, value]] of stats.entries()) {
+    const cx = x + 26 + i * sw + sw / 2;
+    txt(ctx, value, cx, y + 244, { max: sw - 8, w: 700, px: 24, color: played ? "#ffffff" : "#6b717c", align: "center" });
+    txt(ctx, label, cx, y + 272, { max: sw - 6, w: 500, px: 15, color: "#8f96a3", align: "center" });
+  }
+
+  // --- Ranked listesi
+  const rx = x + lw + gap;
+  const rw = w - lw - gap;
+  rr(ctx, rx, y, rw, h, 12, K.tile);
+  txt(ctx, "RANKED", rx + 20, y + 30, { max: 200, w: 800, px: 19, color: K.ink });
+  txt(ctx, "lobi eşleşmesi · her modun ayrı puanı", rx + 118, y + 31, { max: rw - 140, w: 500, px: 16, color: K.sub });
+  // sütun başlıkları
+  const colX = { mode: rx + 20, lvl: rx + 170, pts: rx + 232, gm: rx + rw * 0.66, wr: rx + rw * 0.79, rank: rx + rw - 20 };
+  const headY = y + 62;
+  txt(ctx, "Mod", colX.mode, headY, { max: 120, w: 700, px: 15, color: K.sub });
+  txt(ctx, "Lv", colX.lvl + 18, headY, { max: 40, w: 700, px: 15, color: K.sub, align: "center" });
+  txt(ctx, "Puan", colX.pts, headY, { max: 120, w: 700, px: 15, color: K.sub });
+  txt(ctx, "G-M", colX.gm, headY, { max: 80, w: 700, px: 15, color: K.sub, align: "center" });
+  txt(ctx, "Kazanma", colX.wr, headY, { max: 90, w: 700, px: 15, color: K.sub, align: "center" });
+  txt(ctx, "Sıra", colX.rank, headY, { max: 80, w: 700, px: 15, color: K.sub, align: "right" });
+  const rowH = (h - 80) / Math.max(1, ranked.length);
+  for (const [i, l] of ranked.entries()) {
+    const top = y + 76 + i * rowH;
+    const cy = top + rowH / 2;
+    const on = l.matches > 0;
+    if (i > 0) {
+      ctx.fillStyle = K.line;
+      ctx.fillRect(rx + 16, top, rw - 32, 1);
     }
-    txt(ctx, played ? String(l.rating) : "—", tx + 16, y + 74, { max: tw - 32, w: 800, px: 44, color: fg });
-    txt(ctx, played ? `${l.wins}G ${l.losses}M${l.rank ? ` · #${l.rank}` : ""}` : "maç yok", tx + 16, y + 112, { max: tw - 32, w: 600, px: 18, color: played ? "#c9ccd2" : K.sub });
-    if (played) txt(ctx, `en yüksek ${l.best}`, tx + 16, y + 136, { max: tw - 32, w: 500, px: 16, color: "#8f96a3" });
+    txt(ctx, MODES[l.mode].short, colX.mode, cy, { max: colX.lvl - colX.mode - 10, w: 700, px: 20, color: on ? K.ink : "#9aa0aa" });
+    if (on) levelBadgeAt(ctx, colX.lvl, cy, l.rating, 36);
+    else txt(ctx, "—", colX.lvl + 18, cy, { max: 36, w: 600, px: 18, color: "#b3b8c2", align: "center" });
+    const barW = colX.gm - colX.pts - 70;
+    txt(ctx, on ? String(l.rating) : "1000", colX.pts, cy - 9, { max: 90, w: 800, px: 22, color: on ? K.ink : "#b3b8c2" });
+    progressBar(ctx, colX.pts, cy + 9, barW, 6, on ? levelProgress(l.rating).frac : 0, levelColor(levelFor(l.rating)), "#dfe2e8");
+    txt(ctx, on ? `${l.wins}-${l.losses}` : "maç yok", colX.gm, cy, { max: 90, w: 600, px: 18, color: on ? K.ink : "#9aa0aa", align: "center" });
+    txt(ctx, winRate(l), colX.wr, cy, { max: 90, w: 600, px: 18, color: on ? K.ink : "#b3b8c2", align: "center" });
+    txt(ctx, on && l.rank ? `#${l.rank}` : "—", colX.rank, cy, { max: 70, w: 700, px: 18, color: on ? K.red : "#b3b8c2", align: "right" });
   }
   return y + h;
 }
@@ -413,7 +505,7 @@ export async function renderPlayerProfileImage(input: PlayerImageInput): Promise
   }
 
   // Rekabet (ELO / Ranked)
-  y = await box(ctx, PAD, y, INNER, "Rekabet — Rush (ELO) / Ranked", (top) => eloTiles(ctx, PAD + 20, top, INNER - 40, p.elo), "herkes 1000 puanla başlar");
+  y = await box(ctx, PAD, y, INNER, "Rekabet — Rush (ELO) / Ranked", (top) => eloSection(ctx, PAD + 20, top, INNER - 40, p.elo), "seviye Lv1–Lv10 · herkes 1000 puanla başlar");
   y += 20;
 
   // İstatistik — sezon bazında
