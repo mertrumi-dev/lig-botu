@@ -1,6 +1,6 @@
-// ELO (Rush) ve Ranked görünümleri (Discord mesajları ve formlar). Veritabanına dokunmaz. İki sistem AYRIDIR: kartların altbilgisi,
+// ELO ve Ranked görünümleri (Discord mesajları ve formlar). Veritabanına dokunmaz. İki sistem AYRIDIR: kartların altbilgisi,
 // başlığı ve gittiği kanal sisteme göre seçilir; Ranked metinlerinde "ELO" denmez (puan / seviye).
-// customId'ler: elo:gir:gk | elo:gir:fw | elo:cik (Rush kuyruğu)
+// customId'ler: elo:gir:gk | elo:gir:fw | elo:cik (ELO kuyruğu)
 //               elo:sonuc:<maç> | elo:sonucform:<maç> | elo:onay:<maç> | elo:itiraz:<maç> | elo:kesin:<maç>:<red|blue> | elo:iptal:<maç> (maç konusu)
 //               elo:lobi:<mod> | elo:lobiform:<mod> | elo:kabul:<lobi> | elo:ayril:<lobi> | elo:ara:<lobi> | elo:durdur:<lobi> (Ranked)
 //               elo:ceza:<sistem> | elo:cezaform:<sistem> | elo:kur:<sistem> | elo:sifirla:<sistem> | elo:sifirlaonay:<sistem> (yetkili paneli; sistem = elo | ranked)
@@ -26,6 +26,7 @@ import type { EloMatch, EloRating, MatchPlayer, Party, PartyMember } from "../db
 import { UI_COLORS } from "../discord/ui.ts";
 import {
   CONFIRMS_TO_FINAL,
+  HOST_SETUP_MIN,
   LOBBY_WAIT_MIN,
   MODES,
   SHOW_UP_MIN,
@@ -36,7 +37,9 @@ import {
   RUSH_SIZE,
   START_RATING,
   SYSTEMS,
+  durationText,
   levelBadge,
+  roomName,
   systemOf,
   type EloMode,
   type EloSystem,
@@ -68,8 +71,10 @@ export const ELO_IDS = {
 
 export const ELO_FIELDS = { redScore: "kirmizi", blueScore: "mavi", screenshot: "ss", players: "oyuncular", player: "oyuncu", mode: "mod", points: "puan", ban: "yasak", reason: "sebep" } as const;
 
-export const ROOM_NAME = "TYL RUSH";
-export const ROOM_PASSWORD = "TYL";
+/** Maçın odası: ad maç numarasından ("TYL #12"), şifre maça özel 3 hane (eski maçlarda yok). */
+export function roomOf(m: EloMatch): { name: string; password: string } {
+  return { name: roomName(m.id), password: m.roomPassword ?? "—" };
+}
 
 /** Altbilgi sisteme göre: "TYL Lig Botu · ELO" / "TYL Lig Botu · Ranked". */
 export function footerOf(system: EloSystem): string {
@@ -91,19 +96,20 @@ function line(p: PlayerLite): string {
   return `${userMention(p.discordUserId)} **${p.gameName}**${p.position ? ` (${POS_LABEL[p.position]})` : ""} · ${p.rating} ${levelBadge(p.rating)}`;
 }
 
-// ---------------------------------------------------------------- Rush kuyruğu (ELO)
+// ---------------------------------------------------------------- ELO kuyruğu
 
 export function buildRushQueueMessage(queue: readonly PlayerLite[]) {
   const gks = queue.filter((p) => p.position === "gk").length;
   const embed = new EmbedBuilder()
     .setColor(queue.length >= RUSH_SIZE ? UI_COLORS.warning : UI_COLORS.info)
-    .setTitle("⚡ TYL Rush — ELO Kuyruğu")
+    .setTitle("⚡ TYL ELO Kuyruğu")
     .setDescription(
       [
         `**${queue.length}/${RUSH_SIZE}** oyuncu · kaleci **${gks}/${RUSH_GOALKEEPERS}**`,
         queue.length > 0 ? queue.map((p, i) => `${i + 1}. ${line(p)}`).join("\n") : "*Kuyruk boş.*",
         "",
-        `Kaleci ya da Hücum olarak gir. ${RUSH_SIZE} kişi ve tam ${RUSH_GOALKEEPERS} kaleci olunca bot ELO'ya göre dengeli iki takım kurar, maç konusu açılır.`,
+        `Kaleci ya da Hücum olarak gir. ${RUSH_SIZE} kişi ve tam ${RUSH_GOALKEEPERS} kaleci olunca bot puana göre dengeli iki takım kurar, maç konusu açılır.`,
+        "Mevki değiştirmek için önce sıradan çık. Sıra doluyken giren kaleci, en son giren hücumun yerini alır.",
         `-# ${Math.round(QUEUE_IDLE_MS / 60_000)} dk hareketsiz kalan kuyruktan düşer · maç sınırı yok · herkes ${START_RATING} puanla başlar.`,
       ].join("\n"),
     )
@@ -145,8 +151,8 @@ export function buildMatchCard(v: MatchView) {
         `**${TEAM_LABEL.blue}** (ort. ${avg(v.blue)})`,
         ...v.blue.map(line),
         "",
-        `🏠 **Oda kuran:** ${v.host ? userMention(v.host.discordUserId) : "—"} → oda adı **${ROOM_NAME}**, şifre **${ROOM_PASSWORD}** (başka ad/şifre koyan ceza alır)`,
-        `⏱️ Lobide bekleme en fazla **${LOBBY_WAIT_MIN} dk** · 7 dk tek yarı · beraberlikte **altın gol** · 3 P (2'şer dk)`,
+        `🏠 **Oda kurucu:** ${v.host ? userMention(v.host.discordUserId) : "—"} → odayı **${HOST_SETUP_MIN} dk** içinde **${roomOf(m).name}** adıyla, şifre **${roomOf(m).password}** ile kurmak zorunda; kurmazsa ceza alır. Başka ad/şifre koyan da ceza alır.`,
+        `⏱️ ${durationText(m.mode)} · beraberlikte **altın gol** · lobide en fazla **${LOBBY_WAIT_MIN} dk** beklenir`,
         `⚠️ **${SHOW_UP_MIN} dk içinde odaya gelmeyen** ya da maçı yarıda bırakan ceza alır: puan ve/veya ${systemOf(m.mode) === "elo" ? "kuyruğa girme" : "eşleşme arama"} yasağı. Gelmeyeni ekran görüntüsüyle bu konuda yetkiliye bildirin.`,
         `📸 Maç bitince **Sonuç Bildir** (skor + ekran görüntüsü zorunlu); rakip takımdan ${CONFIRMS_TO_FINAL} onay ya da ${Math.round(REPORT_AUTO_FINAL_MS / 60_000)} dk itirazsız → kesinleşir.`,
       ].join("\n"),
@@ -267,16 +273,15 @@ function leaderLines(rows: readonly LeaderRow[]): string {
     : "Henüz maç yok.";
 }
 
-/** ELO: yalnızca Rush (tek liste). Ranked: 1v1 / 2v2 / 3v3 / 4v4 ayrı alanlar. */
-export function buildLeaderboardMessage(system: EloSystem, boards: ReadonlyMap<EloMode, readonly LeaderRow[]>) {
+/** Puan ortak olduğu için iki sistemde de tek liste (ELO ve Ranked maçlarının hepsi aynı puanı değiştirir). */
+export function buildLeaderboardMessage(system: EloSystem, rows: readonly LeaderRow[]) {
   const s = SYSTEMS[system];
   const embed = new EmbedBuilder()
     .setColor(UI_COLORS.info)
-    .setTitle(`${s.emoji} ${s.label} Liderlik Tablosu${system === "elo" ? " (Rush)" : ""}`)
-    .setFooter({ text: `${footerOf(system)} · her sonuçta güncellenir` })
+    .setTitle(`${s.emoji} ${s.label} Liderlik Tablosu`)
+    .setDescription(leaderLines(rows))
+    .setFooter({ text: `${footerOf(system)} · ELO ve Ranked puanı ortaktır · her sonuçta güncellenir` })
     .setTimestamp();
-  if (system === "elo") embed.setDescription(leaderLines(boards.get("rush") ?? []));
-  else for (const mode of RANKED_MODES) embed.addFields({ name: MODES[mode].label, value: leaderLines(boards.get(mode) ?? []), inline: true });
   return { embeds: [embed] };
 }
 
@@ -290,7 +295,8 @@ export function buildRankedPanel() {
       [
         "Lobini kur, arkadaşlarını davet et, herkes kabul edince **Eşleşme Ara**. Bot aynı moddaki en yakın puanlı lobiyle eşleştirir ve maç konusu açar.",
         "**1v1 · 2v2 · 3v3** rekabetçi eşleşmedir. **4v4**, takımların birbirini denemesi için **Hazırlık Maçı** adıyla yapılır; sonucu yine Ranked puanına işler.",
-        "Her modun kendi puanı ve seviyesi (Lv1–Lv10) vardır; Rush puanına karışmaz (`/rank`).",
+        "Puan ELO ile **ortaktır**: Ranked ve ELO maçlarının hepsi aynı puanı ve seviyeyi (Lv1–Lv10) değiştirir (`/rank`).",
+        `Süreler: ${RANKED_MODES.map((mode) => `${MODES[mode].short} ${durationText(mode)}`).join(" · ")} · beraberlikte altın gol.`,
         `⚠️ **Eşleşme bulununca ${SHOW_UP_MIN} dk içinde odaya gel.** Gelmeyen ya da maçı yarıda bırakan oyuncuya yetkili **puan cezası** ve/veya **eşleşme arama yasağı** verir.`,
         "-# Kayıtlı oyuncular · yasaklı giremez · günlük maç sınırı yok · eşleşme aralığı bekledikçe genişler.",
       ].join("\n"),
@@ -370,7 +376,6 @@ export function buildLobbyCard(v: PartyView) {
 
 // ---------------------------------------------------------------- Yetkili: ceza ve sıfırlama (sistem başına)
 
-/** ELO cezası: Rush puanı + kuyruk yasağı. Ranked cezası: seçilen modun puanı + lobi yasağı. En fazla 5 alan. */
 /** Yasak süreleri (saat). Ranked'de kısa "eşleşme arayamama" cezaları da verilebilsin diye saat bazlı. */
 export const BAN_OPTIONS: ReadonlyArray<{ hours: number; label: string }> = [
   { hours: 0, label: "Yasak yok (yalnızca puan)" },
@@ -381,6 +386,7 @@ export const BAN_OPTIONS: ReadonlyArray<{ hours: number; label: string }> = [
   { hours: 168, label: "7 gün" },
 ];
 
+/** ELO cezası: puan + kuyruk yasağı. Ranked cezası: mod (kayıt) + puan + lobi yasağı. Puan ortak puandan düşer. En fazla 5 alan. */
 export function buildPenaltyModal(system: EloSystem): ModalBuilder {
   const s = SYSTEMS[system];
   const banWord = system === "elo" ? "kuyruğa girme" : "eşleşme arama";
@@ -397,14 +403,14 @@ export function buildPenaltyModal(system: EloSystem): ModalBuilder {
     modal.addLabelComponents(
       new LabelBuilder()
         .setLabel("Mod")
-        .setDescription("Puan bu modun puanından düşer; yasak tüm Ranked lobilerini kapatır.")
+        .setDescription("Cezanın hangi modda olduğu (kayıt için); yasak tüm Ranked lobilerini kapatır.")
         .setStringSelectMenuComponent(
           new StringSelectMenuBuilder().setCustomId(ELO_FIELDS.mode).setMinValues(1).setMaxValues(1).addOptions(RANKED_MODES.map((m) => new StringSelectMenuOptionBuilder().setValue(m).setLabel(MODES[m].label))),
         ),
     );
   }
   modal.addLabelComponents(
-    new LabelBuilder().setLabel("Puan cezası").setDescription(`${system === "elo" ? "Rush puanından" : "Seçilen modun puanından"} düşer; örn. 50. 0 = puan yok.`).setTextInputComponent(new TextInputBuilder().setCustomId(ELO_FIELDS.points).setStyle(TextInputStyle.Short).setValue("50").setMaxLength(4).setRequired(true)),
+    new LabelBuilder().setLabel("Puan cezası").setDescription(`Ortak puandan (ELO = Ranked) düşer; örn. 50. 0 = puan yok.`).setTextInputComponent(new TextInputBuilder().setCustomId(ELO_FIELDS.points).setStyle(TextInputStyle.Short).setValue("50").setMaxLength(4).setRequired(true)),
     new LabelBuilder().setLabel(system === "elo" ? "Kuyruk yasağı" : "Eşleşme arama yasağı").setStringSelectMenuComponent(ban),
     new LabelBuilder().setLabel("Sebep").setDescription("Örn. odaya gelmedi, maç ortasında çıktı, kaleye geçmedi, sabote etti, oda adını değiştirdi.").setTextInputComponent(new TextInputBuilder().setCustomId(ELO_FIELDS.reason).setStyle(TextInputStyle.Short).setMaxLength(200).setRequired(true)),
   );
@@ -420,7 +426,7 @@ export function buildPenaltyMessage(system: EloSystem, mode: EloMode, player: Pl
     .setDescription(
       [
         `${userMention(player.discordUserId)} **${player.gameName}** — ${reason}`,
-        `${points !== 0 ? `**${points} puan** (${system === "elo" ? "Rush" : MODES[mode].label}: ${player.rating + Math.abs(points)} → ${player.rating})` : "Puan cezası yok"}${banUntil ? ` · ${system === "elo" ? "kuyruğa girme" : "eşleşme arama"} yasağı ${time(new Date(banUntil), TimestampStyles.RelativeTime)} bitene kadar` : ""}`,
+        `${points !== 0 ? `**${points} puan** (${system === "elo" ? "ELO" : MODES[mode].label}: ${player.rating + Math.abs(points)} → ${player.rating})` : "Puan cezası yok"}${banUntil ? ` · ${system === "elo" ? "kuyruğa girme" : "eşleşme arama"} yasağı ${time(new Date(banUntil), TimestampStyles.RelativeTime)} bitene kadar` : ""}`,
         `-# Veren: ${userMention(by)}`,
       ].join("\n"),
     )
@@ -431,11 +437,11 @@ export function buildPenaltyMessage(system: EloSystem, mode: EloMode, player: Pl
 
 export function buildResetConfirm(system: EloSystem, count: number) {
   const s = SYSTEMS[system];
-  const scope = system === "elo" ? "Rush puanları" : "tüm Ranked modlarının puanları";
+  const scope = "ELO ve Ranked puanları (puan ortak)";
   const embed = new EmbedBuilder()
     .setColor(UI_COLORS.warning)
     .setTitle(`${s.label} sezonu sıfırlansın mı?`)
-    .setDescription(`**${count}** puan kaydı arşive alınır ve ${scope} ${START_RATING}'e döner. ${system === "elo" ? "Ranked" : "ELO"} puanlarına dokunulmaz. Geri alınamaz.`)
+    .setDescription(`**${count}** puan kaydı arşive alınır ve ${scope} ${START_RATING}'e döner. Geri alınamaz.`)
     .setFooter({ text: footerOf(system) });
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(ELO_IDS.resetConfirm(system)).setLabel("Evet, sıfırla").setEmoji("🔄").setStyle(ButtonStyle.Danger));
   return { embeds: [embed], components: [row] };
@@ -452,7 +458,7 @@ export interface ProfileView {
   readonly today: number;
 }
 
-/** `/elo` (yalnızca Rush) ve `/rank` (yalnızca Ranked modları) kartı. */
+/** `/elo` (ELO maçları) ve `/rank` (Ranked maçları) kartı; puan ikisinde de ortak puandır. */
 export function buildProfileCard(v: ProfileView) {
   const s = SYSTEMS[v.system];
   const embed = new EmbedBuilder()
@@ -463,7 +469,7 @@ export function buildProfileCard(v: ProfileView) {
     .setTimestamp();
   for (const r of v.ratings) {
     embed.addFields({
-      name: MODES[r.mode].label,
+      name: "Puan (ELO = Ranked)",
       value: `**${r.rating}** ${levelBadge(r.rating)}${r.rank ? ` · #${r.rank}` : ""}\n${r.wins}G ${r.losses}M · seri ${r.streak > 0 ? `+${r.streak}` : r.streak} · en yüksek ${r.best}`,
       inline: v.system === "ranked",
     });

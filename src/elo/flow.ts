@@ -1,4 +1,4 @@
-// ELO (Rush) ve Ranked akışlarının Discord'a dokunan kısmı: kuyruk mesajı, maç konusu, sonuç kartı, kesinleşme, liderlik tabloları,
+// ELO ve Ranked akışlarının Discord'a dokunan kısmı: kuyruk mesajı, maç konusu, sonuç kartı, kesinleşme, liderlik tabloları,
 // ranked eşleşme. İki sistem ayrı kanallara yazar (maç / sonuç / liderlik sisteme göre seçilir).
 // Veritabanı kararı her zaman önce yazılır; gönderim hataları uyarı olarak döner / loga yazılır.
 
@@ -35,7 +35,7 @@ import { getGuildSettings, setGuildSetting, type GuildSettings } from "../db/set
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
-import { CONFIRMS_TO_FINAL, MODES, QUEUE_IDLE_MS, RANKED_MODES, REPORT_AUTO_FINAL_MS, RUSH_GOALKEEPERS, RUSH_SIZE, SYSTEMS, SYSTEM_KEYS, balancedTeams, matchRange, systemOf, type EloMode, type EloSystem, type Team } from "./rating.ts";
+import { CONFIRMS_TO_FINAL, MODES, roomName, QUEUE_IDLE_MS, RANKED_MODES, REPORT_AUTO_FINAL_MS, RUSH_GOALKEEPERS, RUSH_SIZE, SYSTEMS, SYSTEM_KEYS, balancedTeams, matchRange, systemOf, type EloMode, type EloSystem, type Team } from "./rating.ts";
 import { cancelledPayload, leaderboardPayload, lobbyPayload, matchCardPayload, resultPayload, rushQueuePayload } from "./images.ts";
 import {
   buildReportCard,
@@ -55,13 +55,13 @@ export function systemChannels(settings: GuildSettings, system: EloSystem): { ma
     : { match: settings.rankedMatchChannelId, results: settings.rankedResultsChannelId, leaderboard: settings.rankedLeaderboardChannelId, leaderboardKey: "rankedLeaderboardMessageId" };
 }
 
-/** `/elo` ve `/rank` kartının verisi: sistemin modları, sıra, son maçlar, yasak ve bugünkü maç sayısı (sınır değil, bilgi). */
+/** `/elo` ve `/rank` kartının verisi: ortak puan (tek satır), sıra, sistemin son maçları, yasak ve bugünkü maç sayısı (bilgi). */
 export function profileView(ctx: AppContext, system: EloSystem, playerId: number): ProfileView {
   const modes = SYSTEMS[system].modes;
   return {
     system,
     player: playerLite(ctx, playerId, modes[0]!),
-    ratings: modes.map((mode) => ({ ...getRating(ctx.db, playerId, mode), rank: rankOf(ctx.db, playerId, mode) })),
+    ratings: [{ ...getRating(ctx.db, playerId), rank: rankOf(ctx.db, playerId) }],
     recent: recentMatchesOf(ctx.db, playerId, system, 5).map((r) => ({ match: r, team: r.team, delta: r.delta })),
     banUntil: banUntil(ctx.db, playerId, system),
     today: matchesToday(ctx.db, playerId, system),
@@ -122,7 +122,7 @@ async function upsertPinned(ctx: AppContext, guild: Guild, channelId: string | n
   return null;
 }
 
-// ---------------------------------------------------------------- Rush kuyruğu
+// ---------------------------------------------------------------- ELO kuyruğu
 
 export function rushQueueLite(ctx: AppContext): PlayerLite[] {
   return listQueue(ctx.db, "rush").map((q) => playerLite(ctx, q.playerId, "rush", q.position));
@@ -130,7 +130,7 @@ export function rushQueueLite(ctx: AppContext): PlayerLite[] {
 
 export async function refreshRushQueue(ctx: AppContext, guild: Guild): Promise<string | null> {
   const settings = getGuildSettings(ctx.db, guild.id);
-  return upsertPinned(ctx, guild, settings.eloQueueChannelId, "eloQueueMessageId", await rushQueuePayload(rushQueueLite(ctx)), "Rush kuyruk");
+  return upsertPinned(ctx, guild, settings.eloQueueChannelId, "eloQueueMessageId", await rushQueuePayload(rushQueueLite(ctx)), "ELO kuyruk");
 }
 
 /** Kuyruk dolduysa (8 kişi, 2 kaleci) maçı kurar; kurulduysa maç döner. */
@@ -148,7 +148,7 @@ export async function tryStartRush(ctx: AppContext, guild: Guild): Promise<EloMa
   const pos = (id: number) => chosen.find((q) => q.playerId === id)?.position ?? null;
   const host = chosen[Math.floor(Math.random() * chosen.length)]!.playerId;
   const match = createEloMatch(ctx.db, { mode: "rush", red: red.map((id) => ({ playerId: id, position: pos(id) })), blue: blue.map((id) => ({ playerId: id, position: pos(id) })), hostPlayerId: host });
-  log.info("Rush maçı kuruldu", { matchId: match.id, red, blue, host });
+  log.info("ELO maçı kuruldu", { matchId: match.id, red, blue, host });
   await openMatchThread(ctx, guild, match);
   await refreshRushQueue(ctx, guild);
   return match;
@@ -165,7 +165,7 @@ export async function openMatchThread(ctx: AppContext, guild: Guild, m: EloMatch
     const channel = await guild.channels.fetch(chans.match);
     if (!channel || channel.type !== ChannelType.GuildText) return `${SYSTEMS[system].label} maç kanalı metin kanalı değil.`;
     try {
-      const thread = await channel.threads.create({ name: `${m.mode === "rush" ? "Rush" : MODES[m.mode].label} · Maç #${m.id}`.slice(0, 100), autoArchiveDuration: ThreadAutoArchiveDuration.OneDay, reason: `ELO maçı #${m.id}` });
+      const thread = await channel.threads.create({ name: `${m.mode === "rush" ? "ELO" : MODES[m.mode].label} · ${roomName(m.id)}`.slice(0, 100), autoArchiveDuration: ThreadAutoArchiveDuration.OneDay, reason: `ELO maçı #${m.id}` });
       const card = await thread.send(payload);
       setMatchThread(ctx.db, m.id, thread.id, card.id);
       return null;
@@ -291,7 +291,7 @@ export async function runEloTicks(ctx: AppContext, guild: Guild, now = new Date(
   }
   const dropped = expireIdleQueue(ctx.db, new Date(now.getTime() - QUEUE_IDLE_MS));
   if (dropped.length > 0) {
-    log.info("Rush kuyruğu: hareketsiz oyuncular düştü", { dropped });
+    log.info("ELO kuyruğu: hareketsiz oyuncular düştü", { dropped });
     await refreshRushQueue(ctx, guild);
   }
   for (const mode of RANKED_MODES) await tryMatchParties(ctx, guild, mode, now);
@@ -299,12 +299,11 @@ export async function runEloTicks(ctx: AppContext, guild: Guild, now = new Date(
 
 // ---------------------------------------------------------------- Liderlik tablosu
 
-/** Sistemin sabit liderlik mesajı (ELO: Rush ilk 15; Ranked: mod başına ilk 10). Kanal ayarlı değilse sessizce atlanır. */
+/** Sistemin sabit liderlik mesajı (puan ortak: iki sistemde de aynı ilk 15). Kanal ayarlı değilse sessizce atlanır. */
 export async function refreshLeaderboard(ctx: AppContext, guild: Guild, system: EloSystem): Promise<string | null> {
   const chans = systemChannels(getGuildSettings(ctx.db, guild.id), system);
   if (!chans.leaderboard) return null;
-  const boards = new Map(SYSTEMS[system].modes.map((mode) => [mode, leaderboard(ctx.db, mode, system === "elo" ? 15 : 10)]));
-  return upsertPinned(ctx, guild, chans.leaderboard, chans.leaderboardKey, await leaderboardPayload(system, boards), `${SYSTEMS[system].label} liderlik`);
+  return upsertPinned(ctx, guild, chans.leaderboard, chans.leaderboardKey, await leaderboardPayload(system, leaderboard(ctx.db, undefined, 15)), `${SYSTEMS[system].label} liderlik`);
 }
 
 export async function refreshLeaderboards(ctx: AppContext, guild: Guild): Promise<string[]> {

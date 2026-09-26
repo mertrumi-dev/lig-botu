@@ -1,4 +1,4 @@
-// ELO (Rush) ve Ranked kanal mesajlarının görsel hali (gorsel/rekabet.ts; kullanıcı isteği 2026-09-26). Butonlar ve etiketler aynen
+// ELO ve Ranked kanal mesajlarının görsel hali (gorsel/rekabet.ts; kullanıcı isteği 2026-09-26). Butonlar ve etiketler aynen
 // kalır; embed yerine TYL görseli + kısa metin satırı gider. Görsel çizilemezse view.ts'teki eski yazılı kart gönderilir.
 // Yazılı kalanlar: sonuç onay kartı (onay kartı), formlar ve yetkili paneli / sıfırlama onayı.
 
@@ -24,6 +24,7 @@ import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
 import {
   CONFIRMS_TO_FINAL,
+  HOST_SETUP_MIN,
   LOBBY_WAIT_MIN,
   MODES,
   QUEUE_IDLE_MS,
@@ -34,13 +35,12 @@ import {
   SHOW_UP_MIN,
   START_RATING,
   SYSTEMS,
+  durationText,
   systemOf,
   type EloMode,
   type EloSystem,
 } from "./rating.ts";
 import {
-  ROOM_NAME,
-  ROOM_PASSWORD,
   TEAM_LABEL,
   buildCancelledMessage,
   buildLeaderboardMessage,
@@ -52,6 +52,7 @@ import {
   buildResultMessage,
   buildRushQueueMessage,
   matchTitle,
+  roomOf,
   screenshotName,
   type LeaderRow,
   type MatchView,
@@ -96,17 +97,17 @@ function banWord(system: EloSystem): string {
   return system === "elo" ? "Kuyruğa girme yasağı" : "Eşleşme arama yasağı";
 }
 
-/** Görsel başlığı: "RUSH MAÇI", "RANKED 2V2", "HAZIRLIK MAÇI". */
+/** Görsel başlığı: "ELO MAÇI", "RANKED 2V2", "HAZIRLIK MAÇI". */
 function modeTitle(mode: EloMode): string {
-  if (mode === "rush") return "RUSH MAÇI";
+  if (mode === "rush") return "ELO MAÇI";
   return MODES[mode].scrim ? "HAZIRLIK MAÇI" : upper(MODES[mode].label);
 }
 
-// ---------------------------------------------------------------- Rush kuyruğu / Ranked paneli (sabit mesajlar)
+// ---------------------------------------------------------------- ELO kuyruğu / Ranked paneli (sabit mesajlar)
 
 export const RUSH_RULES: readonly string[] = [
-  `Kaleci ya da Hücum olarak gir · ${RUSH_SIZE} kişi ve tam ${RUSH_GOALKEEPERS} kaleci olunca takımlar kurulur`,
-  "Takımlar puana göre dengelenir, maç konusu açılır",
+  `Kaleci ya da Hücum olarak gir · ${RUSH_SIZE} kişi ve tam ${RUSH_GOALKEEPERS} kaleci olunca takımlar puana göre dengelenir`,
+  "Mevki değiştirmek için önce sıradan çık · sıra doluyken giren kaleci en son giren hücumun yerini alır",
   `${Math.round(QUEUE_IDLE_MS / 60_000)} dk hareketsiz kalan kuyruktan düşer · maç sınırı yok · herkes ${START_RATING} puanla başlar`,
 ];
 
@@ -120,9 +121,9 @@ export async function rushQueuePayload(queue: readonly PlayerLite[]): Promise<Pi
       rules: RUSH_RULES,
     });
     const gks = queue.filter((p) => p.position === "gk").length;
-    return pinned({ content: `⚡ **Rush kuyruğu** · ${queue.length}/${RUSH_SIZE} oyuncu · kaleci ${gks}/${RUSH_GOALKEEPERS}`, files: [file(png, "rush-kuyrugu.png")], components: text.components });
+    return pinned({ content: `⚡ **ELO kuyruğu** · ${queue.length}/${RUSH_SIZE} oyuncu · kaleci ${gks}/${RUSH_GOALKEEPERS}`, files: [file(png, "elo-kuyrugu.png")], components: text.components });
   } catch (err) {
-    log.error("Rush kuyruğu görseli çizilemedi; yazılı karta düşülüyor", { err });
+    log.error("ELO kuyruğu görseli çizilemedi; yazılı karta düşülüyor", { err });
     return pinned(text);
   }
 }
@@ -130,7 +131,7 @@ export async function rushQueuePayload(queue: readonly PlayerLite[]): Promise<Pi
 export const RANKED_RULES: readonly string[] = [
   "Lobini kur, arkadaşlarını davet et, herkes kabul edince Eşleşme Ara",
   "Bot aynı moddaki en yakın puanlı lobiyle eşleştirir, maç konusu açılır · aralık bekledikçe genişler",
-  "Her modun kendi puanı ve seviyesi (Lv1–Lv10) var · Rush puanına karışmaz (/rank)",
+  `Puan ELO ile ortak (/rank) · ${RANKED_MODES.map((m) => `${MODES[m].short}: ${durationText(m)}`).join(" · ")}`,
   `Eşleşme bulununca ${SHOW_UP_MIN} dk içinde odaya gel · gelmeyene puan cezası ve/veya arama yasağı`,
 ];
 
@@ -151,10 +152,11 @@ export async function rankedPanelPayload(): Promise<PinnedPayload> {
 // ---------------------------------------------------------------- Maç kartı / sonuç / iptal
 
 function matchRules(m: EloMatch): string[] {
+  const room = roomOf(m);
   return [
-    `Lobide en fazla ${LOBBY_WAIT_MIN} dk beklenir · 7 dk tek yarı · beraberlikte altın gol`,
-    `${SHOW_UP_MIN} dk içinde odaya gelmeyen ya da maçı bırakan ceza alır (puan ve/veya ${systemOf(m.mode) === "elo" ? "kuyruk" : "arama"} yasağı)`,
-    "Oda adını / şifreyi değiştiren ceza alır · gelmeyeni ekran görüntüsüyle bu konuda bildirin",
+    `Oda kurucu odayı ${HOST_SETUP_MIN} dk içinde ${room.name} adıyla, ${room.password} şifresiyle kurmak zorunda · kurmazsa ceza`,
+    `${durationText(m.mode)} · beraberlikte altın gol · lobide en fazla ${LOBBY_WAIT_MIN} dk beklenir`,
+    `${SHOW_UP_MIN} dk içinde odaya gelmeyen, maçı bırakan ya da oda adını/şifresini değiştiren ceza alır (puan ve/veya ${systemOf(m.mode) === "elo" ? "kuyruk" : "arama"} yasağı)`,
     `Maç bitince Sonuç Bildir: skor + ekran görüntüsü · rakipten ${CONFIRMS_TO_FINAL} onay ya da ${Math.round(REPORT_AUTO_FINAL_MS / 60_000)} dk itirazsız kesinleşir`,
   ];
 }
@@ -176,10 +178,10 @@ export async function matchCardPayload(v: MatchView): Promise<MessageCreateOptio
       red: v.red.map(arena),
       blue: v.blue.map(arena),
       hostName: v.host?.gameName ?? null,
-      room: { name: ROOM_NAME, password: ROOM_PASSWORD },
+      room: roomOf(m),
       rules: matchRules(m),
     });
-    return { content: `${text.content}\n⚔️ **${matchTitle(m)}** · oda **${ROOM_NAME}** / şifre **${ROOM_PASSWORD}**${v.host ? ` · host ${userMention(v.host.discordUserId)}` : ""}`, files: [file(png, `mac-${m.id}.png`)], components: text.components };
+    return { content: `${text.content}\n⚔️ **${matchTitle(m)}** · oda **${roomOf(m).name}** / şifre **${roomOf(m).password}**${v.host ? ` · oda kurucu ${userMention(v.host.discordUserId)}` : ""}`, files: [file(png, `mac-${m.id}.png`)], components: text.components };
   } catch (err) {
     log.error("Maç kartı görseli çizilemedi; yazılı karta düşülüyor", { err, matchId: m.id });
     return text;
@@ -235,20 +237,21 @@ export async function cancelledPayload(ctx: AppContext, guild: Guild, m: EloMatc
 
 // ---------------------------------------------------------------- Liderlik tablosu
 
-export async function leaderboardPayload(system: EloSystem, boards: ReadonlyMap<EloMode, readonly LeaderRow[]>): Promise<PinnedPayload> {
+/** Puan ortak olduğundan iki sistemin liderlik mesajı da aynı tek listeyi (ilk 15) gösterir; başlık kanalın sistemine göre. */
+export async function leaderboardPayload(system: EloSystem, rows: readonly LeaderRow[]): Promise<PinnedPayload> {
   const s = SYSTEMS[system];
   try {
     const png = await renderLeaderboardImage({
       title: `${upper(s.label)} LİDERLİK`,
-      chip: system === "elo" ? "RUSH · İLK 15" : "MOD BAŞINA İLK 10",
+      chip: "ORTAK PUAN · İLK 15",
       footerLeft: s.label,
-      boards: s.modes.map((mode) => ({ title: MODES[mode].label, rows: (boards.get(mode) ?? []).map((r) => ({ name: r.gameName, rating: r.rating, wins: r.wins, losses: r.losses })) })),
-      note: `Her kesin sonuçta güncellenir · son güncelleme ${dateTimeTR(new Date().toISOString())}`,
+      boards: [{ title: "ELO = Ranked puanı", rows: rows.map((r) => ({ name: r.gameName, rating: r.rating, wins: r.wins, losses: r.losses })) }],
+      note: `ELO ve Ranked maçlarının hepsi aynı puanı değiştirir · son güncelleme ${dateTimeTR(new Date().toISOString())}`,
     });
     return pinned({ content: `${s.emoji} **${s.label} liderlik tablosu**`, files: [file(png, `${system}-liderlik.png`)] });
   } catch (err) {
     log.error("Liderlik görseli çizilemedi; yazılı karta düşülüyor", { err, system });
-    return pinned(buildLeaderboardMessage(system, boards));
+    return pinned(buildLeaderboardMessage(system, rows));
   }
 }
 
@@ -259,7 +262,7 @@ export async function penaltyPayload(ctx: AppContext, guild: Guild, system: EloS
   const text = buildPenaltyMessage(system, mode, player, points, banUntil, reason, by);
   try {
     const lost = Math.abs(points);
-    const modeLabel = system === "elo" ? "Rush" : MODES[mode].label;
+    const modeLabel = system === "elo" ? "ELO" : MODES[mode].label;
     const png = await renderPenaltyImage({
       title: `${upper(SYSTEMS[system].label)} CEZASI`,
       footerLeft: SYSTEMS[system].label,
@@ -323,7 +326,7 @@ export async function profilePayload(ctx: AppContext, v: ProfileView): Promise<P
       player: { name: v.player.gameName, avatarPath: avatarOf(ctx, v.player.playerId) },
       footerLeft: s.label,
       ban: v.banUntil ? `${banWord(v.system)} · bitiş ${dateTimeTR(v.banUntil)}` : null,
-      modes: v.ratings.map((r) => ({ title: MODES[r.mode].label, rating: r.rating, matches: r.matches, wins: r.wins, losses: r.losses, streak: r.streak, best: r.best, rank: r.rank })),
+      modes: v.ratings.map((r) => ({ title: "Puan (ELO = Ranked)", rating: r.rating, matches: r.matches, wins: r.wins, losses: r.losses, streak: r.streak, best: r.best, rank: r.rank })),
       recent: v.recent.map((x) => ({
         label: `${MODES[x.match.mode].short} · Maç #${x.match.id}`,
         won: x.match.winner === x.team,

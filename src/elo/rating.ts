@@ -1,5 +1,6 @@
-// ELO matematiği ve mod tanımları (saf). İki AYRI sistem (kullanıcı kararı 2026-09-21): ELO = Rush solo kuyruk 4v4; Ranked = 1v1–4v4
-// lobi eşleşmesi (FACEIT usulü). Kanalları, sonuçları, liderlik tabloları, cezaları ve sezonları ayrıdır; yalnızca puan formülü ortaktır:
+// ELO matematiği ve mod tanımları (saf). İki sistem (kullanıcı kararı 2026-09-21): ELO = solo kuyruk 4v4 (eski adı "Rush"; iç anahtar
+// hâlâ `rush`); Ranked = 1v1–4v4 lobi eşleşmesi (FACEIT usulü). Kanalları, sonuçları, cezaları ayrıdır. PUAN ORTAKTIR (kullanıcı kararı
+// 2026-09-26: "elo ve rank puanı aynı olacak, eş ilerleyecekler"): her maç tek puanı (`RATING_MODE` satırı) değiştirir. Formül:
 //   takım gücü = oyuncuların ortalaması; beklenti E = 1 / (1 + 10^((rakip − takım) / 400)); kazanan 1, kaybeden 0;
 //   oyuncu değişimi = K × (S − E); K = 32, ilk PLACEMENT_MATCHES maçta 48 (yerleşme). Herkes 1000'den başlar.
 // Seviyeler FACEIT usulü 1–10 (eşikler sabit).
@@ -12,7 +13,9 @@ export const START_RATING = 1000;
 export const K_FACTOR = 32;
 export const K_PLACEMENT = 48;
 export const PLACEMENT_MATCHES = 10;
-/** Rush: kuyruk 8 kişi, tam 2 kaleci. */
+/** Tüm modların ortak puanı `elo_ratings` tablosunda bu modun satırında tutulur. */
+export const RATING_MODE = "rush" satisfies EloMode;
+/** ELO kuyruğu: en fazla 8 kişi, maç için tam 2 kaleci. */
 export const RUSH_SIZE = 8;
 export const RUSH_GOALKEEPERS = 2;
 /** Kuyrukta hareketsiz kalma süresi (düşürülür). */
@@ -32,13 +35,31 @@ export const MATCH_RANGE_MAX = 1000;
  * Modlar. `scrim` = "Hazırlık Maçı" (kullanıcı kararı 2026-09-26): 4v4 eşleşmesi hazırlık maçı adıyla yapılır, puanı yine
  * Ranked puanıdır. Buton ve başlıklarda `label`, kısa yerlerde `short` kullanılır.
  */
-export const MODES: Record<EloMode, { readonly label: string; readonly short: string; readonly teamSize: number; readonly ranked: boolean; readonly scrim?: true }> = {
-  rush: { label: "Rush (4v4 solo)", short: "Rush", teamSize: 4, ranked: false },
-  r1v1: { label: "Ranked 1v1", short: "1v1", teamSize: 1, ranked: true },
-  r2v2: { label: "Ranked 2v2", short: "2v2", teamSize: 2, ranked: true },
-  r3v3: { label: "Ranked 3v3", short: "3v3", teamSize: 3, ranked: true },
-  r4v4: { label: "Hazırlık Maçı (4v4)", short: "Hazırlık 4v4", teamSize: 4, ranked: true, scrim: true },
+/**
+ * Maç süresi (kullanıcı kararı 2026-09-26): ELO 7 dk tek yarı; Ranked 1v1 2×3, 2v2 2×4, 3v3 2×5, 4v4 2×7 dk. Hepsinde beraberlikte
+ * altın gol (sonuç formu beraberlik kabul etmez).
+ */
+export const MODES: Record<EloMode, { readonly label: string; readonly short: string; readonly teamSize: number; readonly ranked: boolean; readonly halves: number; readonly halfMin: number; readonly scrim?: true }> = {
+  rush: { label: "ELO (4v4)", short: "ELO", teamSize: 4, ranked: false, halves: 1, halfMin: 7 },
+  r1v1: { label: "Ranked 1v1", short: "1v1", teamSize: 1, ranked: true, halves: 2, halfMin: 3 },
+  r2v2: { label: "Ranked 2v2", short: "2v2", teamSize: 2, ranked: true, halves: 2, halfMin: 4 },
+  r3v3: { label: "Ranked 3v3", short: "3v3", teamSize: 3, ranked: true, halves: 2, halfMin: 5 },
+  r4v4: { label: "Hazırlık Maçı (4v4)", short: "Hazırlık 4v4", teamSize: 4, ranked: true, halves: 2, halfMin: 7, scrim: true },
 };
+
+/** "7 dk tek yarı" / "2 yarı × 4 dk". */
+export function durationText(mode: EloMode): string {
+  const m = MODES[mode];
+  return m.halves === 1 ? `${m.halfMin} dk tek yarı` : `${m.halves} yarı × ${m.halfMin} dk`;
+}
+
+/** Oda adı maça özel ve numaralı (aynı anda birden çok maç olunca lobiler karışmasın): "TYL #12". */
+export function roomName(matchId: number): string {
+  return `TYL #${matchId}`;
+}
+
+/** Oda kurucunun odayı kurması için süre; kurmazsa ceza. */
+export const HOST_SETUP_MIN = 5;
 /** Eşleşme bulunduktan sonra odaya gelmek için tanınan süre; sonrasında yetkili ceza verebilir. */
 export const SHOW_UP_MIN = 10;
 export const RANKED_MODES: readonly EloMode[] = ["r1v1", "r2v2", "r3v3", "r4v4"];
@@ -48,7 +69,7 @@ export function isEloMode(raw: string | undefined): raw is EloMode {
   return raw !== undefined && raw in MODES;
 }
 
-/** Sistemler: `elo` (Rush) ve `ranked` (lobi modları). Her sistemin kendi kanalları, sonuç/liderlik mesajları, cezası ve sezonu vardır. */
+/** Sistemler: `elo` (solo kuyruk) ve `ranked` (lobi modları). Her sistemin kendi kanalları, sonuç/liderlik mesajları, cezası ve sezonu vardır. */
 export type EloSystem = "elo" | "ranked";
 export const SYSTEMS: Record<EloSystem, { readonly label: string; readonly emoji: string; readonly modes: readonly EloMode[] }> = {
   elo: { label: "ELO", emoji: "⚡", modes: ["rush"] },
@@ -111,13 +132,13 @@ export function levelBadge(rating: number): string {
 }
 
 /**
- * Rush takım kurma: 8 oyuncu (2 kaleci) → ELO toplamları en yakın iki takım, her takımda tam 1 kaleci. 6 hücumcunun 3'lü
+ * ELO takım kurma: 8 oyuncu (2 kaleci) → ELO toplamları en yakın iki takım, her takımda tam 1 kaleci. 6 hücumcunun 3'lü
  * kombinasyonları (20) × kaleci ataması (2) denenir; en küçük fark seçilir. (saf)
  */
 export function balancedTeams(players: readonly (RatedPlayer & { readonly position: Position })[]): { red: number[]; blue: number[] } {
   const gks = players.filter((p) => p.position === "gk");
   const fws = players.filter((p) => p.position === "fw");
-  if (gks.length !== RUSH_GOALKEEPERS || players.length !== RUSH_SIZE) throw new Error("Rush takımı için 8 oyuncu ve tam 2 kaleci gerekir");
+  if (gks.length !== RUSH_GOALKEEPERS || players.length !== RUSH_SIZE) throw new Error("ELO takımı için 8 oyuncu ve tam 2 kaleci gerekir");
   const sum = (ids: readonly number[]) => ids.reduce((s, id) => s + (players.find((p) => p.playerId === id)?.rating ?? 0), 0);
   let best: { red: number[]; blue: number[]; diff: number } | null = null;
   const n = fws.length;

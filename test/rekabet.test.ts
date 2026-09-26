@@ -54,7 +54,7 @@ describe("ELO / Ranked mesajları (görsel + butonlar + etiketler)", () => {
 
   const match = (over: Partial<EloMatch> = {}): EloMatch => ({
     id: 12, mode: "rush", status: "open", hostPlayerId: 1, threadId: null, cardMessageId: null, redScore: null, blueScore: null, reportedBy: null, reportedAt: null,
-    screenshotPath: null, reportMessageId: null, winner: null, decidedBy: null, finalizedAt: null, resultMessageId: null, redPartyId: null, bluePartyId: null, createdAt: "x", ...over,
+    screenshotPath: null, reportMessageId: null, winner: null, decidedBy: null, finalizedAt: null, resultMessageId: null, redPartyId: null, bluePartyId: null, roomPassword: "482", createdAt: "x", ...over,
   });
   const red = [lite(1, 1100, "gk"), lite(2, 1000, "fw")];
   const blue = [lite(3, 990, "gk"), lite(4, 1050, "fw")];

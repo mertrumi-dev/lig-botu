@@ -766,4 +766,20 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: 31,
+    name: "shared_rating_room_password",
+    sql: `
+      -- ELO ve Ranked puanı ORTAK (kullanıcı kararı 2026-09-26: "eş ilerleyecekler"): oyuncu başına tek satır (mode = 'rush').
+      -- Geçişte tüm puanlar arşive alınıp sıfırlanır ("elo ve rankın puanlarını sıfırla şu anlık"); herkes 1000'den başlar.
+      INSERT INTO elo_season_archive (name, system, ratings_json, created_by)
+        SELECT 'Ortak puana geçiş (2026-09-26)', 'elo',
+               json_group_array(json_object('mode', r.mode, 'player_id', r.player_id, 'rating', r.rating, 'matches', r.matches, 'wins', r.wins, 'losses', r.losses)),
+               'sistem'
+        FROM elo_ratings r WHERE r.matches > 0;
+      DELETE FROM elo_ratings;
+      -- Maça özel 3 haneli oda şifresi (açık maçlar arasında tekil); oda adı maç numarasından türetilir ("TYL #12").
+      ALTER TABLE elo_matches ADD COLUMN room_password TEXT;
+    `,
+  },
 ];

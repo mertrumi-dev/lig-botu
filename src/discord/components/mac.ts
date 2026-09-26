@@ -495,6 +495,8 @@ export async function publishApproval(ctx: AppContext, guild: Guild, reportId: n
   if (!fresh || !league) return { warning: "Bildirim bulunamadı.", late: false };
   await refreshReview(ctx, guild, reportId);
   const posted = await postResultMessage(ctx, guild, league.resultsChannelId, {
+    leagueId: league.id,
+    round: fresh.round,
     homeTeamId: fresh.homeTeamId,
     awayTeamId: fresh.awayTeamId,
     homeScore: fresh.homeScore,

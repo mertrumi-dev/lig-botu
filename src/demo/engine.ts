@@ -16,7 +16,6 @@ import { getCurrentSeason } from "../db/seasons.ts";
 import { getGuildSettings } from "../db/settings.ts";
 import { findApplicationById, getRoster } from "../db/teams.ts";
 import type { AppContext } from "../discord/types.ts";
-import { ui } from "../discord/ui.ts";
 import { finalizeAndAnnounce, postLobbyCard, postReportCard, profileView, refreshLobbyCard, refreshReportCard, refreshRushQueue, shouldAutoFinalize, tryMatchParties, tryStartRush } from "../elo/flow.ts";
 import { profilePayload } from "../elo/images.ts";
 import { MODES, RUSH_GOALKEEPERS, RUSH_SIZE, type EloMode } from "../elo/rating.ts";
@@ -30,7 +29,8 @@ import { playerProfilePayload, teamProfilePayload } from "../profil/payload.ts";
 import { applyAuto, applyUnilateralPostpone, closeProposalMessage, finishMatchThread, postDailyMatch, sendProposalMessage, sendToMatch } from "../saat/flow.ts";
 import { loadMatchView } from "../saat/state.ts";
 import { EXTEND_BY_MS, EXTEND_WITHIN_MS, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, TIME_STEP_MIN, middleTime } from "../saat/time.ts";
-import { buildPostponeRequestMessage, rightsOf, teamOf } from "../saat/view.ts";
+import { postponeAnsweredPayload, postponeRequestPayload } from "../saat/images.ts";
+import { rightsOf, teamOf } from "../saat/view.ts";
 import { DEMO_TEAMS, renderFakeScreenshot, saveDemoFile } from "./art.ts";
 import { demoActive, demoPlayers, demoTeamIds, getDemo, setDemoStatus } from "./state.ts";
 
@@ -290,12 +290,12 @@ async function scheduleStep(ctx: AppContext, guild: Guild, m: Match, s: MatchSch
     if (plan.acceptPostpone && resolveMutualPostpone(ctx.db, m.id, captainOf(ctx, responder))) {
       const fresh = loadMatchView(ctx, m.id)!;
       await postDailyMatch(ctx, guild, fresh, { kind: "postponed", byTeamName: "iki takım (karşılıklı)" });
-      await closeProposalMessage(guild, fresh);
-      await sendToMatch(ctx, guild, fresh, { embeds: [ui.success("Erteleme kabul edildi", `**${fresh.home.name} - ${fresh.away.name}** sıradaki haftaya kaydı; **${requester.name}** takımının erteleme hakkı düştü.`)] });
+      await closeProposalMessage(ctx, guild, fresh);
+      await sendToMatch(ctx, guild, fresh, await postponeAnsweredPayload(ctx, fresh, requester.id, true));
       await finishMatchThread(ctx, guild, m.id);
       return;
     }
-    await sendToMatch(ctx, guild, v, { embeds: [ui.warning("Erteleme talebi reddedildi", `**${requester.name}** maçı tek taraflı erteledi (erteleme hakkı düştü); maç sıradaki haftaya kaydı.`)] });
+    await sendToMatch(ctx, guild, v, await postponeAnsweredPayload(ctx, v, requester.id, false));
     await applyUnilateralPostpone(ctx, guild, m.id, requester.id, s.postponeRequestedUser ?? captainOf(ctx, requester.id), "rakip reddetti");
     return;
   }
@@ -313,7 +313,7 @@ async function scheduleStep(ctx: AppContext, guild: Guild, m: Match, s: MatchSch
     const now = new Date();
     if (requestPostpone(ctx.db, m.id, responder, captainOf(ctx, responder), now)) {
       const fresh = loadMatchView(ctx, m.id)!;
-      await sendToMatch(ctx, guild, fresh, buildPostponeRequestMessage(fresh, responder, new Date(now.getTime() + POSTPONE_REQUEST_TTL_MS)));
+      await sendToMatch(ctx, guild, fresh, await postponeRequestPayload(ctx, fresh, responder, new Date(now.getTime() + POSTPONE_REQUEST_TTL_MS)));
       return;
     }
   }
@@ -326,7 +326,7 @@ async function scheduleStep(ctx: AppContext, guild: Guild, m: Match, s: MatchSch
   const accepted = acceptProposal(ctx.db, m.id, lastP.id, responder, captainOf(ctx, responder, "c2"));
   const fresh = loadMatchView(ctx, m.id)!;
   await postDailyMatch(ctx, guild, fresh, { kind: "time", timeMin: accepted.timeMin, auto: false });
-  await closeProposalMessage(guild, fresh);
+  await closeProposalMessage(ctx, guild, fresh);
 }
 
 /** Sonuç bildirimi: skor (takım gücüne göre), iki yarı ekran görüntüsü, onay kanalına kart. */
@@ -473,7 +473,7 @@ async function postWeeklyProfiles(ctx: AppContext, guild: Guild, league: League,
     const system = round % 6 === 0 ? "ranked" : "elo";
     const mode: EloMode = system === "elo" ? "rush" : pick(["r2v2", "r3v3", "r4v4"] as const);
     const top = leaderboard(ctx.db, mode, 1)[0];
-    if (top) await sendProfile(ctx, guild, channel, system === "elo" ? `⚡ **Rush lideri** · ${top.gameName}` : `🎯 **${MODES[mode].label} lideri** · ${top.gameName}`, await profilePayload(ctx, profileView(ctx, system, top.playerId)));
+    if (top) await sendProfile(ctx, guild, channel, system === "elo" ? `⚡ **ELO lideri** · ${top.gameName}` : `🎯 **Puan lideri (Ranked kartı)** · ${top.gameName}`, await profilePayload(ctx, profileView(ctx, system, top.playerId)));
   }
 }
 

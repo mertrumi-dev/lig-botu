@@ -165,7 +165,10 @@ export interface PlayerProfile {
   readonly teams: Array<{ readonly seasonNumber: number; readonly teamName: string; readonly role: MemberRole | null; readonly current: boolean }>;
   readonly transfers: PlayerTransferLine[];
   readonly honours: { readonly champion: number; readonly goals: number; readonly assists: number; readonly cleanSheets: number; readonly potw: number; readonly totw: number };
-  /** Rush ve Ranked puanları (maç oynanmamış modlar da listede; `rank` yalnızca maçı olanlarda dolu) */
+  /**
+   * Rekabet: ilk satır (`rush`) ORTAK puan ve tüm ELO+Ranked maçlarının toplamı (puan tek; 2026-09-26). Diğer satırlar mod bazında
+   * maç / G-M (kesin maçlardan); onlarda `rating` ortak puandır, `rank` yok.
+   */
   readonly elo: PlayerEloLine[];
   /** Sezonluk piyasa değerleri (yeni sezon önce); `current` = güncel sezon (yoksa taban), `peak` = en yüksek */
   readonly values: { readonly current: number; readonly peak: number; readonly seasons: Array<{ readonly seasonNumber: number; readonly value: number; readonly input: ValueInput }> };
@@ -380,11 +383,20 @@ export function loadPlayerProfile(db: Database, playerId: number, currentSeason:
   const currentValue = currentSeason ? (valueSeasons.find((v) => v.seasonNumber === currentSeason.number)?.value ?? computeValue({ position: player.position, matches: 0, won: 0, drawn: 0, goals: 0, assists: 0, cleanSheets: 0, potw: 0, totw: 0 })) : (valueSeasons[0]?.value ?? 0);
   const values = { current: currentValue, peak: Math.max(currentValue, ...valueSeasons.map((v) => v.value)), seasons: valueSeasons };
 
-  // Rekabet: Rush ve Ranked puanları (sıra yalnızca maçı olanlarda).
-  const elo: PlayerEloLine[] = ALL_MODES.map((mode) => {
-    const r = getRating(db, playerId, mode);
-    return { mode, rating: r.rating, matches: r.matches, wins: r.wins, losses: r.losses, best: r.best, rank: rankOf(db, playerId, mode) };
-  });
+  // Rekabet: ortak puan (ilk satır) + mod bazında maç / G-M.
+  const shared = getRating(db, playerId);
+  const perMode = new Map(
+    (db
+      .prepare("SELECT m.mode, COUNT(*) AS n, SUM(CASE WHEN m.winner = mp.team THEN 1 ELSE 0 END) AS w FROM elo_match_players mp JOIN elo_matches m ON m.id = mp.match_id WHERE mp.player_id = ? AND m.status = 'final' GROUP BY m.mode")
+      .all(playerId) as Array<{ mode: EloMode; n: number; w: number }>).map((r) => [r.mode, r]),
+  );
+  const elo: PlayerEloLine[] = [
+    { mode: "rush", rating: shared.rating, matches: shared.matches, wins: shared.wins, losses: shared.losses, best: shared.best, rank: rankOf(db, playerId) },
+    ...ALL_MODES.map((mode) => {
+      const s = perMode.get(mode);
+      return { mode, rating: shared.rating, matches: s?.n ?? 0, wins: s?.w ?? 0, losses: (s?.n ?? 0) - (s?.w ?? 0), best: shared.best, rank: null };
+    }),
+  ];
 
   return { player, current, career, seasons, recentMatches: lines.slice(-8).reverse(), teams, transfers, honours, elo, values };
 }
@@ -444,7 +456,7 @@ export interface TeamRosterLine {
   readonly cleanSheets: number;
   /** Bu sezonki piyasa değeri (M €) */
   readonly value: number;
-  /** Rush (ELO) puanı; `matches` 0 → henüz Rush maçı yok */
+  /** Ortak ELO puanı; `matches` 0 → henüz ELO/Ranked maçı yok */
   readonly rush: { readonly rating: number; readonly matches: number };
 }
 
@@ -475,7 +487,7 @@ export interface TeamProfile {
   readonly allTimeScorers: Array<{ readonly name: string; readonly goals: number; readonly assists: number }>;
   /** Kadro toplam piyasa değeri (M €) */
   readonly squadValue: number;
-  /** Kadronun Rush (ELO) özeti: yalnızca maç oynamış oyuncular sayılır */
+  /** Kadronun ELO özeti (ortak puan): yalnızca maç oynamış oyuncular sayılır */
   readonly squadElo: { readonly rated: number; readonly average: number | null; readonly best: { readonly name: string; readonly rating: number } | null };
 }
 
@@ -566,7 +578,7 @@ export function loadTeamProfile(db: Database, teamId: number): TeamProfile | nul
       const v = seasonValues(db, p, playerMatchLines(db, p.id, ms), ms, cache).find((x) => season && x.seasonNumber === season.number);
       value = v?.value ?? computeValue({ position: p.position, matches: 0, won: 0, drawn: 0, goals: 0, assists: 0, cleanSheets: 0, potw: 0, totw: 0 });
     }
-    const rush = getRating(db, m.playerId, "rush");
+    const rush = getRating(db, m.playerId);
     return { player: m, position: p?.position ?? null, matches: seasonMatches(m.playerId), goals: t?.goals ?? 0, assists: t?.assists ?? 0, cleanSheets: t?.cleanSheets ?? 0, value, rush: { rating: rush.rating, matches: rush.matches } };
   });
   const order: Record<string, number> = { gk: 0, def: 1, os: 2, fw: 3 };
@@ -599,7 +611,7 @@ export function loadTeamProfile(db: Database, teamId: number): TeamProfile | nul
       .all(...sameName) as Array<{ name: string; goals: number; assists: number }>
   ).map((r) => ({ name: r.name, goals: r.goals, assists: r.assists }));
 
-  // Kadronun Rush (ELO) özeti: yalnızca maç oynamış oyuncular.
+  // Kadronun ELO özeti (ortak puan): yalnızca maç oynamış oyuncular.
   const rated = rosterLines.map((r) => ({ name: r.player.gameName, ...r.rush })).filter((r) => r.matches > 0);
   const best = rated.reduce<{ name: string; rating: number } | null>((acc, r) => (acc === null || r.rating > acc.rating ? { name: r.name, rating: r.rating } : acc), null);
   const squadElo = {

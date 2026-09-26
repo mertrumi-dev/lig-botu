@@ -9,7 +9,7 @@ import { EPHEMERAL, msg } from "../ui.ts";
 export const demo: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName("demo")
-    .setDescription("Demo lig senaryosu: örnek takımlar, otomatik akan sezon, Rush/Ranked (ana yönetici)")
+    .setDescription("Demo lig senaryosu: örnek takımlar, otomatik akan sezon, ELO/Ranked (ana yönetici)")
     .setContexts(InteractionContextType.Guild)
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .toJSON(),

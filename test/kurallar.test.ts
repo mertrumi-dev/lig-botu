@@ -35,7 +35,8 @@ describe("kural kartı", () => {
     const text = allText();
     assert.match(text, /\*\*10 dk\*\* sonra rakip gelmediyse/, "rakip gelmedi bekleme süresi");
     assert.match(text, /her durumda talebi açan takımdan düşer/, "erteleme hakkı kuralı");
-    assert.match(text, /TYL RUSH/);
+    assert.match(text, /TYL #12/);
+    assert.match(text, /3v3\*\* 2 yarı × 5 dk/);
     assert.match(text, /7\+7 dk/);
     assert.match(text, /en fazla \*\*5 gol\*\*/);
     assert.match(text, /KK/);
