@@ -18,6 +18,8 @@ export interface GuildSettings {
   /** Kurallar kanalı ve oradaki sabit kural kartı mesajı */
   readonly rulesChannelId: string | null;
   readonly rulesMessageId: string | null;
+  /** Kural kartı sayfalarının mesaj ID'leri (JSON dizi) */
+  readonly rulesMessageIds: string | null;
   /** ELO / Rush / Ranked kanalları ve sabit mesajları */
   readonly eloQueueChannelId: string | null;
   readonly rankedChannelId: string | null;
@@ -47,6 +49,7 @@ interface Row {
   cs_emoji: string | null;
   rules_channel_id: string | null;
   rules_message_id: string | null;
+  rules_message_ids: string | null;
   elo_queue_channel_id: string | null;
   ranked_channel_id: string | null;
   elo_match_channel_id: string | null;
@@ -65,7 +68,7 @@ export function getGuildSettings(db: Database, guildId: string): GuildSettings {
   const row = db
     .prepare(
       `SELECT guild_id, staff_channel_id, staff_role_id, registered_role_id, log_channel_id, captain_role_id, id_channel_id,
-              goal_emoji, assist_emoji, cs_emoji, rules_channel_id, rules_message_id,
+              goal_emoji, assist_emoji, cs_emoji, rules_channel_id, rules_message_id, rules_message_ids,
               elo_queue_channel_id, ranked_channel_id, elo_match_channel_id, elo_results_channel_id, elo_leaderboard_channel_id,
               elo_queue_message_id, ranked_message_id, elo_leaderboard_message_id,
               ranked_match_channel_id, ranked_results_channel_id, ranked_leaderboard_channel_id, ranked_leaderboard_message_id
@@ -85,6 +88,7 @@ export function getGuildSettings(db: Database, guildId: string): GuildSettings {
     csEmoji: row?.cs_emoji ?? null,
     rulesChannelId: row?.rules_channel_id ?? null,
     rulesMessageId: row?.rules_message_id ?? null,
+    rulesMessageIds: row?.rules_message_ids ?? null,
     eloQueueChannelId: row?.elo_queue_channel_id ?? null,
     rankedChannelId: row?.ranked_channel_id ?? null,
     eloMatchChannelId: row?.elo_match_channel_id ?? null,
@@ -102,7 +106,7 @@ export function getGuildSettings(db: Database, guildId: string): GuildSettings {
 
 export type SettingKey =
   | "staffChannelId" | "staffRoleId" | "registeredRoleId" | "logChannelId" | "captainRoleId" | "idChannelId"
-  | "goalEmoji" | "assistEmoji" | "csEmoji" | "rulesChannelId" | "rulesMessageId"
+  | "goalEmoji" | "assistEmoji" | "csEmoji" | "rulesChannelId" | "rulesMessageId" | "rulesMessageIds"
   | "eloQueueChannelId" | "rankedChannelId" | "eloMatchChannelId" | "eloResultsChannelId" | "eloLeaderboardChannelId"
   | "eloQueueMessageId" | "rankedMessageId" | "eloLeaderboardMessageId"
   | "rankedMatchChannelId" | "rankedResultsChannelId" | "rankedLeaderboardChannelId" | "rankedLeaderboardMessageId";
@@ -119,6 +123,7 @@ const COLUMN: Record<SettingKey, string> = {
   csEmoji: "cs_emoji",
   rulesChannelId: "rules_channel_id",
   rulesMessageId: "rules_message_id",
+  rulesMessageIds: "rules_message_ids",
   eloQueueChannelId: "elo_queue_channel_id",
   rankedChannelId: "ranked_channel_id",
   eloMatchChannelId: "elo_match_channel_id",

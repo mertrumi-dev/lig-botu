@@ -121,6 +121,7 @@ describe("kanal ayarları formu (sunucu geneli: genel + ELO + Ranked)", () => {
     csEmoji: null,
     rulesChannelId: null,
     rulesMessageId: null,
+    rulesMessageIds: null,
     eloQueueChannelId: null, rankedChannelId: null, eloMatchChannelId: null, eloResultsChannelId: null, eloLeaderboardChannelId: null, eloQueueMessageId: null, rankedMessageId: null, eloLeaderboardMessageId: null, rankedMatchChannelId: null, rankedResultsChannelId: null, rankedLeaderboardChannelId: null, rankedLeaderboardMessageId: null,
   };
   type Comp = { component: { type: number; custom_id: string; required?: boolean; default_values?: Array<{ id: string }> } };

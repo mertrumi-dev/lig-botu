@@ -729,4 +729,12 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE elo_season_archive ADD COLUMN system TEXT NOT NULL DEFAULT 'elo';
     `,
   },
+  {
+    id: 29,
+    name: "rules_pages",
+    sql: `
+      -- Kural kartı tek mesaja sığmıyor (Discord 6000 karakter): birden çok sabit mesaj, ID'leri JSON dizi olarak.
+      ALTER TABLE guild_settings ADD COLUMN rules_message_ids TEXT;
+    `,
+  },
 ];

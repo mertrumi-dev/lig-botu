@@ -61,8 +61,10 @@ bot aynı anda yalnızca bir makinede çalışır.
   (migration 25; eski `guild_settings` sütunları okunmaz, mevcut liglere bir kez kopyalandı). Zorunlular ayarlanmadan lig başlatılamaz;
   isteğe bağlılar (duyuru, haftanın oyuncusu/takımı) boş bırakılabilir. Katalog: `src/lig/channels.ts`; /durum her bitmemiş ligi kontrol eder.
 - Discord kişi seçici filtrelenemez (kayıtsızlar listede görünür, gönderimde reddedilir) — kullanıcı "olduğu gibi kalsın" dedi.
-- **Kural kartı (yetkili paneli → Kural Kartı; 2026-09-20):** kurallar kanalında sabit 4 embed: takvim/saat (sayılar koddan), sonuç/itiraz/
-  sıralama, **oyun kuralları** ve **disiplin** (kural kitabı metni; bot uygulamaz, yetkili uygular). Toplam ≤ 6000 karakter (test).
+- **Kural kartı (yetkili paneli → Kural Kartı; yeniden tasarım 2026-09-26):** kurallar kanalında **2 sabit mesaj × 4 embed** —
+  1) Takvim · Saat ayarlama/erteleme/hükmen · Maç sonucu/kanıt/itiraz · Puan-ödül-değer, 2) Kayıt-kadro-transfer · Oyun kuralları ·
+  ELO/Ranked · Disiplin. Metin alanlara (fields) bölünmüştür; sayılar koddan gelir. Buton her basışta eski mesajları **siler ve**
+  **baştan atar** (`rules_message_ids` JSON, migration 29); mesaj başına ≤ 6000 karakter, alan ≤ 1024 (test).
   Men cezası defteri yok (kullanıcı kararı "4 yapma"); KK videosu isteğe bağlı (kart: "geçersiz sayılabilir, yetkili kararı").
 - **Takım adı / logo (yetkili, 2026-09-20; TPL pl・duyuru pratiği):** yetkili paneli → Takım Adı / Logo → takım seç → form (ad, isteğe bağlı
   logo). Bekleyen ya da onaylı takımda (`updateTeamIdentity`); onaylıda rol adı/ikonu güncellenir, logo değiştiyse eski emoji silinir

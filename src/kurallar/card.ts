@@ -1,12 +1,27 @@
-// Kural kartı: tüm süreler, haklar ve kurallar tek sabit mesajda. Sayılar kodun sabitlerinden gelir; kural değişince kart
-// "Kural Kartı" butonuyla yenilenir (kurallar kanalında aynı mesaj düzenlenir).
-// Oyun kuralları ve disiplin maddeleri TYL kural kitabından (lig kuralları kanalı, 2026-09-20); bot bunları uygulamaz, yetkili uygular.
-// Discord sınırı: bir mesajdaki tüm embed'ler toplam 6000 karakter (testte kontrol edilir).
+// Kural kartı: tüm süreler, haklar ve kurallar kurallar kanalında sabit mesajlar olarak. Sayılar kodun sabitlerinden gelir; kural
+// değişince kart "Kural Kartı" butonuyla yenilenir (eski mesajlar silinir, kart baştan atılır).
+// Oyun kuralları ve disiplin maddeleri lig kural kitabından (2026-09-20); bot bunları uygulamaz, yetkili uygular.
+// Discord sınırları: bir mesajda en fazla 10 embed ve toplam 6000 karakter → kart 2 mesaja (4'er embed) bölünür; testte kontrol edilir.
 
 import { EmbedBuilder, type Guild } from "discord.js";
 import { getGuildSettings, setGuildSetting } from "../db/settings.ts";
+import { VALUE_RULE } from "../deger/value.ts";
 import type { AppContext } from "../discord/types.ts";
 import { UI_COLORS } from "../discord/ui.ts";
+import {
+  CONFIRMS_TO_FINAL,
+  DAILY_MATCH_LIMIT,
+  K_FACTOR,
+  K_PLACEMENT,
+  LOBBY_WAIT_MIN,
+  MATCH_RANGE_START,
+  PLACEMENT_MATCHES,
+  REPORT_AUTO_FINAL_MS,
+  RUSH_GOALKEEPERS,
+  RUSH_SIZE,
+  START_RATING,
+} from "../elo/rating.ts";
+import { ROOM_NAME, ROOM_PASSWORD } from "../elo/view.ts";
 import { FORFEIT_ALERT_PER_HALF, FORFEIT_ALERT_PER_SEASON } from "../lig/forfeits.ts";
 import { TIEBREAK_NOTE } from "../lig/standings.ts";
 import { FORFEIT_RIGHTS_PER_HALF, FORFEIT_SCORE, POSTPONE_RIGHTS_PER_HALF } from "../lig/validation.ts";
@@ -14,105 +29,394 @@ import { log } from "../logger.ts";
 import { DISPUTE_EVIDENCE_MAX } from "../mac/dispute.ts";
 import { SCREENSHOTS_REQUIRED } from "../mac/validation.ts";
 import { INTERRUPTION_RULE } from "../mac/view.ts";
-import { VALUE_RULE } from "../deger/value.ts";
-import { DAILY_MATCH_LIMIT, K_FACTOR, K_PLACEMENT, LOBBY_WAIT_MIN, PLACEMENT_MATCHES, REPORT_AUTO_FINAL_MS, RUSH_GOALKEEPERS, RUSH_SIZE, START_RATING } from "../elo/rating.ts";
-import { DEADLINE_HOUR_TR, EXTEND_BY_MS, EXTEND_WITHIN_MS, NOSHOW_WAIT_MS, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM } from "../saat/time.ts";
+import {
+  DEADLINE_HOUR_TR,
+  EXTEND_BY_MS,
+  EXTEND_WITHIN_MS,
+  NOSHOW_WAIT_MS,
+  POSTPONE_REQUEST_TTL_MS,
+  PROPOSALS_PER_TEAM,
+} from "../saat/time.ts";
+import { TEAM_SIZE_MAX, TEAM_SIZE_MIN } from "../takim/validation.ts";
 
 const min = (ms: number) => Math.round(ms / 60_000);
+const FOOTER = "TYL Lig Botu · Kurallar bot tarafından üretilir; sayılar botun uyguladığı kurallarla aynıdır.";
 
-export function buildRulesEmbeds(): EmbedBuilder[] {
-  const takvim = new EmbedBuilder()
+/** Discord: bir mesajdaki tüm embed'lerin toplam metni 6000 karakteri, bir açıklama 4096'yı aşamaz. */
+export const EMBEDS_TOTAL_MAX = 6000;
+export const DESCRIPTION_MAX = 4096;
+
+// ---------------------------------------------------------------- 1. mesaj: lig işleyişi
+
+function takvimEmbed(): EmbedBuilder {
+  return new EmbedBuilder()
     .setColor(UI_COLORS.info)
-    .setTitle("📜 TYL Kural Kartı — Takvim ve Saat Ayarlama")
-    .setDescription(
-      [
-        "**Takvim:** 1 hafta = 1 gün. Her gün **02:00** (TR) sıradaki haftanın fikstürü, puan tablosu ve krallık görselleri atılır.",
-        `**Saat ayarlama:** fikstür atılınca her maç için bir konu açılır. Kaptanlar (C1/C2) **20:00–02:00** arası saat teklif eder; teklif gönderen, rakip cevap verene kadar bekler. Takım başına **${PROPOSALS_PER_TEAM} teklif**; ikisi de biterse ilk tekliflerin ortası yazılır.`,
-        `**Süre:** o günün **${DEADLINE_HOUR_TR}:00**'si; ilk teklif son ${min(EXTEND_WITHIN_MS)} dakikada gelirse +${min(EXTEND_BY_MS)} dk. Sürede: tek taraf teklif verdiyse cevapsız taraf **hükmen** (${FORFEIT_SCORE}-0); iki taraf da verdiyse ortası; kimse vermediyse maç 02:00'de bildirilmemiş sayılır.`,
-        `**Rakip gelmedi:** kesin saatten **${min(NOSHOW_WAIT_MS)} dk** sonra, oda ekran görüntüsüyle "Rakip Gelmedi" açılır; rakip "Geldik / İtiraz" diyebilir; yetkili karar verir → onayda ${FORFEIT_SCORE}-0 hükmen (hak düşmez).`,
-        `**Erteleme:** Ertele → rakibe sorulur; kabul ederse hemen, cevap gelmezse ${min(POSTPONE_REQUEST_TTL_MS)} dk sonra ertelenir. **Hak her durumda talebi açandan düşer.** Ertelenen maç sıradaki hafta oynanır, tekrar ertelenemez; son haftada erteleme yok.`,
-        `**Haklar (devre başına):** ${FORFEIT_RIGHTS_PER_HALF} hükmen, ${POSTPONE_RIGHTS_PER_HALF} erteleme. Cevapsızlık ve "rakip gelmedi" hükmeni hak saymaz. Bir devrede ${FORFEIT_ALERT_PER_HALF}, sezonda ${FORFEIT_ALERT_PER_SEASON} hükmen/bildirmeme birikirse yetkili takımı kapatabilir; kapatılan takımın kaptanları sonraki sezon kaptan olamaz.`,
-        "-# Yalnızca bot içindeki (konu/kanal) anlaşmalar geçerlidir; DM'deki anlaşma kanıt sayılmaz.",
-      ].join("\n\n"),
+    .setTitle("📅 Takvim — Bir Gün, Bir Hafta")
+    .setDescription("Mamoball'da **1 hafta = 1 gün**. Her günün akışı aşağıdaki gibidir (saatler Türkiye saati).")
+    .addFields(
+      {
+        name: "🕑 02:00 — Yeni hafta başlar",
+        value: [
+          "• Haftanın **fikstürü**, güncel **puan durumu** ve **krallık görselleri** paylaşılır.",
+          "• Her maç için saat ayarlama kanalında bir **konu** açılır; kaptanlar etiketlenir.",
+          "• Bir önceki haftanın bildirilmeyen maçları 0-0 ve **puansız** kapanır.",
+        ].join("\n"),
+      },
+      {
+        name: `🕗 ${DEADLINE_HOUR_TR}:00 — Saat ayarlama biter`,
+        value: [
+          "• Bu saate kadar anlaşan takımların maç saati kesinleşir.",
+          `• Anlaşamayanlarda bot karar verir (aşağıda "Süre dolunca").`,
+          `• İlk teklif son ${min(EXTEND_WITHIN_MS)} dakikada geldiyse süre ${min(EXTEND_BY_MS)} dk uzar.`,
+        ].join("\n"),
+      },
+      {
+        name: `🌙 ${DEADLINE_HOUR_TR}:00 – 02:00 — Maçlar oynanır`,
+        value: "Kararlaştırılan saatte maç oynanır; maç biter bitmez kaptan sonucu bildirir.",
+      },
+      {
+        name: "🕐 01:59 — Son bildirim saati",
+        value: "Bu saate kadar bildirilmeyen maç 0-0 biter, **iki takıma da puan yazılmaz** ve o haftanın istatistik girişleri kapanır.",
+      },
+      {
+        name: "📌 Temel kural",
+        value: "Yalnızca **bot üzerinden** (konu/kanal) yapılan anlaşmalar geçerlidir. DM'de yapılan anlaşma kanıt sayılmaz.",
+      },
     );
-  const sonuc = new EmbedBuilder()
-    .setColor(UI_COLORS.success)
-    .setTitle("📜 TYL Kural Kartı — Sonuç, İtiraz ve Sıralama")
-    .setDescription(
-      [
-        `**Sonuç bildirimi:** maç bitince kaptan skoru + **${SCREENSHOTS_REQUIRED} yarının ekran görüntüsünü** bildirir (kopma durumunu seçer). Rakip kaptan **Skoru Onayla / Skor Yanlış** der; iki kaptan oyuncu gol/asist/CS girer; yetkili onaylar → sonuç kanalı. **01:59**'a kadar bildirilmeyen maç 0-0 ve **puansız** biter.`,
-        `**Kopma:** ${INTERRUPTION_RULE}`,
-        `**İtiraz:** onaylı sonuca, haftası kapanana (02:00) kadar kaptan **İtiraz Et** ile 1-${DISPUTE_EVIDENCE_MAX} kanıtla başvurur; itiraz konusu açılır, yetkili kabul (onay geri alınır, skor düzeltilir) ya da reddeder. Karar kesindir.`,
-        `**Puan:** galibiyet 3, beraberlik 1. ${TIEBREAK_NOTE}.`,
-        "**Krallık:** her gün gol/asist/CS kralı (sezon), maçın adamı (haftanın en çok gol+asist+CS yapanı) ve haftanın takımı (mevki başına 2) krallık kanalına düşer; yalnızca onaylı sonuçlar sayılır.",
-        `**Piyasa değeri (M €):** ${VALUE_RULE} \`/profil\`, \`/takim\`, \`/degerler\`.`,
-        `**ELO (Rush):** kuyruk ${RUSH_SIZE} kişi (tam ${RUSH_GOALKEEPERS} kaleci), bot dengeli takım kurar. Oda **TYL RUSH** / şifre **TYL**; lobi en fazla ${LOBBY_WAIT_MIN} dk; 7 dk tek yarı, beraberlikte altın gol. Skor **SS** ile bildirilir; rakipten 2 onay ya da ${min(REPORT_AUTO_FINAL_MS)} dk itirazsız → kesinleşir. Herkes ${START_RATING} puan, K=${K_FACTOR} (ilk ${PLACEMENT_MATCHES} maç ${K_PLACEMENT}), günlük ${DAILY_MATCH_LIMIT} maç. Odadan çıkan, gelmeyen, sabote eden: −50 puan, 1-2 gün yasak. \`/elo\`.`,
-        `**Ranked (ayrı sistem):** 1v1–4v4 lobi kur, herkes kabul edince eşleşme ara; en yakın puanlı lobiyle eşleşir (aralık bekledikçe genişler). Her modun kendi puanı ve seviyesi; maç, sonuç ve liderlik ayrı kanallarda; oda ve onay kuralları Rush ile aynı. \`/rank\`.`,
-        "**Kimlik:** oyun içi isim ve #ID kayıttakiyle aynı olmalı; sezonda **1 kez** isim/ID değişikliği talep edilebilir. Kayıtsız/kadro dışı oyuncu oynatmak itiraz konusudur.",
-        "**Kaptan görevleri:** saat ayarlama, sonucu süresinde bildirme, istatistik girme, rakip teyidi.",
-      ].join("\n\n"),
-    )
-    .setFooter({ text: "TYL Lig Botu · Kural kartı bot tarafından üretilir; sayılar botun kurallarıyla aynıdır." });
-  const oyun = new EmbedBuilder()
-    .setColor(UI_COLORS.warning)
-    .setTitle("📜 TYL Kural Kartı — Oyun Kuralları")
-    .setDescription(
-      [
-        "**Maç:** 4v4 sahası, 2 devre **7+7 dk**; devre arası ve duraklatma **2 dk**; her yarıda takım başına toplam **3 P**. Odada takım başına en fazla 7 oyuncu; iki takım kaptanının da hakem yetkisi olur (odayı tarafsız hakem kurduysa taraflara hakemlik verilmez).",
-        "**Kadro:** takım listesinde olmayan (kaçak) oyuncu oynatan takım **3-0 hükmen** kaybeder; kaçak oyuncu ve kaptanı disiplin cezası alır. Rakip 3 kişiyse maç oynanır; 3'ün altına düşerse maçın bitmesi beklenir ve skor ekran görüntüsü alınır. Rakip 3 kişiyle oynuyorsa en fazla **5 gol** sayılır. Bir takım 2 kişi kalırsa otomatik P (2 dk).",
-        "**Oda düzeni:** sabote eden / rahatsızlık veren oyuncu önce uyarılır, sürerse odadan çıkarılabilir. \"4 kuralı\"nı ihlal eden oyuncuya kaptanlar kırmızı kart verebilir; yanlış kırmızı kart veren taraf hükmen mağlup sayılır. Fair-play zorunlu değildir; zorla yaptırılırsa taraf hükmen mağlup. FP dışı hareketle atılan gol geçersiz sayılabilir.",
-        "**Kanıt:** her iki yarının ekran görüntüsü zorunludur (sonuç formu ister). **KK** (kendi kalesine) golleri video paylaşılmadıkça geçersiz sayılabilir (yetkili kararı; Skoru Düzelt). Dini/ailevi hakarette ekran görüntüsü alınıp yetkiliye iletilir.",
-        "**Diğer:** Türk olmayan takımlarla ilk yarı rakibin inisiyatifiyle EU, ikinci yarı TR sunucusunda oynanır. Bir sorun olursa **İtiraz Et** ya da yetkiliye ulaş.",
-      ].join("\n\n"),
-    );
-  const disiplin = new EmbedBuilder()
-    .setColor(UI_COLORS.error)
-    .setTitle("📜 TYL Kural Kartı — Disiplin (yetkili uygular)")
-    .setDescription(
-      [
-        "Cezalar mevcut sezon programından **maç/sezon men** olarak verilir:",
-        "• Alaycı ifade: 1 maç · Tarafa hakaret/küfür: 1-2 maç · Değerlere hakaret: 2-3 maç · Dinî/millî değerlere hakaret: 6 maç",
-        "• Maç odasını sabote etme/girişimi: 2-6 maç · Belirtilmemiş ID ile oynamak: 5 maç",
-        "• Takım kapatmak: mevcut + sonraki sezon (2 sezon) · Takımında olmayan oyuncuyu oynatmak (kaptana): 1 sezon · Takımda olmadan oynamak: 1 sezon",
-        "• Maç bitmeden odayı resetlemek: 1 sezon · Fesih/ZF olmadan takımdan ayrılmak: 1 sezon · Fake (onaysız) hesapla oynamak: 1 sezon",
-        "-# TYL Yönetim Kurulu bu maddeleri düzenleme ve değiştirme hakkını saklı tutar.",
-      ].join("\n"),
-    )
-    .setFooter({ text: "TYL Lig Botu · Oyun kuralları ve disiplin: TYL kural kitabı" })
-    .setTimestamp();
-  return [takvim, sonuc, oyun, disiplin];
 }
 
-/** Discord: bir mesajdaki embed'lerin toplam metni 6000 karakteri aşamaz. */
-export const EMBEDS_TOTAL_MAX = 6000;
+function saatEmbed(): EmbedBuilder {
+  return new EmbedBuilder()
+    .setColor(UI_COLORS.info)
+    .setTitle("⏰ Saat Ayarlama, Erteleme ve Hükmen")
+    .setDescription(`Maç saatini **kaptanlar** (C1/C2) belirler. Seçilebilecek saatler: **${DEADLINE_HOUR_TR}:00 – 02:00** arası, 15 dakikalık adımlarla.`)
+    .addFields(
+      {
+        name: "1️⃣ Nasıl anlaşılır",
+        value: [
+          "**Saat Ayarla** → **Saat Teklifi Gönder** → rakip kaptanlar etiketlenir.",
+          "Rakip: **Kabul Et** · yeni teklif · **Hükmen Ver** · **Ertele**.",
+          "Teklifi gönderen taraf, rakip cevap verene kadar o maçta işlem yapamaz (sıra rakiptedir).",
+        ].join("\n"),
+      },
+      {
+        name: "2️⃣ Teklif hakkı",
+        value: `Takım başına **${PROPOSALS_PER_TEAM} teklif**. İki takım da hakkını bitirir ve anlaşamazsa, bot **ilk iki teklifin ortasını** maç saati yazar.`,
+      },
+      {
+        name: `3️⃣ Süre dolunca (${DEADLINE_HOUR_TR}:00)`,
+        value: [
+          `• Tek taraf teklif verdi, rakip cevaplamadı → **cevapsız taraf hükmen kaybeder (${FORFEIT_SCORE}-0)**.`,
+          "• İki taraf da teklif verdi ama anlaşamadı → ilk tekliflerin ortası.",
+          "• Hiç teklif yok → maç 02:00'de bildirilmemiş sayılır (0-0, puansız).",
+        ].join("\n"),
+      },
+      {
+        name: "⏸️ Erteleme",
+        value: [
+          "**Ertele** → rakibe sorulur. Kabul ederse maç hemen ertelenir; reddeder ya da " +
+            `**${min(POSTPONE_REQUEST_TTL_MS)} dk** cevap vermezse yine ertelenir.`,
+          "⚠️ **Erteleme hakkı her durumda talebi açan takımdan düşer** — rakibin kabul etmesi hakkı kurtarmaz.",
+          "Ertelenen maç **sıradaki haftada** oynanır ve **tekrar ertelenemez**. Son haftada erteleme yoktur.",
+        ].join("\n"),
+      },
+      {
+        name: "🚫 Rakip gelmedi",
+        value: `Kararlaştırılan saatten **${min(NOSHOW_WAIT_MS)} dk** sonra rakip gelmediyse, oda ekran görüntüsüyle **Rakip Gelmedi** açılır. Rakip **Geldik / İtiraz** diyebilir; kararı yetkili verir. Onaylanırsa gelmeyen taraf ${FORFEIT_SCORE}-0 hükmen kaybeder (bu hükmen hak saymaz).`,
+      },
+      {
+        name: "🎟️ Haklar (devre başına)",
+        value: [
+          `**${FORFEIT_RIGHTS_PER_HALF} hükmen** · **${POSTPONE_RIGHTS_PER_HALF} erteleme**. Cevapsızlık ve "rakip gelmedi" hükmenleri hak saymaz.`,
+          `Bir devrede **${FORFEIT_ALERT_PER_HALF}**, sezonda **${FORFEIT_ALERT_PER_SEASON}** hükmen/bildirmeme biriken takımı yetkili kapatabilir; kapatılan takımın kaptanları **sonraki sezon kaptan olamaz**.`,
+        ].join("\n"),
+      },
+      {
+        name: "🛠️ Yetkili: Saat Ata",
+        value: "Taraflar anlaşamazsa yetkili maç konusundaki **Saat Ata** ile saati doğrudan belirler; kaptan tekliflerinin yerine geçer ve iki takım da uyar.",
+      },
+    );
+}
+
+function sonucEmbed(): EmbedBuilder {
+  return new EmbedBuilder()
+    .setColor(UI_COLORS.success)
+    .setTitle("⚽ Maç Sonucu, Kanıt ve İtiraz")
+    .setDescription("Sonucu **yalnızca kaptanlar** bildirir, **yetkili** onaylar. Onaylanmadan puan tablosuna işlemez.")
+    .addFields(
+      {
+        name: "1️⃣ Bildirim",
+        value: `Maç biter bitmez kaptan **Maç Sonucu Bildir** → skor + **${SCREENSHOTS_REQUIRED} yarının ekran görüntüsü** (zorunlu) + kopma durumu.`,
+      },
+      {
+        name: "2️⃣ Rakip teyidi",
+        value: "Rakip kaptan **Skoru Onayla** ya da **Skor Yanlış** (kendi skorunu girer) der. İki kaptanın skoru farklıysa kararı yetkili verir.",
+      },
+      {
+        name: "3️⃣ İstatistikler",
+        value: "Her kaptan kendi kadrosundan oyuncu başına **gol / asist / CS** girer ve **Tamam** der. Girilen gol skoru aşamaz; eksik kalan goller **KK** (kendi kalesine) sayılır.",
+      },
+      {
+        name: "4️⃣ Onay",
+        value: "Yetkili **Onayla** (gerekirse önce **Skoru Düzelt**) → maç puan tablosuna işler ve sonuç kanalına düşer. Yanlış onayda **Onayı Geri Al** ile geri alınır, düzeltilip yeniden onaylanır.",
+      },
+      {
+        name: "⚡ Kopma",
+        value: INTERRUPTION_RULE,
+      },
+      {
+        name: "⚖️ İtiraz",
+        value: `Onaylanmış sonuca, **haftası kapanana kadar** (02:00) kaptan **İtiraz Et** ile başvurur: tür + açıklama + **1-${DISPUTE_EVIDENCE_MAX} kanıt** (zorunlu). Onay kanalında itiraz konusu açılır; yetkili kabul eder (onay geri alınır, skor düzeltilir) ya da reddeder. **Karar kesindir.**`,
+      },
+    );
+}
+
+function puanEmbed(): EmbedBuilder {
+  return new EmbedBuilder()
+    .setColor(UI_COLORS.warning)
+    .setTitle("🏆 Puan, Sıralama, Ödüller ve Değer")
+    .addFields(
+      {
+        name: "Puan ve sıralama",
+        value: [
+          "Galibiyet **3**, beraberlik **1**, mağlubiyet **0**.",
+          `${TIEBREAK_NOTE}.`,
+        ].join("\n"),
+      },
+      {
+        name: "👑 Krallık (her gün)",
+        value: [
+          "• **Gol / Asist / CS Kralı** — sezon toplamı, ilk 3.",
+          "• **Maçın Adamı** — haftanın en çok gol+asist+CS yapan oyuncusu.",
+          "• **Haftanın Takımı** — mevki başına 2 oyuncu (kayıtta mevkisi olmayan giremez).",
+          "Yalnızca **onaylanmış** sonuçlar sayılır; onay bekleyen maçın istatistiği o günkü görsellere girmez.",
+        ].join("\n"),
+      },
+      {
+        name: "💶 Piyasa değeri (milyon €)",
+        value: `${VALUE_RULE}\nKendi kartın: \`/profil\` · takımın: \`/takim\` · sıralama: \`/degerler\``,
+      },
+      {
+        name: "🏛️ Sezon sonu",
+        value: "Lig bitince şampiyon, krallar ve sezonun takımı arşivlenir: `/gecmis` ile geçmiş sezonlara bakılır.",
+      },
+    );
+}
+
+// ---------------------------------------------------------------- 2. mesaj: kadro, oyun, ELO/Ranked, disiplin
+
+function kadroEmbed(): EmbedBuilder {
+  return new EmbedBuilder()
+    .setColor(UI_COLORS.info)
+    .setTitle("📋 Kayıt, Kadro ve Transfer")
+    .addFields(
+      {
+        name: "🪪 Kayıt",
+        value: "Kayıt kanalındaki **Lige Kayıt Ol** → oyun içi isim, `#` ile başlayan oyun ID'si, mevki ve profil resmi. Yetkili onaylayınca kayıtlı rolünü alırsın ve takma adın oyun içi ismin olur. Kayıt **kalıcıdır**, her sezon tekrar yapılmaz.",
+      },
+      {
+        name: "🔒 Kimlik",
+        value: "Oyun içi isim ve **#ID** kayıttakiyle aynı olmalıdır. Sezonda **1 kez** isim/ID değişikliği talep edilebilir (**İsim/ID Değişikliği İste**, yetkili onaylı). Kayıtsız ya da kadro dışı oyuncu oynatmak itiraz konusudur.",
+      },
+      {
+        name: "👥 Kadro",
+        value: `Bir takım **${TEAM_SIZE_MIN}-${TEAM_SIZE_MAX} kişi**: C1 kaptan + C2 kaptan + oyuncular. Bir oyuncu sezonda **yalnızca bir** takımda olabilir. Başvuruyu kaptanlardan biri gönderir; herkes kayıtlı-onaylı olmalıdır.`,
+      },
+      {
+        name: "🔁 Transfer dönemi",
+        value: [
+          "Dönem açıkken transfer kanalındaki butonlar çalışır:",
+          "• **Oyuncu Transfer Et** *(kaptanlar)* — yalnızca **takımsız** oyuncu alınabilir; talep yetkili onayına düşer.",
+          "• **Oyuncu Feshle** *(kaptanlar)* — kadrodan oyuncu çıkarır (kaptanlar feshedilemez).",
+          "• **Kendini Feshle** *(oyuncular)* — takımdan ayrılır; geri dönüş ancak yeni bir transferle olur.",
+          "Takımı olan oyuncu transfer edilemez: önce feshedilmesi gerekir.",
+        ].join("\n"),
+      },
+      {
+        name: "🛠️ Zorunlu transfer / fesih",
+        value: "Sezon içinde de yetkililer tarafından yapılabilir (ticket aç, yetkili karar verir). İşlem transfer/fesih kanalına yansır ve loglanır.",
+      },
+    );
+}
+
+function oyunEmbed(): EmbedBuilder {
+  return new EmbedBuilder()
+    .setColor(UI_COLORS.warning)
+    .setTitle("🎮 Oyun Kuralları (maç içi)")
+    .addFields(
+      {
+        name: "Maç düzeni",
+        value: "4v4 sahası, 2 devre **7+7 dk**. Devre arası ve duraklatma **2 dk**; her yarıda takım başına toplam **3 P**. Odada takım başına en fazla 7 oyuncu. İki takım kaptanının da hakem yetkisi olur; odayı tarafsız bir hakem kurduysa taraflara hakemlik verilmez.",
+      },
+      {
+        name: "Kadro ve eksik oyuncu",
+        value: [
+          "• Takım listesinde olmayan (**kaçak**) oyuncu oynatan takım **3-0 hükmen** kaybeder; oyuncu ve kaptanı disiplin cezası alır.",
+          "• Rakip 3 kişiyse maç oynanır; 3'ün altına düşerse maçın bitmesi beklenir ve skor ekran görüntüsü alınır.",
+          "• Rakip 3 kişiyle oynuyorsa en fazla **5 gol** sayılır.",
+          "• Bir takım 2 kişi kalırsa otomatik P (2 dk).",
+        ].join("\n"),
+      },
+      {
+        name: "Oda düzeni ve fair-play",
+        value: [
+          "• Sabote eden / rahatsızlık veren oyuncu önce uyarılır, sürerse odadan çıkarılabilir.",
+          '• "4 kuralı"nı ihlal eden oyuncuya kaptanlar kırmızı kart verebilir; **yanlış** kırmızı kart veren taraf hükmen mağlup sayılır.',
+          "• Fair-play zorunlu değildir; zorla yaptırılırsa yaptıran taraf hükmen mağlup olur. FP dışı hareketle atılan gol geçersiz sayılabilir.",
+        ].join("\n"),
+      },
+      {
+        name: "Kanıt",
+        value: `Her iki yarının ekran görüntüsü **zorunludur** (sonuç formu ister). **KK** golleri video paylaşılmadıkça geçersiz sayılabilir (yetkili kararı). Hakaret durumunda ekran görüntüsü alınıp yetkiliye iletilir.`,
+      },
+      {
+        name: "Diğer",
+        value: "Türk olmayan takımlarla ilk yarı rakibin inisiyatifiyle EU, ikinci yarı TR sunucusunda oynanır. Bir sorun olursa **İtiraz Et** ya da yetkiliye ulaş.",
+      },
+    );
+}
+
+function eloEmbed(): EmbedBuilder {
+  return new EmbedBuilder()
+    .setColor(UI_COLORS.info)
+    .setTitle("⚡ ELO (Rush) ve 🎯 Ranked")
+    .setDescription("Lig dışı iki **ayrı** rekabet sistemi. Puanları, kanalları, sonuçları ve liderlik tabloları birbirinden bağımsızdır.")
+    .addFields(
+      {
+        name: "⚡ ELO — Rush (4v4 solo)",
+        value: [
+          `Kuyruğa **Kaleci** ya da **Hücum** olarak gir. **${RUSH_SIZE} kişi** ve tam **${RUSH_GOALKEEPERS} kaleci** olunca bot puanlara göre dengeli iki takım kurar ve maç konusu açar.`,
+          `Oda adı **${ROOM_NAME}**, şifre **${ROOM_PASSWORD}** (başka ad/şifre koyan ceza alır). Lobide en fazla **${LOBBY_WAIT_MIN} dk** beklenir.`,
+          "Maç: 7 dk tek yarı, beraberlikte **altın gol**. Kartın: `/elo`",
+        ].join("\n"),
+      },
+      {
+        name: "🎯 Ranked (1v1 – 4v4)",
+        value: [
+          "Lobini kur, arkadaşlarını davet et, herkes kabul edince **Eşleşme Ara**. Bot aynı modda en yakın puanlı lobiyle eşleştirir.",
+          `Eşleşme aralığı ±${MATCH_RANGE_START} puanla başlar, bekledikçe genişler. Her modun **kendi puanı ve seviyesi** vardır (Rush'a karışmaz). Kartın: \`/rank\``,
+        ].join("\n"),
+      },
+      {
+        name: "📸 Sonuç (ikisinde de aynı)",
+        value: `Maç bitince **Sonuç Bildir**: skor + **ekran görüntüsü zorunlu**, beraberlik yok. Rakip takımdan **${CONFIRMS_TO_FINAL} onay** ya da **${min(REPORT_AUTO_FINAL_MS)} dk** itirazsız → sonuç kesinleşir, puanlar işlenir. İtiraz varsa kararı yetkili verir.`,
+      },
+      {
+        name: "📊 Puanlar",
+        value: `Herkes **${START_RATING}** puanla başlar; seviye **Lv1–Lv10**. Değişim gerçek Elo formülüyle: K=${K_FACTOR} (ilk ${PLACEMENT_MATCHES} maçta ${K_PLACEMENT}). Günlük **${DAILY_MATCH_LIMIT} maç** sınırı vardır (sistem başına).`,
+      },
+      {
+        name: "⚠️ Cezalar",
+        value: "Odadan çıkmak, odaya gelmemek, kaleye geçmemek, sabote etmek: **−50 puan** ve **1-2 gün** kuyruk/lobi yasağı. Cezayı yetkili verir; ilgili sonuç kanalına yazılır.",
+      },
+    );
+}
+
+function disiplinEmbed(): EmbedBuilder {
+  return new EmbedBuilder()
+    .setColor(UI_COLORS.error)
+    .setTitle("⚖️ Disiplin (yetkili uygular)")
+    .setDescription("Cezalar mevcut sezon programından **maç** ya da **sezon** meni olarak verilir.")
+    .addFields(
+      {
+        name: "Söz ve davranış",
+        value: [
+          "• Alaycı ifade — **1 maç**",
+          "• Tarafa hakaret / küfür — **1-2 maç**",
+          "• Değerlere hakaret — **2-3 maç**",
+          "• Dinî / millî değerlere hakaret — **6 maç**",
+        ].join("\n"),
+      },
+      {
+        name: "Maç ve oda",
+        value: [
+          "• Maç odasını sabote etme ya da girişimi — **2-6 maç**",
+          "• Belirtilmemiş ID ile oynamak — **5 maç**",
+          "• Maç bitmeden odayı resetlemek — **1 sezon**",
+        ].join("\n"),
+      },
+      {
+        name: "Takım ve kadro",
+        value: [
+          "• Takım kapatmak — **mevcut + sonraki sezon**",
+          "• Takımında olmayan oyuncuyu oynatmak (kaptana) — **1 sezon**",
+          "• Takımda olmadan oynamak — **1 sezon**",
+          "• Fesih / zorunlu fesih olmadan takımdan ayrılmak — **1 sezon**",
+          "• Fake (onaysız) hesapla oynamak — **1 sezon**",
+        ].join("\n"),
+      },
+      {
+        name: "​",
+        value: "-# TYL Yönetim Kurulu bu maddeleri düzenleme ve değiştirme hakkını saklı tutar.",
+      },
+    )
+    .setFooter({ text: FOOTER })
+    .setTimestamp();
+}
+
+/** Kurallar kanalına atılacak mesajlar; her mesaj en fazla 4 embed ve 6000 karakter (testte kontrol edilir). */
+export function buildRulesPages(): EmbedBuilder[][] {
+  return [
+    [takvimEmbed(), saatEmbed(), sonucEmbed(), puanEmbed()],
+    [kadroEmbed(), oyunEmbed(), eloEmbed(), disiplinEmbed()],
+  ];
+}
 
 /** Embed'lerin Discord'un saydığı metin uzunluğu (başlık + açıklama + alanlar + altbilgi). (saf) */
 export function embedsLength(embeds: readonly EmbedBuilder[]): number {
   return embeds.reduce((sum, e) => {
     const d = e.toJSON();
-    return sum + (d.title?.length ?? 0) + (d.description?.length ?? 0) + (d.footer?.text.length ?? 0) + (d.fields ?? []).reduce((s, f) => s + f.name.length + f.value.length, 0);
+    return (
+      sum +
+      (d.title?.length ?? 0) +
+      (d.description?.length ?? 0) +
+      (d.footer?.text.length ?? 0) +
+      (d.author?.name.length ?? 0) +
+      (d.fields ?? []).reduce((s, f) => s + f.name.length + f.value.length, 0)
+    );
   }, 0);
 }
 
-/** Kurallar kanalına kartı atar ya da mevcut mesajı düzenler; sabitlemeyi dener. Uyarı metni döner (null → tamam). */
+function storedIds(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Kural kartını kurallar kanalına **baştan** atar: eski kart mesajları silinir, sayfalar sırayla gönderilip sabitlenir.
+ * Uyarı metni döner (null → tamam).
+ */
 export async function upsertRulesCard(ctx: AppContext, guild: Guild): Promise<string | null> {
   const settings = getGuildSettings(ctx.db, guild.id);
   if (!settings.rulesChannelId) return "Kurallar kanalı ayarlı değil (Kanal Ayarla → Genel kanallar).";
   try {
     const channel = await guild.channels.fetch(settings.rulesChannelId);
     if (!channel || !channel.isTextBased() || !channel.isSendable()) return "Kurallar kanalı bulunamadı ya da bot yazamıyor.";
-    const embeds = buildRulesEmbeds();
-    if (settings.rulesMessageId) {
-      const existing = await channel.messages.fetch(settings.rulesMessageId).catch(() => null);
-      if (existing) {
-        await existing.edit({ embeds });
-        return null;
-      }
+
+    // Eski kart (tek mesajlı eski sürüm dahil) silinir; silinemezse uyarı verilir, kart yine de yenilenir.
+    const old = [...storedIds(settings.rulesMessageIds), ...(settings.rulesMessageId ? [settings.rulesMessageId] : [])];
+    let undeleted = 0;
+    for (const id of new Set(old)) {
+      const existing = await channel.messages.fetch(id).catch(() => null);
+      if (!existing) continue;
+      const deleted = await existing.delete().then(() => true).catch(() => false);
+      if (!deleted) undeleted++;
     }
-    const sent = await channel.send({ embeds });
-    setGuildSetting(ctx.db, guild.id, "rulesMessageId", sent.id);
-    await sent.pin().catch((err: unknown) => log.warn("Kural kartı sabitlenemedi (Mesajları Yönet izni?)", { err }));
-    return null;
+
+    const ids: string[] = [];
+    for (const embeds of buildRulesPages()) {
+      const sent = await channel.send({ embeds });
+      ids.push(sent.id);
+      await sent.pin().catch((err: unknown) => log.warn("Kural kartı sabitlenemedi (Mesajları Yönet izni?)", { err }));
+    }
+    setGuildSetting(ctx.db, guild.id, "rulesMessageIds", JSON.stringify(ids));
+    setGuildSetting(ctx.db, guild.id, "rulesMessageId", ids[0] ?? "");
+    return undeleted > 0 ? `Eski kural mesajlarından ${undeleted} tanesi silinemedi (Mesajları Yönet izni?); elle silebilirsiniz.` : null;
   } catch (err) {
     log.error("Kural kartı gönderilemedi", { err });
     return "Kural kartı gönderilemedi; kanal izinlerini kontrol edin.";

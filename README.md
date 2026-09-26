@@ -59,8 +59,10 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - **Oyuncu isim/ID güncelleme (yetkili):** panelden oyuncu seçilir, yeni isim ve/veya ID girilir (boş bırakılan değişmez).
   Kayıt kuralları ve ID tekilliği aynen geçerli; isim değiştiyse takma ad, her durumda ID kanalındaki kart güncellenir.
   Yalnızca onaylı oyuncular.
-- **Kural kartı (ana yönetici):** panelden **Kural Kartı** → kurallar kanalına sabit kart atılır/yenilenir: takvim ve saat ayarlama
-  (süreler koddan), sonuç/itiraz/sıralama, TYL oyun kuralları (4v4, 7+7 dk, 3 P, 3 kişi/5 gol, KK, kanıt) ve disiplin skalası.
+- **Kural kartı (ana yönetici):** panelden **Kural Kartı** → kurallar kanalına **2 sabit mesaj, 8 bölüm** halinde atılır (her basışta
+  eskiler silinip baştan gönderilir ve sabitlenir): takvim · saat ayarlama/erteleme/hükmen · maç sonucu/kanıt/itiraz · puan-ödül-değer ·
+  kayıt-kadro-transfer · oyun kuralları (4v4, 7+7 dk, 3 P, 3 kişi/5 gol, KK, kanıt) · ELO ve Ranked · disiplin skalası. Süre ve sayılar
+  koddan gelir, kural değişince kart yenilenir.
 - **Takım adı / logo (yetkili):** panelden **Takım Adı / Logo** → takım seçilir → yeni ad ve isteğe bağlı yeni logo. Onaylı takımda
   rol adı/ikonu ve sonuç emojisi yenilenir, yetkili kanalındaki kart güncellenir ve takımın liginin **duyuru kanalına** (lig kartı →
   Kanallar, isteğe bağlı) "X takım adını ve logosunu Y olarak güncellemiştir" duyurusu düşer (kaptanlar etiketli, logo ekli). Aynı
