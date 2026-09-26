@@ -444,6 +444,8 @@ export interface TeamRosterLine {
   readonly cleanSheets: number;
   /** Bu sezonki piyasa değeri (M €) */
   readonly value: number;
+  /** Rush (ELO) puanı; `matches` 0 → henüz Rush maçı yok */
+  readonly rush: { readonly rating: number; readonly matches: number };
 }
 
 export interface TeamProfile {
@@ -564,7 +566,8 @@ export function loadTeamProfile(db: Database, teamId: number): TeamProfile | nul
       const v = seasonValues(db, p, playerMatchLines(db, p.id, ms), ms, cache).find((x) => season && x.seasonNumber === season.number);
       value = v?.value ?? computeValue({ position: p.position, matches: 0, won: 0, drawn: 0, goals: 0, assists: 0, cleanSheets: 0, potw: 0, totw: 0 });
     }
-    return { player: m, position: p?.position ?? null, matches: seasonMatches(m.playerId), goals: t?.goals ?? 0, assists: t?.assists ?? 0, cleanSheets: t?.cleanSheets ?? 0, value };
+    const rush = getRating(db, m.playerId, "rush");
+    return { player: m, position: p?.position ?? null, matches: seasonMatches(m.playerId), goals: t?.goals ?? 0, assists: t?.assists ?? 0, cleanSheets: t?.cleanSheets ?? 0, value, rush: { rating: rush.rating, matches: rush.matches } };
   });
   const order: Record<string, number> = { gk: 0, def: 1, os: 2, fw: 3 };
   rosterLines.sort((a, b) => (order[a.position ?? "zz"] ?? 9) - (order[b.position ?? "zz"] ?? 9) || (a.player.role === "player" ? 1 : 0) - (b.player.role === "player" ? 1 : 0) || a.player.gameName.localeCompare(b.player.gameName));
@@ -597,9 +600,7 @@ export function loadTeamProfile(db: Database, teamId: number): TeamProfile | nul
   ).map((r) => ({ name: r.name, goals: r.goals, assists: r.assists }));
 
   // Kadronun Rush (ELO) özeti: yalnızca maç oynamış oyuncular.
-  const rated = rosterLines
-    .map((r) => ({ name: r.player.gameName, ...getRating(db, r.player.playerId, "rush" as EloMode) }))
-    .filter((r) => r.matches > 0);
+  const rated = rosterLines.map((r) => ({ name: r.player.gameName, ...r.rush })).filter((r) => r.matches > 0);
   const best = rated.reduce<{ name: string; rating: number } | null>((acc, r) => (acc === null || r.rating > acc.rating ? { name: r.name, rating: r.rating } : acc), null);
   const squadElo = {
     rated: rated.length,

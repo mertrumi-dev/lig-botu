@@ -90,6 +90,16 @@ describe("yetkili paneli", () => {
     assert.equal(comps[1]!.component.required, false);
     assert.equal(comps[2]!.component.required, false);
     assert.equal((comps[3]!.component as { min_values?: number }).min_values, 0, "mevki boş bırakılabilir");
+    assert.equal(comps[3]!.component.required, false, "isteğe bağlı seçim menüsü required=false olmalı (yoksa Discord formu reddeder)");
+  });
+
+  it("formlardaki en az 0 seçimli her menü/dosya alanı isteğe bağlıdır (required=false)", () => {
+    for (const modal of [buildPlayerModal(), buildPermissionModal(), buildTeamIdentityModal({ id: 1, name: "X" } as never)]) {
+      for (const c of modal.toJSON().components as unknown as LabelJson[]) {
+        const comp = c.component as { min_values?: number; required?: boolean; custom_id: string };
+        if (comp.min_values === 0) assert.equal(comp.required, false, `${comp.custom_id} min_values=0 ama required=false değil`);
+      }
+    }
   });
 
   it("yetki formu: kişi seçimi + isteğe bağlı çoklu yetki listesi", () => {

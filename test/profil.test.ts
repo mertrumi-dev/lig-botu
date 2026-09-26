@@ -16,6 +16,7 @@ import { embedsLength } from "../src/kurallar/card.ts";
 import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
 import { setLevel } from "../src/logger.ts";
 import { loadPlayerProfile, loadTeamProfile, membershipsOf, searchPlayers, searchTeams } from "../src/profil/data.ts";
+import { renderPlayerProfileImage, renderTeamProfileImage } from "../src/profil/image.ts";
 import { buildPlayerProfileEmbeds, buildTeamProfileEmbeds } from "../src/profil/view.ts";
 
 const GUILD = "1000";
@@ -185,5 +186,21 @@ describe("profiller (veritabanı)", () => {
     };
     const bigEmbeds = buildTeamProfileEmbeds(big, null);
     assert.ok(embedsLength(bigEmbeds) <= 6000, `büyük takım ${embedsLength(bigEmbeds)}`);
+  });
+
+  it("profil görselleri (Maçkolik düzeni): geçerli PNG, 1400 genişlik, içerik arttıkça uzar; resim/logo yoksa da çizilir", async () => {
+    const pngSize = (b: Buffer) => ({ sig: b.subarray(1, 4).toString(), w: b.readUInt32BE(16), h: b.readUInt32BE(20) });
+    const p = loadPlayerProfile(db, players[0]![2]!, getCurrentSeason(db, GUILD))!;
+    const pi = pngSize(await renderPlayerProfileImage({ profile: p, avatarPath: null, teamLogoPath: null }));
+    assert.equal(pi.sig, "PNG");
+    assert.equal(pi.w, 1400);
+    assert.ok(pi.h > 1000 && pi.h < 9000, `oyuncu yüksekliği ${pi.h}`);
+    const t = loadTeamProfile(db, teamIds[0]!)!;
+    const small = pngSize(await renderTeamProfileImage({ profile: t, logoPath: null }));
+    assert.equal(small.sig, "PNG");
+    assert.equal(small.w, 1400);
+    const bigger = { ...t, roster: Array.from({ length: 7 }, (_, i) => ({ ...t.roster[0]!, player: { ...t.roster[0]!.player, gameName: `Çok Uzun Oyuncu Adı ${i}` } })) };
+    const big = pngSize(await renderTeamProfileImage({ profile: bigger, logoPath: "/yok/logo.png" }));
+    assert.ok(big.h > small.h, `kadro büyüyünce görsel uzamalı (${small.h} → ${big.h})`);
   });
 });

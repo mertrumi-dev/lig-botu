@@ -130,6 +130,8 @@ export function buildPlayerModal(): ModalBuilder {
     .setPlaceholder("Değiştirmeyeceksen boş bırak")
     .setMinValues(0)
     .setMaxValues(1)
+    // Modal içindeki seçim menüsü varsayılan olarak zorunludur; zorunlu + en az 0 seçim Discord'da formu açılmaz yapar.
+    .setRequired(false)
     .addOptions(POSITION_KEYS.map((p) => new StringSelectMenuOptionBuilder().setValue(p).setLabel(`${POSITIONS[p].short} — ${POSITIONS[p].label}`)));
   return new ModalBuilder()
     .setCustomId(YETKILI_IDS.playerForm)
