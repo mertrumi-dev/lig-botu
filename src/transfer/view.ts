@@ -40,7 +40,7 @@ export const TRANSFER_IDS = {
 
 export const TRANSFER_FIELDS = { player: "oyuncu", team: "takim", reason: "sebep" } as const;
 
-const FOOTER = "TPL Lig Botu";
+const FOOTER = "TYL Lig Botu";
 
 export interface PlayerRef {
   readonly discordUserId: string;

@@ -1,6 +1,6 @@
 # LİG BOTU
 
-Mamoball TPL ligi için Discord yönetim botu.
+Mamoball **TYL** (Türkiye Yüceler Ligi) için Discord yönetim botu.
 
 ## Gereksinimler
 
@@ -60,7 +60,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   Kayıt kuralları ve ID tekilliği aynen geçerli; isim değiştiyse takma ad, her durumda ID kanalındaki kart güncellenir.
   Yalnızca onaylı oyuncular.
 - **Kural kartı (ana yönetici):** panelden **Kural Kartı** → kurallar kanalına sabit kart atılır/yenilenir: takvim ve saat ayarlama
-  (süreler koddan), sonuç/itiraz/sıralama, TPL oyun kuralları (4v4, 7+7 dk, 3 P, 3 kişi/5 gol, KK, kanıt) ve disiplin skalası.
+  (süreler koddan), sonuç/itiraz/sıralama, TYL oyun kuralları (4v4, 7+7 dk, 3 P, 3 kişi/5 gol, KK, kanıt) ve disiplin skalası.
 - **Takım adı / logo (yetkili):** panelden **Takım Adı / Logo** → takım seçilir → yeni ad ve isteğe bağlı yeni logo. Onaylı takımda
   rol adı/ikonu ve sonuç emojisi yenilenir, yetkili kanalındaki kart güncellenir ve takımın liginin **duyuru kanalına** (lig kartı →
   Kanallar, isteğe bağlı) "X takım adını ve logosunu Y olarak güncellemiştir" duyurusu düşer (kaptanlar etiketli, logo ekli). Aynı
@@ -117,7 +117,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   feshedilir, hedef takıma girer; mesajlar ilgili ligin transfer/fesih kanalına yansır.
 - **ELO (Rush):** yetkili paneli → **Kanal Ayarla → ELO kanalları** (Rush kuyruk, ELO maç, ELO sonuç, ELO liderlik), sonra **ELO
   Panellerini Kur**. Kuyruk mesajından Kaleci / Hücum olarak gir; 8 kişi ve tam 2 kaleci olunca bot puana göre dengeli iki takım
-  kurar ve ELO maç kanalında konu açılır (oda TPL RUSH / şifre TPL, 10 dk lobi, 7 dk tek yarı, altın gol). Maç bitince **Sonuç
+  kurar ve ELO maç kanalında konu açılır (oda TYL RUSH / şifre TYL, 10 dk lobi, 7 dk tek yarı, altın gol). Maç bitince **Sonuç
   Bildir** (skor + ekran görüntüsü); rakip takımdan 2 onay ya da 10 dk itirazsız → kesinleşir, puanlar işlenir, ELO sonuç kanalına
   ve ELO liderlik tablosuna düşer; itirazda yetkili Kesinleştir / İptal. Herkes 1000 puan, K=32 (ilk 10 maç 48); günlük 50 maç;
   60 dk hareketsiz kuyruktan düşer. Yetkili: **ELO Ceza** (Rush puanı / kuyruk yasağı), **ELO Sezonunu Sıfırla**.

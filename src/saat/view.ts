@@ -55,7 +55,7 @@ export const SAAT_IDS = {
 export const SAAT_FIELDS = { time: "saat", screenshot: "goruntu", note: "not" } as const;
 export const THREAD_RULE = "Yalnızca bu konudaki anlaşmalar geçerlidir; DM'de yapılan anlaşma kanıt sayılmaz.";
 
-const FOOTER = "TPL Lig Botu";
+const FOOTER = "TYL Lig Botu";
 
 export interface TeamRights {
   readonly proposalsUsed: number;

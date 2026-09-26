@@ -87,7 +87,7 @@ function requestEmbed(req: IdentityRequest, player: Player, decision?: { by: str
       { name: "Sebep", value: req.reason, inline: false },
       { name: "Durum", value: decision ? (decision.approved ? `✅ Onaylandı — ${userMention(decision.by)}` : `❌ Reddedildi — ${userMention(decision.by)}`) : "⏳ Onay bekliyor (sezonda 1 hak)", inline: false },
     )
-    .setFooter({ text: "TPL Lig Botu" })
+    .setFooter({ text: "TYL Lig Botu" })
     .setTimestamp();
   if (decision?.warnings && decision.warnings.length > 0) embed.addFields({ name: "Uyarılar", value: decision.warnings.map((w) => `⚠️ ${w}`).join("\n") });
   return embed;

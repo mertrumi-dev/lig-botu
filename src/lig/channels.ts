@@ -1,4 +1,4 @@
-// Lige özel kanal kataloğu (kullanıcı kararı 2026-09-20: her ligin kendi kategorisi/kanalları var — TPL'de Premier Lig, Championship,
+// Lige özel kanal kataloğu (kullanıcı kararı 2026-09-20: her ligin kendi kategorisi/kanalları var — TYL'de Premier Lig, Championship,
 // League One ayrı kategoriler). Fikstür ve puan kanalı lig formunda; buradakiler lig kartındaki "Kanallar" formlarıyla ayarlanır.
 // Sunucu geneli kalanlar (yetkili, log, ID, kurallar) `src/yetkili/channels.ts`'de.
 

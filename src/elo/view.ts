@@ -68,12 +68,12 @@ export const ELO_IDS = {
 
 export const ELO_FIELDS = { redScore: "kirmizi", blueScore: "mavi", screenshot: "ss", players: "oyuncular", player: "oyuncu", mode: "mod", points: "puan", ban: "yasak", reason: "sebep" } as const;
 
-export const ROOM_NAME = "TPL RUSH";
-export const ROOM_PASSWORD = "TPL";
+export const ROOM_NAME = "TYL RUSH";
+export const ROOM_PASSWORD = "TYL";
 
-/** Altbilgi sisteme göre: "TPL Lig Botu · ELO" / "TPL Lig Botu · Ranked". */
+/** Altbilgi sisteme göre: "TYL Lig Botu · ELO" / "TYL Lig Botu · Ranked". */
 export function footerOf(system: EloSystem): string {
-  return `TPL Lig Botu · ${SYSTEMS[system].label}`;
+  return `TYL Lig Botu · ${SYSTEMS[system].label}`;
 }
 
 export interface PlayerLite {
@@ -97,7 +97,7 @@ export function buildRushQueueMessage(queue: readonly PlayerLite[]) {
   const gks = queue.filter((p) => p.position === "gk").length;
   const embed = new EmbedBuilder()
     .setColor(queue.length >= RUSH_SIZE ? UI_COLORS.warning : UI_COLORS.info)
-    .setTitle("⚡ TPL Rush — ELO Kuyruğu")
+    .setTitle("⚡ TYL Rush — ELO Kuyruğu")
     .setDescription(
       [
         `**${queue.length}/${RUSH_SIZE}** oyuncu · kaleci **${gks}/${RUSH_GOALKEEPERS}**`,

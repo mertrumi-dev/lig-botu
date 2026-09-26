@@ -1,4 +1,4 @@
-// Ligin duyuru kanalı (isteğe bağlı; lig kartı → Kanallar): TPL "pl・duyuru" pratiği — takım adı/logo değişikliği, kapanan takım
+// Ligin duyuru kanalı (isteğe bağlı; lig kartı → Kanallar): TYL "pl・duyuru" pratiği — takım adı/logo değişikliği, kapanan takım
 // yerine yeni takım, lig başlarken "N. Sezon Takımları". Kaptanlar etiketlenir, takım rolü anılır, yeni logo küçük resim olarak eklenir.
 // Kanal ayarlı değilse ya da yazılamıyorsa akış durmaz; uyarı metni döner.
 
@@ -12,7 +12,7 @@ import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { logoAttachmentName } from "../takim/staffMessage.ts";
 
-const FOOTER = "TPL Lig Botu";
+const FOOTER = "TYL Lig Botu";
 
 export interface AnnouncedTeam {
   readonly name: string;

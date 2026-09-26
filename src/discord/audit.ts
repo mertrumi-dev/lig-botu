@@ -18,7 +18,7 @@ export interface AuditEntry {
   readonly kind?: "success" | "error" | "info" | "warning";
 }
 
-const FOOTER = "TPL Lig Botu · Denetim";
+const FOOTER = "TYL Lig Botu · Denetim";
 const DESCRIPTION_MAX = 4096;
 
 export async function audit(ctx: AppContext, guild: Guild, entry: AuditEntry): Promise<void> {

@@ -15,7 +15,7 @@ export const PLACEMENT_MATCHES = 10;
 /** Rush: kuyruk 8 kişi, tam 2 kaleci. */
 export const RUSH_SIZE = 8;
 export const RUSH_GOALKEEPERS = 2;
-/** Günlük maç limiti (TPL kuralı). */
+/** Günlük maç limiti (TYL kuralı). */
 export const DAILY_MATCH_LIMIT = 50;
 /** Kuyrukta hareketsiz kalma süresi (düşürülür). */
 export const QUEUE_IDLE_MS = 60 * 60 * 1000;
@@ -23,7 +23,7 @@ export const QUEUE_IDLE_MS = 60 * 60 * 1000;
 export const REPORT_AUTO_FINAL_MS = 10 * 60 * 1000;
 /** Rakip takımdan bu kadar onay gelirse hemen kesinleşir. */
 export const CONFIRMS_TO_FINAL = 2;
-/** Lobide bekleme (TPL kuralı) — maç kartında hatırlatılır. */
+/** Lobide bekleme (TYL kuralı) — maç kartında hatırlatılır. */
 export const LOBBY_WAIT_MIN = 10;
 /** Ranked: eşleşme ararken kabul edilen puan farkı (başta), dakikada bir genişler. */
 export const MATCH_RANGE_START = 150;

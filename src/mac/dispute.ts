@@ -40,7 +40,7 @@ export const DISPUTE_KINDS: Record<string, string> = {
 export const DISPUTE_EVIDENCE_MAX = 3;
 export const DISPUTE_TEXT_MAX = 600;
 
-const FOOTER = "TPL Lig Botu";
+const FOOTER = "TYL Lig Botu";
 
 export function buildDisputeModal(report: MatchReport, home: TeamRef, away: TeamRef): ModalBuilder {
   const kind = new StringSelectMenuBuilder()

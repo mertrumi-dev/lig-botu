@@ -25,7 +25,7 @@ export const degerler: SlashCommand = {
     const total = rows.reduce((s, r) => s + r.value, 0);
     const embed = ui
       .info(`💶 ${season.number}. Sezon — En Değerli Oyuncular`, [lines.length > 0 ? lines.join("\n").slice(0, 3600) : "Bu sezon takımı olan oyuncu yok.", "", `-# ${VALUE_RULE}`].join("\n"))
-      .setFooter({ text: `TPL Lig Botu · İlk ${rows.length} · toplam ${formatValue(total)}` });
+      .setFooter({ text: `TYL Lig Botu · İlk ${rows.length} · toplam ${formatValue(total)}` });
     await interaction.editReply({ embeds: [embed] });
   },
 };

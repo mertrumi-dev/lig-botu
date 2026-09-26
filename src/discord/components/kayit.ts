@@ -365,7 +365,7 @@ async function applyApprovalSideEffects(
     .send({
       embeds: [
         ui
-          .success("TPL lig kaydın onaylandı", "Artık ligde oynayabilir ve takım başvurularına katılabilirsin.")
+          .success("TYL lig kaydın onaylandı", "Artık ligde oynayabilir ve takım başvurularına katılabilirsin.")
           .addFields(
             { name: "Oyun içi isim", value: player.gameName, inline: true },
             { name: "Oyun ID", value: player.gameId, inline: true },
@@ -452,7 +452,7 @@ async function handleRejectForm(
     ?.send({
       embeds: [
         ui
-          .error("TPL lig kaydın reddedildi", "Bilgilerini düzeltip yeniden kayıt olabilirsin.")
+          .error("TYL lig kaydın reddedildi", "Bilgilerini düzeltip yeniden kayıt olabilirsin.")
           .addFields({ name: "Sebep", value: reason }),
       ],
     })

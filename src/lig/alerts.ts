@@ -40,7 +40,7 @@ export async function checkForfeitAlerts(ctx: AppContext, guild: Guild, matchId:
             "Takımı kapatırsanız kalan maçları hükmen olur ve kaptanlarına sonraki sezon kaptanlık yasağı uygulanır. Kapatma yalnızca ana yönetici içindir.",
           ].join("\n"),
         )
-        .setFooter({ text: "TPL Lig Botu" })
+        .setFooter({ text: "TYL Lig Botu" })
         .setTimestamp();
       const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(LIG_IDS.closeConfirm(league.id, teamId)).setLabel("Takımı Kapat").setEmoji("⛔").setStyle(ButtonStyle.Danger),

@@ -27,7 +27,7 @@ export interface MatchScheduling {
   readonly postponeRequestedBy: number | null;
   readonly postponeRequestedAt: string | null;
   readonly postponeRequestedUser: string | null;
-  /** Saat yetkili tarafından atandı ('agreed' ile birlikte; TPL kural 2.1) */
+  /** Saat yetkili tarafından atandı ('agreed' ile birlikte; TYL kural 2.1) */
   readonly staffSet: boolean;
 }
 
@@ -158,7 +158,7 @@ export function openSchedulingFor(db: Database, matchIds: readonly number[], lea
 }
 
 /**
- * Yetkili saat atar (TPL kural 2.1: taraflar anlaşamazsa saat yönetim belirler). Açık, anlaşılmış, otomatik ya da süresi dolmuş
+ * Yetkili saat atar (TYL kural 2.1: taraflar anlaşamazsa saat yönetim belirler). Açık, anlaşılmış, otomatik ya da süresi dolmuş
  * (teklifsiz) ve henüz oynanmamış maçta; bekleyen erteleme talebi düşer. Hükmen/ertelenmiş maçta olmaz → false.
  */
 export function setStaffTime(db: Database, matchId: number, timeMin: number, by: string): boolean {

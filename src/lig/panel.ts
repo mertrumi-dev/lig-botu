@@ -103,7 +103,7 @@ export function buildLeagueManager(
         "➕ **Lig Oluştur** ile yeni lig kur (sezonda birden çok lig olabilir; bir takım tek ligde); aşağıdaki listeden bir lig seçerek düzenle ya da başlat.",
       ].join("\n"),
     )
-    .setFooter({ text: "TPL Lig Botu" });
+    .setFooter({ text: "TYL Lig Botu" });
 
   const components: Array<ActionRowBuilder<ButtonBuilder> | ActionRowBuilder<StringSelectMenuBuilder>> = [
     new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -250,7 +250,7 @@ export function buildLeagueCard(league: League, teams: readonly LeagueTeamView[]
         `**Transfer dönemi:** ${league.transferOpen ? "🟢 açık" : "🔴 kapalı"}`,
       ].join("\n"),
     )
-    .setFooter({ text: "TPL Lig Botu" })
+    .setFooter({ text: "TYL Lig Botu" })
     .setTimestamp();
   for (const t of shown.slice(0, 25)) {
     const name = t.slotStatus === "closed" ? `⛔ ${t.name} (kapandı)` : t.replacesName ? `${t.name} (↔ ${t.replacesName} yerine)` : t.name;
@@ -323,7 +323,7 @@ export function buildLeagueChannelChooser(league: League) {
     .setColor(LEAGUE_COLOR)
     .setTitle(`📡 ${league.name} — Kanallar`)
     .setDescription([leagueChannelsLine(league), "", ...groups.map(([, g]) => `**${g.label}** — ${g.description}`)].join("\n"))
-    .setFooter({ text: "TPL Lig Botu" });
+    .setFooter({ text: "TYL Lig Botu" });
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     ...groups.map(([key, g]) => new ButtonBuilder().setCustomId(LIG_IDS.channelsGroup(league.id, key)).setLabel(g.label).setStyle(ButtonStyle.Primary)),
   );
@@ -358,7 +358,7 @@ export function buildCloseTeamSelect(league: League, teams: readonly LeagueTeamV
     .setColor(LEAGUE_COLOR)
     .setTitle(`⛔ ${league.name} — Takım Kapat`)
     .setDescription("Kapatılan takımın sırası gelmiş ve oynanmamış maçları hemen, sonraki haftalardaki maçları sırası geldikçe **hükmen** olur (rakip 3-0). Yerine takım geçirilirse o takım kalan maçları ve puanı devralır.")
-    .setFooter({ text: "TPL Lig Botu" });
+    .setFooter({ text: "TYL Lig Botu" });
   return { embeds: [embed], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)] };
 }
 
@@ -374,7 +374,7 @@ export function buildCloseConfirm(league: League, team: { readonly id: number; r
         "Kaptanlarına (C1/C2) sonraki sezon kaptanlık yasağı uygulanır. Bu işlem geri alınamaz.",
       ].join("\n"),
     )
-    .setFooter({ text: "TPL Lig Botu" });
+    .setFooter({ text: "TYL Lig Botu" });
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(LIG_IDS.closeConfirm(league.id, team.id)).setLabel("Evet, takımı kapat").setEmoji("⛔").setStyle(ButtonStyle.Danger),
   );

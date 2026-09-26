@@ -91,7 +91,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         "Yetkisi olmayan kişi butona bastığında **Yetki yok** görür.",
       ].join("\n"),
     )
-    .setFooter({ text: "TPL Lig Botu" });
+    .setFooter({ text: "TYL Lig Botu" });
 
   const actions = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(YETKILI_IDS.player).setLabel("Oyuncu İsim/ID Güncelle").setEmoji("🪪").setStyle(ButtonStyle.Primary),
@@ -234,7 +234,7 @@ export function buildTeamPicker(
           ? "Takımı seç; formda yeni ad ve isteğe bağlı yeni logo girilir."
           : "Takımı seç; mevcut kadro formda dolu gelir.",
     )
-    .setFooter({ text: "TPL Lig Botu" });
+    .setFooter({ text: "TYL Lig Botu" });
   return { embeds: [embed], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)] };
 }
 
@@ -285,7 +285,7 @@ export function buildChannelGroupChooser(): { embeds: EmbedBuilder[]; components
     .setColor(PANEL_COLOR)
     .setTitle("📡 Kanal Ayarla")
     .setDescription([...groups.map(([, g]) => `**${g.label}** — ${g.description}`), "", "Lige özel kanallar (maç, krallık, duyuru, transfer): lig kartı → **Kanallar**."].join("\n"))
-    .setFooter({ text: "TPL Lig Botu" });
+    .setFooter({ text: "TYL Lig Botu" });
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     ...groups.map(([key, g]) => new ButtonBuilder().setCustomId(YETKILI_IDS.channelsGroup(key)).setLabel(g.label).setStyle(ButtonStyle.Primary)),
   );

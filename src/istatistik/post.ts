@@ -1,6 +1,6 @@
 // Krallık kanalı paylaşımı: her gün fikstürle birlikte (biten haftanın onaylı sonuçlarından) istatistik liderleri (gol / asist / CS),
 // maçın adamı ve haftanın takımı görselleri. Veri yoksa (ilk hafta, hiç istatistik girilmemiş) görsel atılmaz.
-// Maçın adamı / haftanın takımı için ayrı kanal ayarlıysa (TPL: haftanın・oyuncusu / haftanın・takımı) oraya, yoksa krallık kanalına düşer.
+// Maçın adamı / haftanın takımı için ayrı kanal ayarlıysa (TYL: haftanın・oyuncusu / haftanın・takımı) oraya, yoksa krallık kanalına düşer.
 // Gönderim hataları işlemi durdurmaz; uyarı listesi döner ve dosya loguna yazılır.
 
 import { AttachmentBuilder, type Guild, type MessageCreateOptions } from "discord.js";

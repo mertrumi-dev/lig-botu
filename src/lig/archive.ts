@@ -157,7 +157,7 @@ export function listArchives(db: Database, guildId: string, seasonNumber?: numbe
   }));
 }
 
-/** Kral satırları: aynı değerdekiler "A (T) & B (T) — 12" olarak tek satırda, sıra değere göre (TPL sezon sonu krallık biçimi). (saf) */
+/** Kral satırları: aynı değerdekiler "A (T) & B (T) — 12" olarak tek satırda, sıra değere göre (TYL sezon sonu krallık biçimi). (saf) */
 export function leaderLines(rows: readonly ArchiveLeader[]): string {
   const groups: Array<{ value: number; names: string[] }> = [];
   for (const l of rows) {
@@ -183,7 +183,7 @@ export function buildArchiveEmbed(a: SeasonArchive): EmbedBuilder {
       { name: "Sezonun Takımı", value: team, inline: false },
       { name: "Maçın Adamı sayıları", value: a.mvpCounts.slice(0, 5).map((m) => `${m.name} (${m.team}) — ${m.count}`).join("\n") || "—", inline: false },
     )
-    .setFooter({ text: "TPL Lig Botu · Onur listesi" })
+    .setFooter({ text: "TYL Lig Botu · Onur listesi" })
     .setTimestamp(new Date(a.createdAt));
 }
 

@@ -21,7 +21,7 @@ export function buildIdCardEmbed(player: Player): EmbedBuilder {
       { name: "Discord", value: userMention(player.discordUserId), inline: true },
     )
     .setImage(`attachment://${avatarAttachmentName(player)}`)
-    .setFooter({ text: "TPL Lig Botu" });
+    .setFooter({ text: "TYL Lig Botu" });
 }
 
 /** Kartı ID kanalına gönderir; kart zaten varsa günceller. Kanal ayarlı değilse ya da başarısızsa uyarı metni döner. */

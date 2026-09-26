@@ -1,6 +1,6 @@
 // Kural kartı: tüm süreler, haklar ve kurallar tek sabit mesajda. Sayılar kodun sabitlerinden gelir; kural değişince kart
 // "Kural Kartı" butonuyla yenilenir (kurallar kanalında aynı mesaj düzenlenir).
-// Oyun kuralları ve disiplin maddeleri TPL kural kitabından (lig kuralları kanalı, 2026-09-20); bot bunları uygulamaz, yetkili uygular.
+// Oyun kuralları ve disiplin maddeleri TYL kural kitabından (lig kuralları kanalı, 2026-09-20); bot bunları uygulamaz, yetkili uygular.
 // Discord sınırı: bir mesajdaki tüm embed'ler toplam 6000 karakter (testte kontrol edilir).
 
 import { EmbedBuilder, type Guild } from "discord.js";
@@ -23,7 +23,7 @@ const min = (ms: number) => Math.round(ms / 60_000);
 export function buildRulesEmbeds(): EmbedBuilder[] {
   const takvim = new EmbedBuilder()
     .setColor(UI_COLORS.info)
-    .setTitle("📜 TPL Kural Kartı — Takvim ve Saat Ayarlama")
+    .setTitle("📜 TYL Kural Kartı — Takvim ve Saat Ayarlama")
     .setDescription(
       [
         "**Takvim:** 1 hafta = 1 gün. Her gün **02:00** (TR) sıradaki haftanın fikstürü, puan tablosu ve krallık görselleri atılır.",
@@ -37,7 +37,7 @@ export function buildRulesEmbeds(): EmbedBuilder[] {
     );
   const sonuc = new EmbedBuilder()
     .setColor(UI_COLORS.success)
-    .setTitle("📜 TPL Kural Kartı — Sonuç, İtiraz ve Sıralama")
+    .setTitle("📜 TYL Kural Kartı — Sonuç, İtiraz ve Sıralama")
     .setDescription(
       [
         `**Sonuç bildirimi:** maç bitince kaptan skoru + **${SCREENSHOTS_REQUIRED} yarının ekran görüntüsünü** bildirir (kopma durumunu seçer). Rakip kaptan **Skoru Onayla / Skor Yanlış** der; iki kaptan oyuncu gol/asist/CS girer; yetkili onaylar → sonuç kanalı. **01:59**'a kadar bildirilmeyen maç 0-0 ve **puansız** biter.`,
@@ -46,16 +46,16 @@ export function buildRulesEmbeds(): EmbedBuilder[] {
         `**Puan:** galibiyet 3, beraberlik 1. ${TIEBREAK_NOTE}.`,
         "**Krallık:** her gün gol/asist/CS kralı (sezon), maçın adamı (haftanın en çok gol+asist+CS yapanı) ve haftanın takımı (mevki başına 2) krallık kanalına düşer; yalnızca onaylı sonuçlar sayılır.",
         `**Piyasa değeri (M €):** ${VALUE_RULE} \`/profil\`, \`/takim\`, \`/degerler\`.`,
-        `**ELO (Rush):** kuyruk ${RUSH_SIZE} kişi (tam ${RUSH_GOALKEEPERS} kaleci), bot dengeli takım kurar. Oda **TPL RUSH** / şifre **TPL**; lobi en fazla ${LOBBY_WAIT_MIN} dk; 7 dk tek yarı, beraberlikte altın gol. Skor **SS** ile bildirilir; rakipten 2 onay ya da ${min(REPORT_AUTO_FINAL_MS)} dk itirazsız → kesinleşir. Herkes ${START_RATING} puan, K=${K_FACTOR} (ilk ${PLACEMENT_MATCHES} maç ${K_PLACEMENT}), günlük ${DAILY_MATCH_LIMIT} maç. Odadan çıkan, gelmeyen, sabote eden: −50 puan, 1-2 gün yasak. \`/elo\`.`,
+        `**ELO (Rush):** kuyruk ${RUSH_SIZE} kişi (tam ${RUSH_GOALKEEPERS} kaleci), bot dengeli takım kurar. Oda **TYL RUSH** / şifre **TYL**; lobi en fazla ${LOBBY_WAIT_MIN} dk; 7 dk tek yarı, beraberlikte altın gol. Skor **SS** ile bildirilir; rakipten 2 onay ya da ${min(REPORT_AUTO_FINAL_MS)} dk itirazsız → kesinleşir. Herkes ${START_RATING} puan, K=${K_FACTOR} (ilk ${PLACEMENT_MATCHES} maç ${K_PLACEMENT}), günlük ${DAILY_MATCH_LIMIT} maç. Odadan çıkan, gelmeyen, sabote eden: −50 puan, 1-2 gün yasak. \`/elo\`.`,
         `**Ranked (ayrı sistem):** 1v1–4v4 lobi kur, herkes kabul edince eşleşme ara; en yakın puanlı lobiyle eşleşir (aralık bekledikçe genişler). Her modun kendi puanı ve seviyesi; maç, sonuç ve liderlik ayrı kanallarda; oda ve onay kuralları Rush ile aynı. \`/rank\`.`,
         "**Kimlik:** oyun içi isim ve #ID kayıttakiyle aynı olmalı; sezonda **1 kez** isim/ID değişikliği talep edilebilir. Kayıtsız/kadro dışı oyuncu oynatmak itiraz konusudur.",
         "**Kaptan görevleri:** saat ayarlama, sonucu süresinde bildirme, istatistik girme, rakip teyidi.",
       ].join("\n\n"),
     )
-    .setFooter({ text: "TPL Lig Botu · Kural kartı bot tarafından üretilir; sayılar botun kurallarıyla aynıdır." });
+    .setFooter({ text: "TYL Lig Botu · Kural kartı bot tarafından üretilir; sayılar botun kurallarıyla aynıdır." });
   const oyun = new EmbedBuilder()
     .setColor(UI_COLORS.warning)
-    .setTitle("📜 TPL Kural Kartı — Oyun Kuralları")
+    .setTitle("📜 TYL Kural Kartı — Oyun Kuralları")
     .setDescription(
       [
         "**Maç:** 4v4 sahası, 2 devre **7+7 dk**; devre arası ve duraklatma **2 dk**; her yarıda takım başına toplam **3 P**. Odada takım başına en fazla 7 oyuncu; iki takım kaptanının da hakem yetkisi olur (odayı tarafsız hakem kurduysa taraflara hakemlik verilmez).",
@@ -67,7 +67,7 @@ export function buildRulesEmbeds(): EmbedBuilder[] {
     );
   const disiplin = new EmbedBuilder()
     .setColor(UI_COLORS.error)
-    .setTitle("📜 TPL Kural Kartı — Disiplin (yetkili uygular)")
+    .setTitle("📜 TYL Kural Kartı — Disiplin (yetkili uygular)")
     .setDescription(
       [
         "Cezalar mevcut sezon programından **maç/sezon men** olarak verilir:",
@@ -75,10 +75,10 @@ export function buildRulesEmbeds(): EmbedBuilder[] {
         "• Maç odasını sabote etme/girişimi: 2-6 maç · Belirtilmemiş ID ile oynamak: 5 maç",
         "• Takım kapatmak: mevcut + sonraki sezon (2 sezon) · Takımında olmayan oyuncuyu oynatmak (kaptana): 1 sezon · Takımda olmadan oynamak: 1 sezon",
         "• Maç bitmeden odayı resetlemek: 1 sezon · Fesih/ZF olmadan takımdan ayrılmak: 1 sezon · Fake (onaysız) hesapla oynamak: 1 sezon",
-        "-# TPL Yönetim Kurulu bu maddeleri düzenleme ve değiştirme hakkını saklı tutar.",
+        "-# TYL Yönetim Kurulu bu maddeleri düzenleme ve değiştirme hakkını saklı tutar.",
       ].join("\n"),
     )
-    .setFooter({ text: "TPL Lig Botu · Oyun kuralları ve disiplin: TPL kural kitabı" })
+    .setFooter({ text: "TYL Lig Botu · Oyun kuralları ve disiplin: TYL kural kitabı" })
     .setTimestamp();
   return [takvim, sonuc, oyun, disiplin];
 }

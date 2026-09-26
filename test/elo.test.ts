@@ -250,7 +250,7 @@ describe("elo deposu", () => {
     const m = rushMatch();
     const lite = (id: number, team: "red" | "blue") => ({ playerId: id, discordUserId: `u${id}`, gameName: `P${id}`, rating: 1000, position: team === "red" ? ("gk" as const) : ("fw" as const) });
     const card = buildMatchCard({ match: m, red: [ids[0]!, ids[1]!].map((id) => lite(id, "red")), blue: [ids[4]!, ids[5]!].map((id) => lite(id, "blue")), host: lite(ids[0]!, "red") });
-    assert.match(card.embeds[0]!.toJSON().description ?? "", /TPL RUSH/);
+    assert.match(card.embeds[0]!.toJSON().description ?? "", /TYL RUSH/);
     // Liderlik tabloları ayrı: ELO tek liste (Rush), Ranked 4 mod alanı.
     const lb = buildLeaderboardMessage("elo", new Map([["rush", leaderboard(db, "rush", 10)]]));
     assert.equal(lb.embeds[0]!.toJSON().fields, undefined);

@@ -1,6 +1,8 @@
 # LİG BOTU — Claude Code çalışma notu
 
-Mamoball oyununun Discord üzerinden yürütülen TPL ligi (15. sezon) için Discord botu. Kullanıcı (Mert) ile sistemler tek tek
+Mamoball oyununun Discord üzerinden yürütülen **TYL** ligi (Türkiye Yüceler Ligi, 15. sezon) için Discord botu. Bot 2026-09-26'da TYL
+sunucusunda (1343134947418046486) `TYL BOT` olarak çalışmaya başladı; tüm metinler TYL'dir. Kural kitabı ve mesaj biçimleri
+örnek alınan TPL liginden geldi — aşağıdaki "TPL" referansları o kaynağı gösterir, ürün adı değildir. Kullanıcı (Mert) ile sistemler tek tek
 kurulur; bir sistem Discord'da canlı doğrulanmadan sonrakine geçilmez. İki bilgisayar (Mac / Windows) aynı GitHub deposunu kullanır;
 bot aynı anda yalnızca bir makinede çalışır.
 
@@ -31,7 +33,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   customId önekine göre (`kayit`, `takim`, `yetkili`, `lig`, `mac`, `saat`, `itiraz`, `kimlik`, `transfer`, `elo`). Tüm mesajlar `src/discord/ui.ts` embed kartları. Yetkili komut cevapları
   herkese açık; oyuncuya dönenler ve panel/buton cevapları kişiye özel; asıl kayıt log kanalına (`src/discord/audit.ts`).
 - **Görünüm dili (2026-09-21 cila; değiştirme, uy):** renkler yalnızca `UI_COLORS` (bilgi mavi, başarı yeşil, bekleyen/uyarı sarı,
-  hata/red kırmızı, kapanmış gri; tek istisna lig yönetimi altın `LEAGUE_COLOR`). Altbilgi `TPL Lig Botu[ · bağlam]` (günün maçları
+  hata/red kırmızı, kapanmış gri; tek istisna lig yönetimi altın `LEAGUE_COLOR`). Altbilgi `TYL Lig Botu[ · bağlam]` (günün maçları
   kartı kullanıcı formatı: lig · hafta). Başlıkta noktalama yok; `ui.success/warning/error` ✅/⚠️/❌ ekler, başlığa ikinci emoji koyma.
   Butonlar: Onayla ✅ yeşil, Reddet ❌ kırmızı, Geri Al ↩️, herkese açık kartlarda yetkili/rakip butonlarına "(yetkili)" / "(rakip)"
   eki; "Evet, …" onay adımı geri alınamaz işlemde kırmızı. Durumlar ikon + kelime (renk/ikon tek başına anlam taşımaz).
@@ -60,7 +62,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   isteğe bağlılar (duyuru, haftanın oyuncusu/takımı) boş bırakılabilir. Katalog: `src/lig/channels.ts`; /durum her bitmemiş ligi kontrol eder.
 - Discord kişi seçici filtrelenemez (kayıtsızlar listede görünür, gönderimde reddedilir) — kullanıcı "olduğu gibi kalsın" dedi.
 - **Kural kartı (yetkili paneli → Kural Kartı; 2026-09-20):** kurallar kanalında sabit 4 embed: takvim/saat (sayılar koddan), sonuç/itiraz/
-  sıralama, **oyun kuralları** ve **disiplin** (TPL kural kitabı metni; bot uygulamaz, yetkili uygular). Toplam ≤ 6000 karakter (test).
+  sıralama, **oyun kuralları** ve **disiplin** (kural kitabı metni; bot uygulamaz, yetkili uygular). Toplam ≤ 6000 karakter (test).
   Men cezası defteri yok (kullanıcı kararı "4 yapma"); KK videosu isteğe bağlı (kart: "geçersiz sayılabilir, yetkili kararı").
 - **Takım adı / logo (yetkili, 2026-09-20; TPL pl・duyuru pratiği):** yetkili paneli → Takım Adı / Logo → takım seç → form (ad, isteğe bağlı
   logo). Bekleyen ya da onaylı takımda (`updateTeamIdentity`); onaylıda rol adı/ikonu güncellenir, logo değiştiyse eski emoji silinir
@@ -186,8 +188,8 @@ bot aynı anda yalnızca bir makinede çalışır.
   birden maç oynanamaz; `checkEligible`). Kanal boşsa ilgili özellik kapalı.
   **Rush (ELO):** yetkili paneli → **ELO Panellerini Kur** (ana yönetici) → Rush kuyruk kanalına sabit mesaj
   (Kaleci / Hücum olarak gir, çık; canlı liste; `guild_settings.elo_queue_message_id`). 8 kişi + tam 2 kaleci → `balancedTeams`
-  (her takımda 1 kaleci, puan ortalaması en yakın) → ELO maç kanalında "Rush · Maç #N" konusu: takımlar, rastgele host (oda **TPL RUSH** /
-  şifre **TPL**), 10 dk lobi, 7 dk tek yarı, altın gol. **Sonuç Bildir** (maçtaki oyuncu; skor + SS zorunlu, beraberlik yok) → onay
+  (her takımda 1 kaleci, puan ortalaması en yakın) → ELO maç kanalında "Rush · Maç #N" konusu: takımlar, rastgele host (oda **TYL RUSH** /
+  şifre **TYL**), 10 dk lobi, 7 dk tek yarı, altın gol. **Sonuç Bildir** (maçtaki oyuncu; skor + SS zorunlu, beraberlik yok) → onay
   kartı: **Onayla / İtiraz** (maçtaki oyuncular), **Kesinleştir Kırmızı/Mavi** ve **Maçı İptal Et** (yetkili). Bildirenin rakibinden
   2 onay ya da 10 dk itirazsız → otomatik kesinleşir (scheduler `runEloTicks`, her dakika); itiraz varsa yalnızca yetkili karar verir.
   Kesinleşince puanlar tek işlemde (`elo_match_players.rating_before/after`, seri, en iyi), sonuç kartı (SS'li) konuya + SİSTEMİN sonuç

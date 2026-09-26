@@ -403,7 +403,7 @@ async function handleStart(interaction: ButtonInteraction<"cached">, ctx: AppCon
   const warnings: string[] = [];
   const w = await postStandings(interaction.guild, ctx, started, 0);
   if (w) warnings.push(w);
-  // Duyuru kanalına "N. Sezon Takımları" (TPL takımlar listesi pratiği); kanal ayarlı değilse yalnızca uyarı.
+  // Duyuru kanalına "N. Sezon Takımları" (TYL takımlar listesi pratiği); kanal ayarlı değilse yalnızca uyarı.
   const wa = await postAnnouncement(ctx, interaction.guild, started, buildSeasonTeamsAnnouncement(started.name, getSeasonById(ctx.db, started.seasonId)?.number ?? 0, leagueTeamViews(ctx, started.id).map(announcedTeam)));
   if (wa) warnings.push(wa);
 

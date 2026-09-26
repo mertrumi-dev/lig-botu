@@ -9,7 +9,7 @@ describe("kural kartı", () => {
     for (const e of embeds) assert.ok((e.toJSON().description?.length ?? 0) <= 4096);
     assert.ok(embedsLength(embeds) <= EMBEDS_TOTAL_MAX, `toplam ${embedsLength(embeds)}`);
   });
-  it("botun sabitlerini ve TPL kural kitabı maddelerini içerir", () => {
+  it("botun sabitlerini ve TYL kural kitabı maddelerini içerir", () => {
     const text = buildRulesEmbeds().map((e) => e.toJSON().description ?? "").join("\n");
     assert.match(text, /\*\*10 dk\*\* sonra/, "rakip gelmedi bekleme süresi");
     assert.match(text, /7\+7 dk/);

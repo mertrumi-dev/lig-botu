@@ -55,7 +55,7 @@ export const INTERRUPTION_LABEL: Record<Interruption, string> = {
 /** Kopma kuralı (kullanıcı kararı 2026-09-20). */
 export const INTERRUPTION_RULE = "Kopma kuralı: ilk 2 dakikada ve 0-0'da kopma → maç baştan; sonrasında kalan süre yeni odada oynanır, goller korunur. Odayı bilerek terk eden hükmen kaybeder. Tamamlanamayan maçta yetkili 'tekrar oynatılsın' diyebilir (erteleme hakkı düşmez).";
 
-const FOOTER = "TPL Lig Botu";
+const FOOTER = "TYL Lig Botu";
 export const DEADLINE_TEXT = "Sonuç ve istatistikler o gün **01:59**'a kadar girilmeli; girilmeyen maç 0-0 biter.";
 
 export type { TeamRef };

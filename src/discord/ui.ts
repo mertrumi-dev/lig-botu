@@ -11,7 +11,7 @@ export const UI_COLORS = {
   neutral: 0x99aab5,
 } as const;
 
-const FOOTER = "TPL Lig Botu";
+const FOOTER = "TYL Lig Botu";
 
 export const EPHEMERAL = { flags: MessageFlags.Ephemeral } as const;
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildSeasonTeamsAnnouncement, buildTeamRenamedAnnouncement, buildTeamReplacedAnnouncement } from "../src/lig/announce.ts";
 
-describe("duyuru metinleri (TPL pl・duyuru biçimi)", () => {
+describe("duyuru metinleri (TYL pl・duyuru biçimi)", () => {
   const team = { name: "Gangsta Paradise", roleId: "r1", captainIds: ["c1", "c2"] };
 
   it("ad ve logo değişikliği: eski → yeni, kaptanlar ve takım rolü etiketli, logo küçük resim", () => {

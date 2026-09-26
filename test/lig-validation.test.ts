@@ -4,7 +4,7 @@ import { validateLeagueName, validateTeamCount, validateTeamSelection } from "..
 
 describe("lig doğrulama", () => {
   it("lig adı: boşluk sadeleştirme ve sınırlar", () => {
-    assert.deepEqual(validateLeagueName("  TPL   Süper Lig "), { ok: true, value: "TPL Süper Lig" });
+    assert.deepEqual(validateLeagueName("  TYL   Süper Lig "), { ok: true, value: "TYL Süper Lig" });
     assert.equal(validateLeagueName("A").ok, false);
     assert.equal(validateLeagueName("@everyone").ok, false);
   });

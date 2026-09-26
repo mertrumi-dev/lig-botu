@@ -5,7 +5,7 @@
 // Yalnızca iki takımın C1/C2 kaptanları işlem yapar; süre dolunca (20:00 / 20:30) butonlar kapanır, karar scheduler'da verilir.
 // Ek akışlar (2026-09-20): karşılıklı erteleme (rakibe sor; kabul → hak düşmez, red/1 saat → tek taraflı), rakip gelmedi (kesin saat + bekleme süresi,
 // oda ekran görüntüsü, yetkili onayı → hükmen, hak düşmez), yetkili hükmen/erteleme geri alma. Mesajlar maçın konusuna (thread) düşer.
-// Yetkili "Saat Ata" (TPL kural 2.1): taraflar anlaşamazsa saat yönetim tarafından belirlenir; bu haftanın açık/anlaşılmış/teklifsiz maçında.
+// Yetkili "Saat Ata" (TYL kural 2.1): taraflar anlaşamazsa saat yönetim tarafından belirlenir; bu haftanın açık/anlaşılmış/teklifsiz maçında.
 
 import { TimestampStyles, time, type ActionRowBuilder, type ButtonBuilder, type ButtonInteraction, type EmbedBuilder, type MessageComponentInteraction, type ModalSubmitInteraction } from "discord.js";
 import { findActiveLeagueForTeam, findLeagueById } from "../../db/leagues.ts";
@@ -477,7 +477,7 @@ async function handleUndoPostpone(interaction: ButtonInteraction<"cached">, ctx:
   await audit(ctx, interaction.guild, { action: "Erteleme geri alındı", actorId: interaction.user.id, kind: "warning", lines: [`**Lig:** ${league.name} · ${view.match.round}. hafta`, `**Maç:** ${view.home.name} - ${view.away.name}`] });
 }
 
-// ---------------------------------------------------------------- Yetkili: Saat Ata (TPL kural 2.1)
+// ---------------------------------------------------------------- Yetkili: Saat Ata (TYL kural 2.1)
 
 /** Yetkili saat atayabilir mi: bu haftanın (ligin son paylaşılan haftası) oynanmamış, hükmen/ertelenmiş olmayan ve sonucu bildirilmemiş maçı. */
 async function requireStaffTimeMatch(interaction: Replyable, ctx: AppContext, matchId: number): Promise<MatchView | null> {

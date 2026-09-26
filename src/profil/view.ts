@@ -13,7 +13,7 @@ import { POSITIONS } from "../kayit/positions.ts";
 import { formatTime } from "../saat/time.ts";
 import type { PlayerProfile, ResultLetter, TeamMatchLine, TeamProfile } from "./data.ts";
 
-const FOOTER = "TPL Lig Botu · Profil";
+const FOOTER = "TYL Lig Botu · Profil";
 const FIELD_MAX = 1024;
 
 const RESULT_EMOJI: Record<ResultLetter, string> = { G: "🟩", B: "🟨", M: "🟥" };

@@ -13,7 +13,7 @@ export const TIME_SPAN_MIN = 6 * 60;
 export const DEADLINE_HOUR_TR = 20;
 export const EXTEND_WITHIN_MS = 30 * MINUTE_MS;
 export const EXTEND_BY_MS = 30 * MINUTE_MS;
-/** Rakip gelmedi: kesin saatten bu kadar sonra talep açılabilir (TPL kural kitabı 1.4: bekleme en fazla 10 dk; 2026-09-20). */
+/** Rakip gelmedi: kesin saatten bu kadar sonra talep açılabilir (TYL kural kitabı 1.4: bekleme en fazla 10 dk; 2026-09-20). */
 export const NOSHOW_WAIT_MS = 10 * MINUTE_MS;
 /** Dakika cinsinden (metinlerde). */
 export const NOSHOW_WAIT_MIN = NOSHOW_WAIT_MS / MINUTE_MS;
