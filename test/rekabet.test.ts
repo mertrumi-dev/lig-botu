@@ -78,13 +78,12 @@ describe("ELO / Ranked mesajları (görsel + butonlar + etiketler)", () => {
     assert.equal(p.components?.length, 1);
   });
 
-  it("kesin sonuç: görsel + skor satırı, oyuncuları etiketlemez", async () => {
+  it("kesin sonuç: yalnızca görsel (yazı ve etiket yok)", async () => {
     const m = match({ status: "final", redScore: 3, blueScore: 1, winner: "red" });
     const players: MatchPlayer[] = [...red, ...blue].map((p, i) => ({ matchId: 12, playerId: p.playerId, team: i < 2 ? "red" : "blue", position: p.position ?? null, ratingBefore: p.rating, ratingAfter: p.rating + (i < 2 ? 16 : -16), vote: null }));
     const p = await resultPayload(ctx, guild, { match: m, red, blue, host: null }, players, "s1", false);
     assert.equal(p.files?.length, 1);
-    assert.match(p.content ?? "", /3 – 1/);
-    assert.doesNotMatch(p.content ?? "", /<@u\d>/);
+    assert.equal(p.content ?? "", "");
   });
 
   it("lobi: görsel + üyeler etiketli + butonlar", async () => {

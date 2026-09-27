@@ -105,13 +105,11 @@ async function withImage(render: () => Promise<Buffer>, fileName: string, conten
 
 /** Takım adı / logo güncellemesi duyurusu (yeni logo büyük, ad değişikliği şeritte). */
 export async function teamRenamedPayload(ctx: AppContext, leagueName: string, seasonNumber: number | null, oldName: string, app: TeamApplication, team: AnnouncedTeam, changed: { name: boolean; logo: boolean }): Promise<MessageCreateOptions> {
-  const what = changed.name && changed.logo ? "adını ve logosunu" : changed.name ? "adını" : "logosunu";
   const headline = changed.name ? `${oldName} → ${team.name}` : `${team.name} logosunu güncelledi`;
-  const line = changed.name ? `📢 **${oldName}** takım ${what} **${team.name}** olarak güncellemiştir.` : `📢 **${team.name}** ${what} güncellemiştir.`;
   return withImage(
     () => renderTeamChangeImage({ leagueName, seasonNumber, title: "TAKIM GÜNCELLEMESİ", chip: upperTR(leagueName), from: null, to: cardTeamOf(ctx, app), headline, lines: [changed.name && changed.logo ? "Takım adı ve logosu değişti" : changed.name ? "Takım adı değişti" : "Takım logosu değişti"] }),
     `takim-guncelleme-${app.id}.png`,
-    [mentions(team), line].filter(Boolean).join("\n"),
+    mentions(team),
     () => {
       const logo = logoFile(ctx, app);
       return { ...buildTeamRenamedAnnouncement(oldName, team, changed, logo?.name ?? null), files: logo ? [logo.file] : [] };
@@ -125,7 +123,7 @@ export async function teamReplacedPayload(ctx: AppContext, leagueName: string, s
   return withImage(
     () => renderTeamChangeImage({ leagueName, seasonNumber, title: "LİGE YENİ TAKIM", chip: upperTR(leagueName), from: cardTeamOf(ctx, closed), to: cardTeamOf(ctx, app), headline: `${team.name} lige dahil oldu`, lines: [`${closed.name} takımının yerini, puanını ve kalan maçlarını devraldı`] }),
     `lige-yeni-takim-${app.id}.png`,
-    [mentions(team), `📢 **${closed.name}** takımı yerine **${team.name}** takımı **${leagueName}** ligine dahil olmuştur.`].filter(Boolean).join("\n"),
+    mentions(team),
     () => {
       const logo = logoFile(ctx, app);
       return { ...buildTeamReplacedAnnouncement(leagueName, closed.name, team, logo?.name ?? null), files: logo ? [logo.file] : [] };

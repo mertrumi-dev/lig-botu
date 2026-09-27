@@ -46,9 +46,8 @@ export async function buildDailyMatchPayload(ctx: AppContext, v: MatchView, info
       away: matchDayTeam(ctx.db, ctx.config.dataDir, v.away.id, v.away.name),
       status: info.kind === "time" ? { kind: "time", time: formatTime(info.timeMin), note: dailyNote(info) } : { kind: "postponed", byTeamName: info.byTeamName },
     });
-    // Metin satırı bildirim önizlemesi ve arama için; asıl içerik görsel.
-    const line = info.kind === "time" ? `🕒 **${v.home.name} - ${v.away.name}** · Maç saati **${formatTime(info.timeMin)}**` : `⏸️ **${v.home.name} - ${v.away.name}** · Ertelendi (${info.byTeamName} tarafından)`;
-    return { content: `${line} · ${v.leagueName} ${round}. Hafta`, files: [new AttachmentBuilder(png, { name: `gunun-maci-${v.match.id}.png` })] };
+    // Yalnızca görsel (kullanıcı kararı 2026-09-27: görsel bilgiyi veriyorsa yazı yok).
+    return { files: [new AttachmentBuilder(png, { name: `gunun-maci-${v.match.id}.png` })] };
   } catch (err) {
     log.error("Günün maçları görseli çizilemedi; yazılı karta düşülüyor", { err, matchId: v.match.id });
     return buildDailyMatchMessage(v.leagueName, round, v.home.name, v.away.name, info);
@@ -87,7 +86,7 @@ export async function buildScheduleStartPayload(ctx: AppContext, league: League,
       matches,
       rules: SCHEDULE_RULES,
     });
-    return { content: `⏰ **${league.name} — ${round}. Hafta Saat Ayarlama Başladı** · son saat ${clockTR(deadline)}`, files: [new AttachmentBuilder(png, { name: `saat-ayarlama-${round}.png` })], components: text.components };
+    return { files: [new AttachmentBuilder(png, { name: `saat-ayarlama-${round}.png` })], components: text.components };
   } catch (err) {
     log.error("Saat ayarlama görseli çizilemedi; yazılı karta düşülüyor", { err, leagueId: league.id, round });
     return text;

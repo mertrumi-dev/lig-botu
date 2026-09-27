@@ -8,21 +8,15 @@ import type { League } from "../db/leagues.ts";
 import { getSeasonById } from "../db/seasons.ts";
 import { findApplicationById } from "../db/teams.ts";
 import type { AppContext } from "../discord/types.ts";
-import { POSITIONS, POSITION_KEYS } from "../kayit/positions.ts";
 import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { renderLeadersImage, renderMvpImage, renderTeamOfWeekImage, type LeaderKind } from "./image.ts";
 import { hasAnyone, leaders, playerOfWeek, teamOfWeek } from "./rank.ts";
 import { leagueTotals, roundTotals, type PlayerTotals } from "./stats.ts";
 
-const LEADER_LABEL: Record<LeaderKind, string> = { goals: "Gol Kralı", assists: "Asist Kralı", cleanSheets: "CS Kralı" };
 const LEADER_FILE: Record<LeaderKind, string> = { goals: "gol-krali.png", assists: "asist-krali.png", cleanSheets: "cs-krali.png" };
 
 type Sendable = { send(options: MessageCreateOptions): Promise<unknown> };
-
-function line(p: PlayerTotals | null): string {
-  return p ? `**${p.gameName}** (${p.teamName})` : "—";
-}
 
 async function sendableChannel(guild: Guild, id: string | null): Promise<Sendable | null> {
   if (!id) return null;
@@ -47,7 +41,7 @@ export function imagePaths(ctx: AppContext): { avatarPath: (p: PlayerTotals) => 
 
 /** Krallık kanalına günün görsellerini atar; uyarı metinlerini döner (boş → sorun yok). `late`: geç onay sonrası yeniden hesap. */
 export async function postKings(ctx: AppContext, guild: Guild, league: League, playedRound: number, opts: { late?: boolean } = {}): Promise<string[]> {
-  const lateNote = opts.late ? ` · 🔁 geç onay sonrası güncellendi` : "";
+  const lateNote = opts.late ? "🔁 Geç onaylanan sonuçla güncellendi" : ""; // görselde olmayan tek bilgi
   if (!league.kingsChannelId) return [`${league.name} için krallık kanalı ayarlı değil (lig kartı → Kanallar); istatistik görselleri atılmadı.`];
   const totals = leagueTotals(ctx.db, league.id);
   if (totals.length === 0) {
@@ -72,15 +66,13 @@ export async function postKings(ctx: AppContext, guild: Guild, league: League, p
   // 1) İstatistik liderleri (sezon toplamı) → krallık kanalı
   try {
     const files: AttachmentBuilder[] = [];
-    const captions: string[] = [];
     for (const kind of ["goals", "assists", "cleanSheets"] as const) {
       const rows = leaders(totals, kind, 3);
       if (rows.length === 0) continue;
       files.push(new AttachmentBuilder(await renderLeadersImage(kind, rows, { ...paths, leagueName: league.name, seasonNumber, chip: `${league.name.toLocaleUpperCase("tr-TR")} · ${playedRound}. HAFTA SONU` }), { name: LEADER_FILE[kind] }));
-      captions.push(`${LEADER_LABEL[kind]}: ${line(rows[0]!)} — ${rows[0]![kind]}`);
     }
     if (files.length > 0) {
-      await kings.send({ content: [`📊 **${league.name} — İstatistik Liderleri** · ${playedRound}. hafta sonrası${lateNote}`, ...captions].join("\n"), files });
+      await kings.send({ content: lateNote, files });
     }
   } catch (err) {
     log.error("Krallık: liderler gönderilemedi", { err, leagueId: league.id });
@@ -102,7 +94,7 @@ export async function postKings(ctx: AppContext, guild: Guild, league: League, p
       });
       const target = await channelFor(league.potwChannelId, "Haftanın oyuncusu");
       await target.send({
-        content: `⭐ **${playedRound}. Haftanın Adamı:** ${line(mvp)} — ${mvp.goals} gol · ${mvp.assists} asist · ${mvp.cleanSheets} CS${lateNote}`,
+        content: lateNote,
         files: [new AttachmentBuilder(png, { name: "haftanin-oyuncusu.png" })],
       });
     } catch (err) {
@@ -114,11 +106,9 @@ export async function postKings(ctx: AppContext, guild: Guild, league: League, p
   if (hasAnyone(team)) {
     try {
       const png = await renderTeamOfWeekImage({ ...paths, seasonNumber, round: playedRound, leagueName: league.name, team });
-      const lines = POSITION_KEYS.map((p) => `${POSITIONS[p].short}: ${line(team.starters[p])} · yedek: ${line(team.subs[p])}`);
-      const missing = week.filter((p) => p.position === null).length;
       const target = await channelFor(league.totwChannelId, "Haftanın takımı");
       await target.send({
-        content: [`🏆 **${playedRound}. Haftanın Takımı**${lateNote}`, ...lines, ...(missing > 0 ? [`⚠️ Mevkisi kayıtlı olmayan ${missing} oyuncu değerlendirilemedi (yetkili paneli → Oyuncu Güncelle → Mevki).`] : [])].join("\n"),
+        content: lateNote,
         files: [new AttachmentBuilder(png, { name: "haftanin-takimi.png" })],
       });
     } catch (err) {

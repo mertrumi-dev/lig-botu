@@ -1,6 +1,5 @@
 // Maç sonucunu sonuç kanalına yayınlar. Kullanıcı isteği 2026-09-26 ("bot yazı atmasın, her şey görsel"): asıl içerik TYL maç
-// sonucu görselidir (logolar, skor, oyuncu G/A/CS tabloları ya da "Hükmen" şeridi; gorsel/mackart.ts); mesaj metni yalnızca skor
-// satırıdır. Görsel çizilemezse kullanıcının eski yazılı formatı (takım emojili başlık, oyuncu satırları) + çizgi görseli gider.
+// sonucu görselidir (logolar, skor, oyuncu G/A/CS tabloları ya da "Hükmen" şeridi; gorsel/mackart.ts); mesajda yazı yoktur. Görsel çizilemezse kullanıcının eski yazılı formatı (takım emojili başlık, oyuncu satırları) + çizgi görseli gider.
 // Takım emojisi yoksa ve bot "İfadeleri Yönet" iznine sahipse takım logosundan sunucu emojisi oluşturur (bir kez).
 // Hem yetkili onayında (mac.ts) hem hükmen / süre sonu 0-0 durumlarında (scheduler) kullanılır.
 
@@ -94,15 +93,15 @@ export async function postResultMessage(ctx: AppContext, guild: Guild, resultsCh
     const awayApp = findApplicationById(ctx.db, m.awayTeamId);
     const homeName = homeApp?.name ?? `#${m.homeTeamId}`;
     const awayName = awayApp?.name ?? `#${m.awayTeamId}`;
-    const homeEmoji = homeApp ? await ensureTeamEmoji(ctx, guild, homeApp) : null;
-    const awayEmoji = awayApp ? await ensureTeamEmoji(ctx, guild, awayApp) : null;
     let payload: { content: string; files: AttachmentBuilder[] };
     try {
+      // Yalnızca görsel (kullanıcı kararı 2026-09-27: "görsel o şeyi veriyorsa yazı olmayacak").
       const png = await renderResultImage(ctx, m, homeApp, awayApp);
-      const line = `${homeName}${homeEmoji ? ` ${homeEmoji}` : ""} **${m.homeScore} – ${m.awayScore}** ${awayEmoji ? `${awayEmoji} ` : ""}${awayName}${m.note ? ` · ${m.note}` : ""}`;
-      payload = { content: line, files: [new AttachmentBuilder(png, { name: `mac-sonucu-${m.homeTeamId}-${m.awayTeamId}.png` })] };
+      payload = { content: "", files: [new AttachmentBuilder(png, { name: `mac-sonucu-${m.homeTeamId}-${m.awayTeamId}.png` })] };
     } catch (err) {
       log.error("Maç sonucu görseli çizilemedi; yazılı formata düşülüyor", { err, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId });
+      const homeEmoji = homeApp ? await ensureTeamEmoji(ctx, guild, homeApp) : null;
+      const awayEmoji = awayApp ? await ensureTeamEmoji(ctx, guild, awayApp) : null;
       const content = formatResultMessage({
         home: { name: homeName, emoji: homeEmoji, score: m.homeScore, stats: m.stats.filter((s) => s.teamId === m.homeTeamId) },
         away: { name: awayName, emoji: awayEmoji, score: m.awayScore, stats: m.stats.filter((s) => s.teamId === m.awayTeamId) },

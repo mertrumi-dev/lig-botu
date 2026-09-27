@@ -114,7 +114,7 @@ async function toCard(ctx: AppContext, v: MatchView, body: Body, line: string, f
   try {
     const png = await render(ctx, v, body);
     return {
-      content: [mentions, line].filter(Boolean).join("\n"),
+      content: mentions, // yalnızca etiket; bilgi görselde (kullanıcı kararı 2026-09-27)
       embeds: [],
       components: fallback.components,
       files: [new AttachmentBuilder(png, { name: `saat-${v.match.id}.png` })],

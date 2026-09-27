@@ -274,7 +274,6 @@ export async function postSeasonSummary(ctx: AppContext, guild: Guild, league: L
         new AttachmentBuilder(png, { name: "final-puan-tablosu.png" }),
       ];
       await channel.send({
-        content: `🏁 **${league.name} tamamlandı ve arşivlendi.** Şampiyon: **${archive.championName ?? "—"}** 🎉`,
         ...(awardsPng ? {} : { embeds: [buildArchiveEmbed(archive)] }),
         files,
       });
@@ -287,7 +286,7 @@ export async function postSeasonSummary(ctx: AppContext, guild: Guild, league: L
     const captains = getRoster(ctx.db, champion.id).filter((m) => m.role !== "player").map((m) => `<@${m.discordUserId}>`);
     const tags = [champion.roleId ? `<@&${champion.roleId}>` : null, ...captains].filter(Boolean).join(" ");
     const w = await postAnnouncement(ctx, guild, league, {
-      content: `🏆 **${archive.seasonNumber}. Sezon ${league.name} şampiyonu ${champion.name}!** Tebrikler ${tags}`.trim(),
+      content: tags,
       files: [new AttachmentBuilder(championPng, { name: "sampiyon.png" })],
     });
     if (w) warnings.push(w);
@@ -302,7 +301,7 @@ export async function postSeasonSummary(ctx: AppContext, guild: Guild, league: L
           const rows = leaders(totals, kind, 3);
           if (rows.length > 0) files.push(new AttachmentBuilder(await renderLeadersImage(kind, rows, { ...imagePaths(ctx), leagueName: league.name, seasonNumber: archive.seasonNumber, chip: "SEZON FİNALİ" }), { name: `final-${kind}.png` }));
         }
-        if (files.length > 0) await channel.send({ content: `👑 **Sezon ${archive.seasonNumber} — ${league.name} final kralları**`, files });
+        if (files.length > 0) await channel.send({ files });
       }
     } catch (err) {
       log.error("Final krallar gönderilemedi", { err, leagueId: league.id });

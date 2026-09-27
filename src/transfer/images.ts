@@ -68,7 +68,7 @@ export async function windowOpenPayload(ctx: AppContext, league: League, teamRol
   const text = buildWindowOpenMessage(league, teamRoleIds);
   try {
     const png = await windowImage(ctx, league, true);
-    return { content: [teamRoleIds.map(roleMention).join(" "), `🔁 **${league.name} — Transfer Dönemi Açıldı**`].filter(Boolean).join("\n"), files: [file(png, "transfer-donemi.png")], components: text.components };
+    return { content: teamRoleIds.map(roleMention).join(" "), files: [file(png, "transfer-donemi.png")], components: text.components };
   } catch (err) {
     log.error("Transfer dönemi görseli çizilemedi; yazılı karta düşülüyor", { err, leagueId: league.id });
     return text;
@@ -79,7 +79,7 @@ export async function windowOpenPayload(ctx: AppContext, league: League, teamRol
 export async function windowClosedEditPayload(ctx: AppContext, league: League): Promise<MessageEditOptions> {
   try {
     const png = await windowImage(ctx, league, false);
-    return { content: `🔒 **${league.name} — Transfer Dönemi Kapandı**`, embeds: [], files: [file(png, "transfer-donemi.png")], attachments: [], components: [] };
+    return { content: "", embeds: [], files: [file(png, "transfer-donemi.png")], attachments: [], components: [] };
   } catch (err) {
     log.error("Transfer dönemi görseli çizilemedi; yazılı karta düşülüyor", { err, leagueId: league.id });
     return { ...buildWindowClosedEdit(league.name), attachments: [] };
@@ -89,7 +89,7 @@ export async function windowClosedEditPayload(ctx: AppContext, league: League): 
 export async function windowClosedPayload(ctx: AppContext, league: League, teamRoleIds: readonly string[]): Promise<MessageCreateOptions> {
   try {
     const png = await windowImage(ctx, league, false);
-    return { content: [teamRoleIds.map(roleMention).join(" "), `🔒 **${league.name} — Transfer Dönemi Kapandı**`].filter(Boolean).join("\n"), files: [file(png, "transfer-donemi-kapandi.png")] };
+    return { content: teamRoleIds.map(roleMention).join(" "), files: [file(png, "transfer-donemi-kapandi.png")] };
   } catch (err) {
     log.error("Transfer dönemi görseli çizilemedi; yazılı karta düşülüyor", { err, leagueId: league.id });
     return buildWindowClosedMessage(league.name, teamRoleIds);
@@ -127,8 +127,7 @@ export async function transferPayload(ctx: AppContext, guild: Guild, league: Lea
       lines,
       tag: `TRANSFER #${t.id}`,
     });
-    const line = `📥 **${player.gameName}** → **${team.name}** · ${status.text}`;
-    return { content: [t.status === "pending" ? userMention(player.discordUserId) : "", line].filter(Boolean).join("\n"), files: [file(png, `transfer-${t.id}.png`)], components: text.components };
+    return { content: t.status === "pending" ? userMention(player.discordUserId) : "", files: [file(png, `transfer-${t.id}.png`)], components: text.components };
   } catch (err) {
     log.error("Transfer görseli çizilemedi; yazılı karta düşülüyor", { err, transferId: t.id });
     return text;
@@ -154,8 +153,7 @@ export async function releasePayload(ctx: AppContext, guild: Guild, league: Leag
       lines: r.kind === "forced" ? [how, ...lines] : lines,
       tag: `FESİH #${r.id}`,
     });
-    const line = `📤 **${player.gameName}**, **${team.name}** takımından ayrıldı${r.kind === "forced" ? " (zorunlu fesih)" : ""}`;
-    return { content: `${userMention(player.discordUserId)}\n${line}`, files: [file(png, `fesih-${r.id}.png`)] };
+    return { content: userMention(player.discordUserId), files: [file(png, `fesih-${r.id}.png`)] };
   } catch (err) {
     log.error("Fesih görseli çizilemedi; yazılı karta düşülüyor", { err, releaseId: r.id });
     return text;
@@ -176,7 +174,7 @@ export async function officialTransferPayload(ctx: AppContext, league: League | 
       lines: [`Kadro ${rosterSize}/${TEAM_SIZE_MAX}`],
       tag: `TRANSFER #${t.id}`,
     });
-    return { content: `✅ **RESMİ:** ${userMention(player.discordUserId)} **${team.name}** takımına transfer oldu.`, files: [file(png, `resmi-transfer-${t.id}.png`)] };
+    return { content: userMention(player.discordUserId), files: [file(png, `resmi-transfer-${t.id}.png`)] };
   } catch (err) {
     // Talep kartı zaten "Onaylandı" olarak güncelleniyor; ek görsel çizilemezse atılmaz.
     log.error("Resmi transfer görseli çizilemedi", { err, transferId: t.id });

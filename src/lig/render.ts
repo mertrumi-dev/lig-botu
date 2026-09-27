@@ -44,3 +44,11 @@ export function standingsText(league: League, playedRounds: number, totalRounds:
 export function startedLine(nextPostAt: Date, rounds: number): string {
   return `${rounds} hafta sürecek (1 hafta = 1 gün). 1. hafta ${time(nextPostAt, TimestampStyles.LongDateTime)} tarihinde paylaşılacak; sonra her gün aynı saatte sıradaki hafta ve güncel puan tablosu.`;
 }
+
+/** Fikstür mesajının metni: yalnızca o hafta oynayan (ve bay geçen) takımların rol etiketleri; maçlar görselde. Rolü olmayan takım yazılmaz. */
+export function weekMentions(round: number, teamIds: readonly number[], roundMatches: readonly Match[], teams: TeamMap): string {
+  const ids = new Set<number>();
+  for (const m of roundMatches.filter((x) => x.round === round)) ids.add(m.homeTeamId).add(m.awayTeamId);
+  for (const id of byeTeams(teamIds, roundMatches.map((m) => ({ home: m.homeTeamId, away: m.awayTeamId })))) ids.add(id);
+  return [...ids].map((id) => teams.get(id)?.roleId).filter((r): r is string => Boolean(r)).map(roleMention).join(" ");
+}

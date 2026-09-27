@@ -74,8 +74,7 @@ describe("transfer kanalı mesajları (görsel + butonlar)", () => {
     assert.equal(p.components?.length, 1);
     const done = await transferPayload(ctx, guild, null, transfer("approved"), player, lite, 5);
     assert.equal(done.components?.length, 0);
-    assert.doesNotMatch(done.content ?? "", /<@u1>/);
-    assert.match(done.content ?? "", /Onaylandı/);
+    assert.equal(done.content ?? "", "", "sonuçlanan kartta yazı yok, bilgi görselde");
   });
 
   it("resmi transfer: onayda ayrı görsel + oyuncu etiketi, butonsuz", async () => {
@@ -83,8 +82,7 @@ describe("transfer kanalı mesajları (görsel + butonlar)", () => {
     assert.ok(p);
     assert.equal(p.files?.length, 1);
     assert.equal(p.components, undefined);
-    assert.match(p.content ?? "", /<@u1>/);
-    assert.match(p.content ?? "", /RESMİ/);
+    assert.equal(p.content, "<@u1>", "yalnızca oyuncu etiketi");
   });
 
   it("fesih: görsel + oyuncu etiketi", async () => {

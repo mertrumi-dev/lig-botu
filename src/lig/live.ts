@@ -1,16 +1,15 @@
 // Canlı puan durumu: puan durumu kanalında bot tarafından sabitlenen tek mesaj; her sonuç onayı / geri alma / hükmen / takım kapatma
 // sonrası aynı mesaj yeniden çizilir. Günlük 02:00 görseli aynen devam eder (arşiv); bu mesaj "şu an" içindir.
 
-import { AttachmentBuilder, TimestampStyles, time, type Guild } from "discord.js";
+import { AttachmentBuilder, type Guild } from "discord.js";
 import { findLeagueById, setLiveStandingsMessageId, type League } from "../db/leagues.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { disputeLines, standingsAttachment } from "./post.ts";
-import { TIEBREAK_NOTE } from "./standings.ts";
 
-function liveText(ctx: AppContext, league: League, now: Date): string {
-  const week = league.lastPostedRound > 0 ? `${league.lastPostedRound}. hafta devam ediyor` : "lig henüz başlamadı";
-  return [`📊 **${league.name} — CANLI PUAN DURUMU** · ${week} · son güncelleme ${time(now, TimestampStyles.RelativeTime)}`, ...disputeLines(ctx, league.id), `-# ${TIEBREAK_NOTE}`].join("\n");
+function liveText(ctx: AppContext, league: League): string {
+  // Görselde olmayan tek bilgi açık itirazlar; yoksa yalnızca görsel (kullanıcı kararı 2026-09-27).
+  return disputeLines(ctx, league.id).join("\n");
 }
 
 /** Canlı tabloyu günceller (yoksa gönderip sabitler). Hata paylaşımı durdurmaz; dosya loguna yazılır. */
@@ -22,7 +21,7 @@ export async function refreshLiveStandings(ctx: AppContext, guild: Guild, league
     if (!channel || !channel.isTextBased() || !channel.isSendable()) return;
     const png = await standingsAttachment(ctx, league, league.lastPostedRound);
     const file = new AttachmentBuilder(png, { name: "canli-puan-tablosu.png" });
-    const content = liveText(ctx, league, new Date());
+    const content = liveText(ctx, league);
     if (league.liveStandingsMessageId) {
       const existing = await channel.messages.fetch(league.liveStandingsMessageId).catch(() => null);
       if (existing) {

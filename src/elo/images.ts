@@ -1,8 +1,8 @@
 // ELO ve Ranked kanal mesajlarının görsel hali (gorsel/rekabet.ts; kullanıcı isteği 2026-09-26). Butonlar ve etiketler aynen
-// kalır; embed yerine TYL görseli + kısa metin satırı gider. Görsel çizilemezse view.ts'teki eski yazılı kart gönderilir.
+// kalır; embed yerine yalnızca TYL görseli gider (metinde sadece etiketler; kullanıcı kararı 2026-09-27). Görsel çizilemezse view.ts'teki eski yazılı kart gönderilir.
 // Yazılı kalanlar: sonuç onay kartı (onay kartı), formlar ve yetkili paneli / sıfırlama onayı.
 
-import { AttachmentBuilder, TimestampStyles, time, userMention, type Guild, type MessageCreateOptions, type MessageEditOptions } from "discord.js";
+import { AttachmentBuilder, userMention, type Guild, type MessageCreateOptions, type MessageEditOptions } from "discord.js";
 import { existsSync } from "node:fs";
 import type { EloMatch, MatchPlayer } from "../db/elo.ts";
 import { findActiveByUser, findById } from "../db/players.ts";
@@ -41,7 +41,6 @@ import {
   type EloSystem,
 } from "./rating.ts";
 import {
-  TEAM_LABEL,
   buildCancelledMessage,
   buildLeaderboardMessage,
   buildLobbyCard,
@@ -51,7 +50,6 @@ import {
   buildRankedPanel,
   buildResultMessage,
   buildRushQueueMessage,
-  matchTitle,
   roomOf,
   screenshotName,
   type LeaderRow,
@@ -120,8 +118,7 @@ export async function rushQueuePayload(queue: readonly PlayerLite[]): Promise<Pi
       goalkeepers: RUSH_GOALKEEPERS,
       rules: RUSH_RULES,
     });
-    const gks = queue.filter((p) => p.position === "gk").length;
-    return pinned({ content: `⚡ **ELO kuyruğu** · ${queue.length}/${RUSH_SIZE} oyuncu · kaleci ${gks}/${RUSH_GOALKEEPERS}`, files: [file(png, "elo-kuyrugu.png")], components: text.components });
+    return pinned({ files: [file(png, "elo-kuyrugu.png")], components: text.components });
   } catch (err) {
     log.error("ELO kuyruğu görseli çizilemedi; yazılı karta düşülüyor", { err });
     return pinned(text);
@@ -142,7 +139,7 @@ export async function rankedPanelPayload(): Promise<PinnedPayload> {
       modes: RANKED_MODES.map((m) => ({ title: `${MODES[m].teamSize}V${MODES[m].teamSize}`, sub: MODES[m].scrim ? "Hazırlık maçı" : "Rekabetçi", scrim: MODES[m].scrim === true })),
       rules: RANKED_RULES,
     });
-    return pinned({ content: "🎯 **Ranked** · lobini kur, eşleşme ara", files: [file(png, "ranked.png")], components: text.components });
+    return pinned({ files: [file(png, "ranked.png")], components: text.components });
   } catch (err) {
     log.error("Ranked paneli görseli çizilemedi; yazılı karta düşülüyor", { err });
     return pinned(text);
@@ -181,7 +178,7 @@ export async function matchCardPayload(v: MatchView): Promise<MessageCreateOptio
       room: roomOf(m),
       rules: matchRules(m),
     });
-    return { content: `${text.content}\n⚔️ **${matchTitle(m)}** · oda **${roomOf(m).name}** / şifre **${roomOf(m).password}**${v.host ? ` · oda kurucu ${userMention(v.host.discordUserId)}` : ""}`, files: [file(png, `mac-${m.id}.png`)], components: text.components };
+    return { content: text.content ?? "", files: [file(png, `mac-${m.id}.png`)], components: text.components };
   } catch (err) {
     log.error("Maç kartı görseli çizilemedi; yazılı karta düşülüyor", { err, matchId: m.id });
     return text;
@@ -217,7 +214,7 @@ export async function resultPayload(ctx: AppContext, guild: Guild, v: MatchView,
       blue: v.blue.map(row),
       note,
     });
-    return { content: `🏁 **${matchTitle(m)}** · ${TEAM_LABEL.red} **${m.redScore} – ${m.blueScore}** ${TEAM_LABEL.blue} · kazanan ${TEAM_LABEL[m.winner]}`, files: [file(png, `sonuc-${m.id}.png`), ...shot] };
+    return { files: [file(png, `sonuc-${m.id}.png`), ...shot] };
   } catch (err) {
     log.error("Sonuç görseli çizilemedi; yazılı karta düşülüyor", { err, matchId: m.id });
     return { ...buildResultMessage(v, players, decidedBy, auto), files: shot };
@@ -228,7 +225,7 @@ export async function cancelledPayload(ctx: AppContext, guild: Guild, m: EloMatc
   const system = systemOf(m.mode);
   try {
     const png = await renderArenaCancelledImage({ title: "MAÇ İPTAL", chip: `${upper(MODES[m.mode].short)} · MAÇ #${m.id}`, footerLeft: SYSTEMS[system].label, byName: await personName(ctx, guild, by) });
-    return { content: `🛑 **${matchTitle(m)}** iptal edildi · puan işlenmedi`, files: [file(png, `iptal-${m.id}.png`)] };
+    return { files: [file(png, `iptal-${m.id}.png`)] };
   } catch (err) {
     log.error("İptal görseli çizilemedi; yazılı karta düşülüyor", { err, matchId: m.id });
     return buildCancelledMessage(m, by);
@@ -248,7 +245,7 @@ export async function leaderboardPayload(system: EloSystem, rows: readonly Leade
       boards: [{ title: "ELO = Ranked puanı", rows: rows.map((r) => ({ name: r.gameName, rating: r.rating, wins: r.wins, losses: r.losses })) }],
       note: `ELO ve Ranked maçlarının hepsi aynı puanı değiştirir · son güncelleme ${dateTimeTR(new Date().toISOString())}`,
     });
-    return pinned({ content: `${s.emoji} **${s.label} liderlik tablosu**`, files: [file(png, `${system}-liderlik.png`)] });
+    return pinned({ files: [file(png, `${system}-liderlik.png`)] });
   } catch (err) {
     log.error("Liderlik görseli çizilemedi; yazılı karta düşülüyor", { err, system });
     return pinned(buildLeaderboardMessage(system, rows));
@@ -275,8 +272,7 @@ export async function penaltyPayload(ctx: AppContext, guild: Guild, system: EloS
       reason,
       byName: await personName(ctx, guild, by),
     });
-    const banLine = banUntil ? ` · ${banWord(system).toLocaleLowerCase("tr-TR")} ${time(new Date(banUntil), TimestampStyles.RelativeTime)} bitecek` : "";
-    return { content: `${userMention(player.discordUserId)}\n⚠️ **${SYSTEMS[system].label} cezası** · ${lost > 0 ? `−${lost} ${modeLabel} puanı` : "puan cezası yok"}${banLine}`, files: [file(png, "ceza.png")] };
+    return { content: userMention(player.discordUserId), files: [file(png, "ceza.png")] };
   } catch (err) {
     log.error("Ceza görseli çizilemedi; yazılı karta düşülüyor", { err, playerId: player.playerId });
     return text;
@@ -309,7 +305,7 @@ export async function lobbyPayload(v: PartyView): Promise<PinnedPayload> {
       status: { text: st.text, tone: st.tone },
       lines: st.line ? [st.line] : [],
     });
-    return pinned({ content: `${text.content}\n🎯 **Lobi #${p.id}** · ${MODES[p.mode].label} · ${st.text}`, files: [file(png, `lobi-${p.id}.png`)], components: text.components });
+    return pinned({ content: text.content ?? "", files: [file(png, `lobi-${p.id}.png`)], components: text.components });
   } catch (err) {
     log.error("Lobi görseli çizilemedi; yazılı karta düşülüyor", { err, partyId: p.id });
     return pinned(text);
@@ -334,7 +330,7 @@ export async function profilePayload(ctx: AppContext, v: ProfileView): Promise<P
         delta: x.delta ?? 0,
       })),
     });
-    return { content: `${s.emoji} **${v.player.gameName}** · ${s.label} kartı`, files: [file(png, `${v.system}-${v.player.playerId}.png`)] };
+    return { files: [file(png, `${v.system}-${v.player.playerId}.png`)] };
   } catch (err) {
     log.error("ELO/Ranked kartı görseli çizilemedi; yazılı karta düşülüyor", { err, playerId: v.player.playerId });
     return buildProfileCard(v);

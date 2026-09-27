@@ -13,8 +13,8 @@ import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { byeTeams, totalRounds } from "./fixture.ts";
 import { renderStandingsImage, renderWeekImage, type ImageTeamMap } from "./image.ts";
-import { standingsText, weekText, type TeamMap } from "./render.ts";
-import { TIEBREAK_NOTE, computeStandings } from "./standings.ts";
+import { weekMentions, type TeamMap } from "./render.ts";
+import { computeStandings } from "./standings.ts";
 import { reportButtonRow } from "../mac/view.ts";
 
 export function leagueTeamMap(ctx: AppContext, leagueId: number, teamIds: readonly number[]): TeamMap {
@@ -74,7 +74,8 @@ export async function postWeek(guild: Guild, ctx: AppContext, league: League, ro
   const teams = leagueTeamMap(ctx, league.id, teamIds);
   const matches = listMatches(ctx.db, league.id, round);
   const file = await weekAttachment(ctx, league, round, teamIds, matches, teams);
-  const text = weekText(league, round, totalRounds(teamIds.length), day, teamIds, matches, teams);
+  // Yalnızca takım rolü etiketleri (bildirim için); maçlar görselde (kullanıcı kararı 2026-09-27).
+  const text = weekMentions(round, teamIds, matches, teams);
   // Haftanın maçları bitince kaptanlar buradan sonuç bildirir.
   return send(guild, league.fixtureChannelId, text, [file], `${round}. hafta fikstürü`, [reportButtonRow()]);
 }
@@ -112,8 +113,8 @@ export function disputeLines(ctx: AppContext, leagueId: number): string[] {
 }
 
 export async function postStandings(guild: Guild, ctx: AppContext, league: League, playedRounds: number): Promise<string | null> {
-  const rounds = totalRounds(getLeagueTeamIds(ctx.db, league.id).length);
   const file = new AttachmentBuilder(await standingsAttachment(ctx, league, playedRounds), { name: "puan-tablosu.png" });
-  const text = [standingsText(league, playedRounds, rounds), ...disputeLines(ctx, league.id), `-# ${TIEBREAK_NOTE}`].join("\n");
+  // Görselde olmayan tek bilgi açık itirazlar; yoksa yalnızca görsel.
+  const text = disputeLines(ctx, league.id).join("\n");
   return send(guild, league.standingsChannelId, text, [file], "Puan tablosu");
 }
