@@ -12,7 +12,7 @@ import { findScheduling, listProposals, openScheduling, type MatchScheduling } f
 import { getGuildSettings } from "../db/settings.ts";
 import { postKings } from "../istatistik/post.ts";
 import { checkForfeitAlerts } from "./alerts.ts";
-import { refreshLiveStandings } from "./live.ts";
+import { refreshLiveBoards } from "./live.ts";
 import { postScheduleStart, settleDueScheduling, settleOpenForRound } from "../saat/flow.ts";
 import { runEloTicks } from "../elo/flow.ts";
 import { archiveRoundThreads, openMatchThreads } from "../saat/thread.ts";
@@ -20,7 +20,7 @@ import { scheduleDeadline } from "../saat/time.ts";
 import { postResultMessage } from "../mac/post.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
-import { postStandings, postWeek } from "./post.ts";
+import { postWeek } from "./post.ts";
 import { nextPeriod } from "./schedule.ts";
 import { FORFEIT_SCORE } from "./validation.ts";
 
@@ -129,14 +129,10 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
   }
 
   if (plan.round === null) {
-    const w = await postStandings(guild, ctx, league, plan.playedRounds);
-    if (w) {
-      log.warn("Son puan durumu gönderilemedi, 1 saat sonra tekrar", { leagueId: league.id, warning: w });
-      markPosted(ctx.db, league.id, league.lastPostedRound, new Date(now.getTime() + RETRY_MS));
-      return;
-    }
+    // Puan durumu yalnızca canlı mesajdır (kullanıcı kararı 2026-09-27); son hafta kapanınca o güncellenir.
     markPosted(ctx.db, league.id, league.lastPostedRound, null);
     log.info("Lig fikstürü tamamlandı; paylaşım döngüsü bitti", { leagueId: league.id });
+    await refreshLiveBoards(ctx, guild, league.id);
     await postKingsSafely(ctx, guild, league, league.lastPostedRound);
     return;
   }
@@ -149,31 +145,28 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
     await announceDecided(ctx, guild, league.id, plan.round, beforeForfeit, "Hükmen");
   }
 
+  // Puan durumu her hafta ayrıca atılmaz; canlı mesaj aşağıda güncellenir (kullanıcı kararı 2026-09-27).
   const w1 = await postWeek(guild, ctx, league, plan.round, scheduled);
-  const w2 = await postStandings(guild, ctx, league, plan.playedRounds);
-  if (w1 && w2) {
-    log.warn("Paylaşım gönderilemedi, 1 saat sonra tekrar", { leagueId: league.id, round: plan.round, w1, w2 });
+  if (w1) {
+    log.warn("Fikstür gönderilemedi, 1 saat sonra tekrar", { leagueId: league.id, round: plan.round, w1 });
     markPosted(ctx.db, league.id, league.lastPostedRound, new Date(now.getTime() + RETRY_MS));
     return;
   }
-  if (w1 || w2) log.warn("Paylaşım kısmen gönderildi", { leagueId: league.id, round: plan.round, w1, w2 });
 
   // Kadans takvime bağlı (now'a değil): telafi paylaşımı sonraki günü kaydırmaz.
   markPosted(ctx.db, league.id, plan.round, nextPeriod(scheduled));
 
   // Krallık: biten haftanın (ve sezonun) istatistik görselleri fikstürle birlikte.
   if (league.lastPostedRound > 0) await postKingsSafely(ctx, guild, league, league.lastPostedRound);
-  // Canlı puan tablosu yeni haftayı göstersin.
-  await refreshLiveStandings(ctx, guild, league.id);
+  // Canlı puan tablosu, takım hakları (devre değişmiş olabilir) ve krallık yeni haftayı göstersin.
+  await refreshLiveBoards(ctx, guild, league.id);
 
   // Saat ayarlama: bu hafta oynanacak maçlar (ertelenenler dahil) açılır; süre paylaşım gününün 20:00'si (TR).
-  if (!w1) {
-    const deadline = scheduleDeadline(now, nextPeriod(scheduled));
-    const opened = openScheduling(ctx.db, league.id, plan.round, deadline);
-    const w3 = await postScheduleStart(ctx, guild, league, plan.round, deadline);
-    if (w3) log.warn("Saat ayarlama mesajı gönderilemedi", { leagueId: league.id, round: plan.round, warning: w3 });
-    await openMatchThreads(ctx, guild, league.id, plan.round);
-    log.info("Saat ayarlama açıldı", { leagueId: league.id, round: plan.round, matches: opened.length, deadline: deadline.toISOString() });
-  }
-  log.info("Haftanın fikstürü ve puan durumu paylaşıldı", { leagueId: league.id, round: plan.round, next: nextPeriod(scheduled).toISOString() });
+  const deadline = scheduleDeadline(now, nextPeriod(scheduled));
+  const opened = openScheduling(ctx.db, league.id, plan.round, deadline);
+  const w3 = await postScheduleStart(ctx, guild, league, plan.round, deadline);
+  if (w3) log.warn("Saat ayarlama mesajı gönderilemedi", { leagueId: league.id, round: plan.round, warning: w3 });
+  await openMatchThreads(ctx, guild, league.id, plan.round);
+  log.info("Saat ayarlama açıldı", { leagueId: league.id, round: plan.round, matches: opened.length, deadline: deadline.toISOString() });
+  log.info("Haftanın fikstürü paylaşıldı", { leagueId: league.id, round: plan.round, next: nextPeriod(scheduled).toISOString() });
 }

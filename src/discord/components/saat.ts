@@ -11,7 +11,7 @@ import { TimestampStyles, time, type ActionRowBuilder, type ButtonBuilder, type 
 import { findActiveLeagueForTeam, findLeagueById } from "../../db/leagues.ts";
 import { SchedulingError, acceptProposal, addProposal, requestPostpone, resolveForfeit, resolveMutualPostpone, undoForfeit, undoPostpone } from "../../db/scheduling.ts";
 import { NoShowExistsError, contestClaim, createClaim, decideClaim, findClaimById, setClaimMessage } from "../../db/noshow.ts";
-import { refreshLiveStandings } from "../../lig/live.ts";
+import { refreshLiveBoards, refreshLiveRights } from "../../lig/live.ts";
 import { MEDIA_MAX_BYTES, isImageType, mediaExtension } from "../../mac/validation.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { isStaff } from "../permissions.ts";
@@ -303,6 +303,7 @@ async function handlePostponeAnswer(interaction: ButtonInteraction<"cached">, ct
     if (!resolveMutualPostpone(ctx.db, matchId, interaction.user.id)) return void (await interaction.followUp({ ...msg.info("Talep az önce kapanmış"), ...EPHEMERAL }));
     const fresh = loadMatchView(ctx, matchId)!;
     log.info("Maç karşılıklı ertelendi", { matchId, requester: requester.id, acceptedBy: interaction.user.id, playRound: fresh.match.playRound });
+    await refreshLiveRights(ctx, interaction.guild, fresh.match.leagueId);
     const w = await postDailyMatch(ctx, interaction.guild, fresh, { kind: "postponed", byTeamName: "iki takım (karşılıklı)" });
     if (w) log.warn("Günün maçları yazılamadı", { matchId, warning: w });
     await closeProposalMessage(ctx, interaction.guild, fresh);
@@ -452,7 +453,7 @@ async function handleUndoForfeit(interaction: ButtonInteraction<"cached">, ctx: 
   if (!undoForfeit(ctx.db, matchId, weekOpen)) return void (await interaction.followUp({ ...msg.info("Hükmen az önce geri alınmış"), ...EPHEMERAL }));
   log.info("Hükmen geri alındı", { matchId, by: interaction.user.id, weekOpen });
   await deleteForfeitResult(ctx, interaction.guild, league.id, view.scheduling.resultMessageId);
-  await refreshLiveStandings(ctx, interaction.guild, league.id);
+  await refreshLiveBoards(ctx, interaction.guild, league.id);
   const fresh = loadMatchView(ctx, matchId)!;
   await interaction.message.edit({ components: [] }).catch(() => null);
   await closeMatchThread(ctx, interaction.guild, fresh, false);
@@ -472,6 +473,7 @@ async function handleUndoPostpone(interaction: ButtonInteraction<"cached">, ctx:
   await interaction.deferUpdate();
   if (!undoPostpone(ctx.db, matchId, weekOpen)) return void (await interaction.followUp({ ...msg.info("Erteleme az önce geri alınmış"), ...EPHEMERAL }));
   log.info("Erteleme geri alındı", { matchId, by: interaction.user.id, weekOpen });
+  await refreshLiveRights(ctx, interaction.guild, league.id);
   const fresh = loadMatchView(ctx, matchId)!;
   await interaction.message.edit({ components: [] }).catch(() => null);
   await closeMatchThread(ctx, interaction.guild, fresh, false);

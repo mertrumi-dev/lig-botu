@@ -1,5 +1,5 @@
-// Krallık kanalı paylaşımı: her gün fikstürle birlikte (biten haftanın onaylı sonuçlarından) istatistik liderleri (gol / asist / CS),
-// maçın adamı ve haftanın takımı görselleri. Veri yoksa (ilk hafta, hiç istatistik girilmemiş) görsel atılmaz.
+// Krallık kanalı paylaşımı: her gün fikstürle birlikte biten haftanın onaylı sonuçlarından maçın adamı ve haftanın takımı görselleri.
+// İstatistik liderleri (gol / asist / CS) ise canlıdır: krallık kanalında tek mesaj (liveKingsFiles + lig/live.ts). Veri yoksa görsel atılmaz.
 // Maçın adamı / haftanın takımı için ayrı kanal ayarlıysa (TYL: haftanın・oyuncusu / haftanın・takımı) oraya, yoksa krallık kanalına düşer.
 // Gönderim hataları işlemi durdurmaz; uyarı listesi döner ve dosya loguna yazılır.
 
@@ -39,7 +39,23 @@ export function imagePaths(ctx: AppContext): { avatarPath: (p: PlayerTotals) => 
   };
 }
 
-/** Krallık kanalına günün görsellerini atar; uyarı metinlerini döner (boş → sorun yok). `late`: geç onay sonrası yeniden hesap. */
+/**
+ * Canlı krallık görselleri (gol / asist / CS kralı, sezonun onaylı sonuçlarından ilk 3); veri yoksa boş.
+ * Kullanıcı isteği 2026-09-27 ("canlı krallık yap"): krallık kanalında tek mesaj, her onay / geri almada düzenlenir (lig/live.ts).
+ */
+export async function liveKingsFiles(ctx: AppContext, league: League): Promise<AttachmentBuilder[]> {
+  const totals = leagueTotals(ctx.db, league.id);
+  const seasonNumber = getSeasonById(ctx.db, league.seasonId)?.number ?? 0;
+  const files: AttachmentBuilder[] = [];
+  for (const kind of ["goals", "assists", "cleanSheets"] as const) {
+    const rows = leaders(totals, kind, 3);
+    if (rows.length === 0) continue;
+    files.push(new AttachmentBuilder(await renderLeadersImage(kind, rows, { ...imagePaths(ctx), leagueName: league.name, seasonNumber, chip: `${league.name.toLocaleUpperCase("tr-TR")} · CANLI` }), { name: LEADER_FILE[kind] }));
+  }
+  return files;
+}
+
+/** Biten haftanın maçın adamı ve haftanın takımı görsellerini atar (krallık liderleri canlı mesajdadır); uyarı metinlerini döner (boş → sorun yok). `late`: geç onay sonrası yeniden hesap. */
 export async function postKings(ctx: AppContext, guild: Guild, league: League, playedRound: number, opts: { late?: boolean } = {}): Promise<string[]> {
   const lateNote = opts.late ? "🔁 Geç onaylanan sonuçla güncellendi" : ""; // görselde olmayan tek bilgi
   if (!league.kingsChannelId) return [`${league.name} için krallık kanalı ayarlı değil (lig kartı → Kanallar); istatistik görselleri atılmadı.`];
@@ -63,23 +79,7 @@ export async function postKings(ctx: AppContext, guild: Guild, league: League, p
     return kings;
   };
 
-  // 1) İstatistik liderleri (sezon toplamı) → krallık kanalı
-  try {
-    const files: AttachmentBuilder[] = [];
-    for (const kind of ["goals", "assists", "cleanSheets"] as const) {
-      const rows = leaders(totals, kind, 3);
-      if (rows.length === 0) continue;
-      files.push(new AttachmentBuilder(await renderLeadersImage(kind, rows, { ...paths, leagueName: league.name, seasonNumber, chip: `${league.name.toLocaleUpperCase("tr-TR")} · ${playedRound}. HAFTA SONU` }), { name: LEADER_FILE[kind] }));
-    }
-    if (files.length > 0) {
-      await kings.send({ content: lateNote, files });
-    }
-  } catch (err) {
-    log.error("Krallık: liderler gönderilemedi", { err, leagueId: league.id });
-    warnings.push("İstatistik liderleri görseli gönderilemedi.");
-  }
-
-  // 2) Maçın adamı + haftanın takımı (biten haftanın istatistikleri) → ayrı kanal ayarlıysa oraya
+  // Maçın adamı + haftanın takımı (biten haftanın istatistikleri) → ayrı kanal ayarlıysa oraya
   const week = roundTotals(ctx.db, league.id, playedRound);
   const mvp = playerOfWeek(week);
   if (mvp) {

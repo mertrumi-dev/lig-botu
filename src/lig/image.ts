@@ -219,3 +219,78 @@ export async function renderStandingsImage(input: StandingsImageInput): Promise<
   footer(ctx, W, H, `${input.playedRounds} / ${input.totalRounds} hafta oynandı`, input.seasonNumber);
   return canvas.toBuffer("image/png");
 }
+
+// ---------------------------------------------------------------- Takım hakları (canlı)
+
+export interface RightsRow {
+  readonly teamId: number;
+  /** Bu devrede kalan hükmen / erteleme hakkı */
+  readonly forfeitLeft: number;
+  readonly postponeLeft: number;
+}
+
+export interface RightsImageInput {
+  readonly leagueName: string;
+  readonly seasonNumber: number;
+  readonly half: 1 | 2;
+  /** Devre başına hak (hükmen ve erteleme ayrı ayrı) */
+  readonly perHalf: number;
+  readonly rows: readonly RightsRow[];
+  readonly teams: ImageTeamMap;
+}
+
+const RT = { cellW: 300, pip: 34, pipGap: 12 } as const;
+
+/** Hak hücresi: kalan kadar kırmızı, kullanılan kadar sönük kutucuk + "2 / 3". */
+function rightsCell(ctx: SKRSContext2D, x: number, y: number, left: number, per: number): void {
+  hexCell(ctx, x, y, RT.cellW, ST.rowH);
+  panel(ctx, y, ST.rowH, left === 0 ? { stroke: C.line } : {});
+  const pipsX = x + 40;
+  for (let i = 0; i < per; i++) {
+    slant(ctx, pipsX + i * (RT.pip + RT.pipGap), y + (ST.rowH - RT.pip) / 2, RT.pip, RT.pip, 8);
+    ctx.fillStyle = i < left ? C.red : C.line;
+    ctx.fill();
+  }
+  const numX = pipsX + per * (RT.pip + RT.pipGap) + 10;
+  text(ctx, `${left} / ${per}`, (numX + x + RT.cellW - 16) / 2, y + ST.rowH / 2 + 2, { max: x + RT.cellW - 16 - numX, weight: 900, px: 36, min: 20, color: left === 0 ? C.muted : C.white, align: "center" });
+}
+
+/** Takımların bu devrede kalan hükmen ve erteleme hakları; puan tablosu satır düzeninde. */
+export async function renderRightsImage(input: RightsImageInput): Promise<Buffer> {
+  ensureFonts();
+  const rows = input.rows.slice(0, STANDINGS_ROWS);
+  const top = 330;
+  const bodyTop = top + ST.headH + ST.gap;
+  const H = bodyTop + Math.max(1, rows.length) * (ST.rowH + ST.gap) - ST.gap + 170;
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext("2d");
+  await background(ctx, W, H);
+  await header(ctx, W, { kicker: "TYL", title: "TAKIM HAKLARI", chip: `${upper(input.leagueName)} · ${input.half}. DEVRE` });
+
+  const cellX = [W - ST.pad - RT.cellW * 2 - ST.cellGap, W - ST.pad - RT.cellW];
+  const nameX = ST.pad;
+  const nameW = cellX[0]! - 12 - nameX;
+  hexCell(ctx, nameX, top, nameW, ST.headH);
+  panel(ctx, top, ST.headH);
+  text(ctx, "TAKIM", nameX + nameW / 2, top + ST.headH / 2 + 2, { max: nameW, weight: 700, px: 30, color: C.red, align: "center" });
+  for (const [i, label] of ["KALAN HÜKMEN", "KALAN ERTELEME"].entries()) {
+    hexCell(ctx, cellX[i]!, top, RT.cellW, ST.headH);
+    panel(ctx, top, ST.headH);
+    text(ctx, label, cellX[i]! + RT.cellW / 2, top + ST.headH / 2 + 2, { max: RT.cellW - 24, weight: 700, px: 28, color: C.red, align: "center" });
+  }
+
+  for (const [i, row] of rows.entries()) {
+    const y = bodyTop + i * (ST.rowH + ST.gap);
+    hexCell(ctx, nameX, y, nameW, ST.rowH);
+    panel(ctx, y, ST.rowH);
+    const team = input.teams.get(row.teamId);
+    await teamLogo(ctx, team, nameX + 40, y + (ST.rowH - ST.logo) / 2, ST.logo, ST.logo);
+    text(ctx, upper(team?.name ?? `#${row.teamId}`), nameX + 40 + ST.logo + 20, y + ST.rowH / 2 + 2, { max: nameW - ST.logo - 100, weight: 700, px: 38, min: 22, color: C.white });
+    rightsCell(ctx, cellX[0]!, y, row.forfeitLeft, input.perHalf);
+    rightsCell(ctx, cellX[1]!, y, row.postponeLeft, input.perHalf);
+  }
+  if (rows.length === 0) text(ctx, "Henüz takım yok", W / 2, bodyTop + ST.rowH / 2, { max: W - 100, weight: 600, px: 40, color: C.muted, align: "center" });
+
+  footer(ctx, W, H, `Devre başına ${input.perHalf} hükmen + ${input.perHalf} erteleme hakkı`, input.seasonNumber);
+  return canvas.toBuffer("image/png");
+}

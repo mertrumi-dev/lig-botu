@@ -782,4 +782,13 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE elo_matches ADD COLUMN room_password TEXT;
     `,
   },
+  {
+    id: 32,
+    name: "live_kings_rights_messages",
+    sql: `
+      -- Canlı krallık (krallık kanalında tek mesaj) ve canlı takım hakları (puan kanalında tek mesaj); kullanıcı isteği 2026-09-27.
+      ALTER TABLE leagues ADD COLUMN live_kings_message_id TEXT;
+      ALTER TABLE leagues ADD COLUMN live_rights_message_id TEXT;
+    `,
+  },
 ];

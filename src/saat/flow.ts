@@ -26,7 +26,7 @@ import { getGuildSettings } from "../db/settings.ts";
 import { findApplicationById } from "../db/teams.ts";
 import type { AppContext } from "../discord/types.ts";
 import { checkForfeitAlerts } from "../lig/alerts.ts";
-import { refreshLiveStandings } from "../lig/live.ts";
+import { refreshLiveBoards, refreshLiveRights } from "../lig/live.ts";
 import { FORFEIT_SCORE } from "../lig/validation.ts";
 import { log } from "../logger.ts";
 import { postResultMessage } from "../mac/post.ts";
@@ -147,6 +147,7 @@ export async function applyUnilateralPostpone(ctx: AppContext, guild: Guild, mat
   const v = loadMatchView(ctx, matchId);
   if (!v) return true;
   log.info("Maç ertelendi (tek taraflı)", { matchId, teamId, by, reason, playRound: v.match.playRound });
+  await refreshLiveRights(ctx, guild, v.match.leagueId);
   const w = await postDailyMatch(ctx, guild, v, { kind: "postponed", byTeamName: teamOf(v, teamId).name });
   if (w) log.warn("Günün maçları yazılamadı", { matchId, warning: w });
   await closeProposalMessage(ctx, guild, v);
@@ -231,7 +232,7 @@ async function settleOne(ctx: AppContext, guild: Guild, matchId: number, reason:
 /** Hükmen sonrası ortak işler: canlı tablo + hükmen birikimi kontrolü. */
 export async function afterForfeit(ctx: AppContext, guild: Guild, matchId: number, loserTeamId: number): Promise<void> {
   const m = findMatchById(ctx.db, matchId);
-  if (m) await refreshLiveStandings(ctx, guild, m.leagueId);
+  if (m) await refreshLiveBoards(ctx, guild, m.leagueId);
   await checkForfeitAlerts(ctx, guild, matchId, [loserTeamId]);
 }
 

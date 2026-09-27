@@ -22,6 +22,8 @@ export interface League {
   readonly lastPostedRound: number;
   /** Canlı puan durumu mesajı (puan kanalında sabit) */
   readonly liveStandingsMessageId: string | null;
+  readonly liveKingsMessageId: string | null;
+  readonly liveRightsMessageId: string | null;
   /** Ligi Kapat ile kilitlendiği an */
   readonly finishedAt: string | null;
   readonly createdAt: string;
@@ -72,6 +74,8 @@ interface Row {
   next_post_at: string | null;
   last_posted_round: number;
   live_standings_message_id: string | null;
+  live_kings_message_id: string | null;
+  live_rights_message_id: string | null;
   finished_at: string | null;
   created_at: string;
   result_review_channel_id: string | null;
@@ -91,7 +95,7 @@ interface Row {
 const COLUMNS =
   "id, guild_id, season_id, name, team_count, fixture_channel_id, standings_channel_id, status, created_by, started_at, next_post_at, last_posted_round, live_standings_message_id, finished_at, created_at, " +
   "result_review_channel_id, results_channel_id, schedule_channel_id, daily_matches_channel_id, kings_channel_id, potw_channel_id, totw_channel_id, announce_channel_id, " +
-  "transfer_channel_id, release_channel_id, transfer_open, transfer_message_id";
+  "transfer_channel_id, release_channel_id, transfer_open, transfer_message_id, live_kings_message_id, live_rights_message_id";
 
 function toLeague(row: Row): League {
   return {
@@ -108,6 +112,8 @@ function toLeague(row: Row): League {
     nextPostAt: row.next_post_at,
     lastPostedRound: row.last_posted_round,
     liveStandingsMessageId: row.live_standings_message_id,
+    liveKingsMessageId: row.live_kings_message_id,
+    liveRightsMessageId: row.live_rights_message_id,
     finishedAt: row.finished_at,
     createdAt: row.created_at,
     resultReviewChannelId: row.result_review_channel_id,
@@ -494,6 +500,14 @@ export function finishLeague(db: Database, id: number): boolean {
 
 export function setLiveStandingsMessageId(db: Database, id: number, messageId: string): void {
   db.prepare("UPDATE leagues SET live_standings_message_id = ? WHERE id = ?").run(messageId, id);
+}
+
+export function setLiveKingsMessageId(db: Database, id: number, messageId: string): void {
+  db.prepare("UPDATE leagues SET live_kings_message_id = ? WHERE id = ?").run(messageId, id);
+}
+
+export function setLiveRightsMessageId(db: Database, id: number, messageId: string): void {
+  db.prepare("UPDATE leagues SET live_rights_message_id = ? WHERE id = ?").run(messageId, id);
 }
 
 /**

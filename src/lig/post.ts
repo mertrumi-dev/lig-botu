@@ -1,5 +1,5 @@
-// Fikstür ve puan tablosunu lig kanallarına gönderir: metin (rol etiketleri) + PNG görsel.
-// Başlatmada (boş tablo) ve günlük paylaşımda (haftanın fikstürü + tablo) kullanılır; tüm haftalar toplu atılmaz.
+// Haftanın fikstürünü lig kanalına gönderir: metin (rol etiketleri) + PNG görsel; tüm haftalar toplu atılmaz.
+// Puan tablosu görseli burada çizilir ama yalnızca canlı mesaj olarak gönderilir (lig/live.ts; kullanıcı kararı 2026-09-27).
 // Gönderim başarısızlığı işlemi durdurmaz; uyarı metni döner, dosya loguna yazılır.
 
 import { AttachmentBuilder, type ActionRowBuilder, type ButtonBuilder, type Guild } from "discord.js";
@@ -110,11 +110,4 @@ export function disputeLines(ctx: AppContext, leagueId: number): string[] {
     const m = findMatchById(ctx.db, d.matchId);
     return m ? `⚖️ İtirazlı maç: ${name(m.homeTeamId)} – ${name(m.awayTeamId)} (itiraz #${d.id}, yetkili kararı bekliyor)` : `⚖️ İtiraz #${d.id} bekliyor`;
   });
-}
-
-export async function postStandings(guild: Guild, ctx: AppContext, league: League, playedRounds: number): Promise<string | null> {
-  const file = new AttachmentBuilder(await standingsAttachment(ctx, league, playedRounds), { name: "puan-tablosu.png" });
-  // Görselde olmayan tek bilgi açık itirazlar; yoksa yalnızca görsel.
-  const text = disputeLines(ctx, league.id).join("\n");
-  return send(guild, league.standingsChannelId, text, [file], "Puan tablosu");
 }

@@ -9,7 +9,7 @@ import { findLeagueById, type League } from "../../db/leagues.ts";
 import { findMatchById } from "../../db/matches.ts";
 import { findReportById, revokeApproval, type MatchReport } from "../../db/reports.ts";
 import { getGuildSettings } from "../../db/settings.ts";
-import { refreshLiveStandings } from "../../lig/live.ts";
+import { refreshLiveBoards } from "../../lig/live.ts";
 import { log } from "../../logger.ts";
 import { DISPUTE_EVIDENCE_MAX, DISPUTE_KINDS, ITIRAZ_FIELDS, ITIRAZ_IDS, buildDisputeButtons, buildDisputeEmbed, buildDisputeModal, disputeContent, type DisputeView } from "../../mac/dispute.ts";
 import { MEDIA_MAX_BYTES, isImageType, isVideoType, mediaExtension } from "../../mac/validation.ts";
@@ -111,7 +111,7 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
 
   const view = disputeView(ctx, dispute, r.report, r.league);
   const threadWarning = await openDisputeThread(ctx, interaction.guild, r.league.resultReviewChannelId, settings.staffRoleId, view, paths);
-  await refreshLiveStandings(ctx, interaction.guild, r.league.id);
+  await refreshLiveBoards(ctx, interaction.guild, r.league.id);
   await interaction.editReply({
     embeds: [ui.success(`İtiraz #${dispute.id} açıldı`, `Onay kanalında itiraz konusu açıldı; iki takımın kaptanları ve yetkililer etiketlendi. Yetkili karar verene kadar maç puan tablosunda **itirazlı** görünür.${threadWarning ? `\n⚠️ ${threadWarning}` : ""}`)],
   });
@@ -179,7 +179,7 @@ async function handleDecision(interaction: ButtonInteraction<"cached">, ctx: App
   } catch (err) {
     log.warn("İtiraz kartı güncellenemedi", { err, disputeId });
   }
-  await refreshLiveStandings(ctx, interaction.guild, league.id);
+  await refreshLiveBoards(ctx, interaction.guild, league.id);
   // Onay kanalındaki sonuç kartı da güncel kalsın (itirazlı işareti, Onayı Geri Al / İtiraz Et butonları).
   await refreshReviewCard(ctx, interaction.guild, report.id);
   await interaction.followUp({ ...msg.success(status === "rejected" ? "İtiraz reddedildi" : "İtiraz kabul edildi", decision), ...EPHEMERAL });

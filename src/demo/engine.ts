@@ -22,6 +22,7 @@ import { MODES, RUSH_GOALKEEPERS, RUSH_SIZE, type EloMode } from "../elo/rating.
 import { playerOfWeek } from "../istatistik/rank.ts";
 import { leagueTotals, roundTotals } from "../istatistik/stats.ts";
 import { archiveLeague, closeBlockers, postSeasonSummary } from "../lig/archive.ts";
+import { refreshLiveRights } from "../lig/live.ts";
 import { runDuePosts } from "../lig/scheduler.ts";
 import { POSTPONE_RIGHTS_PER_HALF } from "../lig/validation.ts";
 import { log } from "../logger.ts";
@@ -289,6 +290,7 @@ async function scheduleStep(ctx: AppContext, guild: Guild, m: Match, s: MatchSch
     const responder = other(requester.id);
     if (plan.acceptPostpone && resolveMutualPostpone(ctx.db, m.id, captainOf(ctx, responder))) {
       const fresh = loadMatchView(ctx, m.id)!;
+      await refreshLiveRights(ctx, guild, fresh.match.leagueId);
       await postDailyMatch(ctx, guild, fresh, { kind: "postponed", byTeamName: "iki takım (karşılıklı)" });
       await closeProposalMessage(ctx, guild, fresh);
       await sendToMatch(ctx, guild, fresh, await postponeAnsweredPayload(ctx, fresh, requester.id, true));

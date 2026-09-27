@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { openDatabase, type Database } from "../src/db/index.ts";
+import { createLeague, findLeagueById, getLeagueTeamIds, markPosted, startLeague } from "../src/db/leagues.ts";
+import { listMatches } from "../src/db/matches.ts";
+import { approve, insertPending } from "../src/db/players.ts";
+import { openScheduling, resolveForfeit, resolvePostpone } from "../src/db/scheduling.ts";
+import { getOrCreateSeason } from "../src/db/seasons.ts";
+import { approveApplication, createApplication } from "../src/db/teams.ts";
+import type { AppContext } from "../src/discord/types.ts";
+import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
+import { renderRightsImage } from "../src/lig/image.ts";
+import { currentHalf, rightsRows } from "../src/lig/live.ts";
+import { FORFEIT_SCORE } from "../src/lig/validation.ts";
+import { setLevel } from "../src/logger.ts";
+
+const GUILD = "1000";
+
+describe("canlı takım hakları", () => {
+  let dir: string;
+  let db: Database;
+  let ctx: AppContext;
+  let leagueId: number;
+  const teamIds: number[] = [];
+
+  before(() => {
+    setLevel("error");
+    dir = mkdtempSync(join(tmpdir(), "lig-live-test-"));
+    db = openDatabase(dir);
+    ctx = { db, config: { dataDir: dir } } as unknown as AppContext;
+    const seasonId = getOrCreateSeason(db, GUILD, 1).id;
+    let u = 0;
+    for (const name of ["Zeytin", "Aslan", "Çınar", "Boğa"]) {
+      const roster = [] as Array<{ playerId: number; role: "c1" | "c2" | "player" }>;
+      for (let i = 0; i < 2; i++) {
+        const p = insertPending(db, { guildId: GUILD, discordUserId: `u${u}`, gameName: `P${u}`, gameId: `#id${u}`, avatarPath: "x", position: "fw" });
+        approve(db, p.id, "s");
+        roster.push({ playerId: p.id, role: i === 0 ? "c1" : "c2" });
+        u += 1;
+      }
+      const app = createApplication(db, { seasonId, guildId: GUILD, name, nameKey: name.toLowerCase(), logoPath: "l", submittedBy: "u0", roster });
+      approveApplication(db, app.id, "s");
+      teamIds.push(app.id);
+    }
+    const l = createLeague(db, { guildId: GUILD, seasonId, name: "Lig", nameKey: "lig", teamCount: 4, fixtureChannelId: "cf", standingsChannelId: "cs", createdBy: "o", teamIds });
+    startLeague(db, l.id, generateDoubleRoundRobin(getLeagueTeamIds(db, l.id)), new Date());
+    leagueId = l.id;
+  });
+  after(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const names = () => new Map(teamIds.map((id, i) => [id, ["Zeytin", "Aslan", "Çınar", "Boğa"][i]!]));
+
+  it("kalan hükmen / erteleme: kullanılan düşer, cevapsızlık hükmeni saymaz; ad sırası; devre son paylaşılan haftadan", () => {
+    assert.equal(currentHalf(ctx, findLeagueById(db, leagueId)!), 1, "paylaşım yokken 1. devre");
+    const [m1, m2] = listMatches(db, leagueId, 1);
+    markPosted(db, leagueId, 1, new Date());
+    openScheduling(db, leagueId, 1, new Date(Date.now() + 3600_000));
+    assert.ok(resolveForfeit(db, m1!.id, m1!.homeTeamId, "c1", FORFEIT_SCORE), "Hükmen Ver");
+    assert.ok(resolveForfeit(db, m2!.id, m2!.homeTeamId, null, FORFEIT_SCORE), "cevapsızlık hükmeni");
+    const m3 = listMatches(db, leagueId, 2)[0]!;
+    markPosted(db, leagueId, 2, new Date());
+    openScheduling(db, leagueId, 2, new Date(Date.now() + 3600_000));
+    assert.ok(resolvePostpone(db, m3.id, m3.awayTeamId, "c2"));
+
+    const league = findLeagueById(db, leagueId)!;
+    const rows = rightsRows(ctx, league, currentHalf(ctx, league), names());
+    const n = names();
+    assert.deepEqual(rows.map((r) => n.get(r.teamId)), ["Aslan", "Boğa", "Çınar", "Zeytin"]);
+    const of = (id: number) => rows.find((r) => r.teamId === id)!;
+    assert.equal(of(m1!.homeTeamId).forfeitLeft, 2);
+    assert.equal(of(m2!.homeTeamId).forfeitLeft, 3, "cevapsızlık hükmeni hak düşürmez");
+    assert.equal(of(m3.awayTeamId).postponeLeft, 2);
+    assert.equal(rows.reduce((a, r) => a + r.forfeitLeft + r.postponeLeft, 0), 4 * 6 - 2);
+
+    const second = listMatches(db, leagueId).find((m) => m.half === 2)!;
+    markPosted(db, leagueId, second.round, new Date());
+    const now = findLeagueById(db, leagueId)!;
+    assert.equal(currentHalf(ctx, now), 2);
+    assert.ok(rightsRows(ctx, now, 2, names()).every((r) => r.forfeitLeft === 3 && r.postponeLeft === 3), "2. devrede haklar yenilenir");
+  });
+
+  it("görsel: satır sayısıyla uzar, 0 hak da çizilir", async () => {
+    const teams = new Map(teamIds.map((id) => [id, { id, name: `T${id}`, logoPath: null }]));
+    const h = (png: Buffer) => png.readUInt32BE(20);
+    const one = await renderRightsImage({ leagueName: "Lig", seasonNumber: 1, half: 1, perHalf: 3, teams, rows: [{ teamId: teamIds[0]!, forfeitLeft: 0, postponeLeft: 3 }] });
+    const four = await renderRightsImage({ leagueName: "Lig", seasonNumber: 1, half: 2, perHalf: 3, teams, rows: teamIds.map((teamId) => ({ teamId, forfeitLeft: 1, postponeLeft: 0 })) });
+    assert.ok(h(four) > h(one));
+  });
+});

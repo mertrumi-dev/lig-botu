@@ -60,7 +60,6 @@ import {
   type TeamOption,
 } from "../../lig/panel.ts";
 import { generateDoubleRoundRobin, totalRounds } from "../../lig/fixture.ts";
-import { postStandings } from "../../lig/post.ts";
 import { startedLine } from "../../lig/render.ts";
 import { nextPostAt } from "../../lig/schedule.ts";
 import { FORFEIT_SCORE, validateLeagueName, validateTeamCount, validateTeamSelection } from "../../lig/validation.ts";
@@ -68,7 +67,7 @@ import { log } from "../../logger.ts";
 import { teamNameKey } from "../../takim/validation.ts";
 import { audit } from "../audit.ts";
 import { isMainAdmin } from "../permissions.ts";
-import { refreshLiveStandings } from "../../lig/live.ts";
+import { refreshLiveBoards, refreshLiveKings } from "../../lig/live.ts";
 import { postKings } from "../../istatistik/post.ts";
 import { openSchedulingFor } from "../../db/scheduling.ts";
 import { listMatchesPlayedIn } from "../../db/matches.ts";
@@ -399,10 +398,10 @@ async function handleStart(interaction: ButtonInteraction<"cached">, ctx: AppCon
   const started = findLeagueById(ctx.db, league.id)!;
   log.info("Lig başlatıldı", { leagueId: league.id, by: interaction.user.id, teams: teamIds.length, matches: fixture.length, nextPostAt: firstPostAt.toISOString() });
 
-  // Fikstür hafta hafta, kendi gününde atılır (tüm haftalar asla toplu atılmaz). Başlangıçta yalnızca boş puan tablosu.
+  // Fikstür hafta hafta, kendi gününde atılır (tüm haftalar asla toplu atılmaz).
   const warnings: string[] = [];
-  const w = await postStandings(interaction.guild, ctx, started, 0);
-  if (w) warnings.push(w);
+  // Puan durumu yalnızca canlı mesajdır (kullanıcı kararı 2026-09-27); başlangıçta boş tablo + takım hakları.
+  await refreshLiveBoards(ctx, interaction.guild, started.id);
   // Duyuru kanalına "N. Sezon Takımları" (TYL takımlar listesi pratiği); kanal ayarlı değilse yalnızca uyarı.
   const wa = await postAnnouncement(ctx, interaction.guild, started, await seasonTeamsPayload(ctx, interaction.guildId, started.name, getSeasonById(ctx.db, started.seasonId)?.number ?? 0, leagueTeamViews(ctx, started.id).map((v) => ({ ...announcedTeam(v), id: v.id }))));
   if (wa) warnings.push(wa);
@@ -546,7 +545,7 @@ async function handleCloseConfirm(interaction: ButtonInteraction<"cached">, ctx:
   const seasonNumber = getSeasonById(ctx.db, league.seasonId)?.number ?? 0;
   const banned = getRoster(ctx.db, teamId).filter((m) => m.role !== "player");
   for (const m of banned) setCaptainBan(ctx.db, m.playerId, seasonNumber + 1);
-  await refreshLiveStandings(ctx, interaction.guild, league.id);
+  await refreshLiveBoards(ctx, interaction.guild, league.id);
 
   const done = ui.success(
     `${app.name} kapatıldı`,
@@ -645,7 +644,8 @@ async function handleKingsNow(interaction: ButtonInteraction<"cached">, ctx: App
   await interaction.deferReply(EPHEMERAL);
   const round = Math.max(1, league.lastPostedRound - 1);
   const warnings = await postKings(ctx, interaction.guild, league, round, { late: true });
-  await interaction.editReply({ embeds: [withWarnings(ui.success("Krallık yeniden hesaplandı", `${round}. hafta ödülleri ve sezon liderleri krallık kanalına yeniden atıldı.`), warnings)] });
+  await refreshLiveKings(ctx, interaction.guild, league.id);
+  await interaction.editReply({ embeds: [withWarnings(ui.success("Krallık yeniden hesaplandı", `${round}. hafta ödülleri krallık kanalına yeniden atıldı; canlı krallık güncellendi.`), warnings)] });
   await audit(ctx, interaction.guild, { action: "Krallık elle yeniden hesaplandı", actorId: interaction.user.id, lines: [`**Lig:** ${league.name} · ${round}. hafta`] });
 }
 
