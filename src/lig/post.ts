@@ -12,6 +12,7 @@ import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { byeTeams, totalRounds } from "./fixture.ts";
+import { renderWeekDividerGif } from "../gorsel/hafta.ts";
 import { renderStandingsImage, renderWeekImage, type ImageTeamMap } from "./image.ts";
 import { weekMentions, type TeamMap } from "./render.ts";
 import { computeStandings } from "./standings.ts";
@@ -66,6 +67,31 @@ async function weekAttachment(ctx: AppContext, league: League, round: number, te
     teams: imageTeams(teams),
   });
   return new AttachmentBuilder(png, { name: `fikstur-hafta-${round}.png` });
+}
+
+const dividersSent = new Set<string>();
+
+/**
+ * Hafta ayracı (kullanıcı isteği 2026-09-27): haftanın ilk mesajı olarak "N. HAFTA" GIF'i, o haftanın mesajlarının düştüğü lig
+ * kanallarına (fikstür, maç sonuçları, saat ayarlama, günün maçları; aynı kanal bir kez). Puan kanalı (yalnızca canlı mesajlar) ve
+ * krallık kanalları (biten haftanın ödülleri yeni haftanın başında düşer) hariç. Aynı hafta tekrar denenirse (paylaşım yeniden
+ * denemesi) ikinci kez atılmaz. Hata paylaşımı durdurmaz; yalnızca dosya loguna yazılır.
+ */
+export async function postWeekDivider(guild: Guild, ctx: AppContext, league: League, round: number): Promise<void> {
+  const key = `${league.id}:${round}`;
+  if (dividersSent.has(key)) return;
+  dividersSent.add(key);
+  let gif: Buffer;
+  try {
+    gif = await renderWeekDividerGif({ round, leagueName: league.name, seasonNumber: seasonNumber(ctx, league) || null });
+  } catch (err) {
+    log.error("Hafta ayracı çizilemedi", { err, leagueId: league.id, round });
+    return;
+  }
+  const ids = new Set([league.fixtureChannelId, league.resultsChannelId, league.scheduleChannelId, league.dailyMatchesChannelId].filter((id): id is string => Boolean(id)));
+  for (const id of ids) {
+    await send(guild, id, "", [new AttachmentBuilder(gif, { name: `hafta-${round}.gif` })], `${round}. hafta ayracı`);
+  }
 }
 
 /** Günün (haftanın) fikstürü: rol etiketli metin + görsel. */

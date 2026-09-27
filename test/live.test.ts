@@ -12,6 +12,7 @@ import { getOrCreateSeason } from "../src/db/seasons.ts";
 import { approveApplication, createApplication } from "../src/db/teams.ts";
 import type { AppContext } from "../src/discord/types.ts";
 import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
+import { renderWeekDividerGif } from "../src/gorsel/hafta.ts";
 import { renderRightsImage } from "../src/lig/image.ts";
 import { currentHalf, rightsRows } from "../src/lig/live.ts";
 import { FORFEIT_SCORE } from "../src/lig/validation.ts";
@@ -91,5 +92,17 @@ describe("canlı takım hakları", () => {
     const one = await renderRightsImage({ leagueName: "Lig", seasonNumber: 1, half: 1, perHalf: 3, teams, rows: [{ teamId: teamIds[0]!, forfeitLeft: 0, postponeLeft: 3 }] });
     const four = await renderRightsImage({ leagueName: "Lig", seasonNumber: 1, half: 2, perHalf: 3, teams, rows: teamIds.map((teamId) => ({ teamId, forfeitLeft: 1, postponeLeft: 0 })) });
     assert.ok(h(four) > h(one));
+  });
+});
+
+describe("hafta ayracı GIF", () => {
+  it("döngüsel GIF, 1200×320; aynı hafta bellekten gelir", async () => {
+    const gif = await renderWeekDividerGif({ round: 12, leagueName: "Çok Uzun Bir Lig Adı", seasonNumber: 3 });
+    assert.equal(gif.subarray(0, 6).toString("latin1"), "GIF89a");
+    assert.equal(gif.readUInt16LE(6), 1200);
+    assert.equal(gif.readUInt16LE(8), 320);
+    assert.ok(gif.includes(Buffer.from("NETSCAPE2.0", "latin1")), "sonsuz döngü");
+    assert.ok(gif.length < 3 * 1024 * 1024, `boyut ${gif.length}`);
+    assert.equal(await renderWeekDividerGif({ round: 12, leagueName: "Çok Uzun Bir Lig Adı", seasonNumber: 3 }), gif);
   });
 });

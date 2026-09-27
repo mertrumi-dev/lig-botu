@@ -20,7 +20,7 @@ import { scheduleDeadline } from "../saat/time.ts";
 import { postResultMessage } from "../mac/post.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
-import { postWeek } from "./post.ts";
+import { postWeek, postWeekDivider } from "./post.ts";
 import { nextPeriod } from "./schedule.ts";
 import { FORFEIT_SCORE } from "./validation.ts";
 
@@ -136,6 +136,9 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
     await postKingsSafely(ctx, guild, league, league.lastPostedRound);
     return;
   }
+
+  // Yeni haftanın ilk mesajı: "N. HAFTA" ayracı (önceki haftanın süre sonu sonuçları yukarıda kaldı).
+  await postWeekDivider(guild, ctx, league, plan.round);
 
   // Kapalı (yerine takım gelmemiş) takımların bu haftaki maçları hükmen; paylaşımdan önce ki tablo doğru olsun.
   const beforeForfeit = new Set(listMatches(ctx.db, league.id, plan.round).filter((m) => m.status === "scheduled").map((m) => m.id));
