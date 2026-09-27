@@ -26,7 +26,7 @@ bot aynı anda yalnızca bir makinede çalışır.
 
 ## Teknik yapı
 
-- Node 24+ (Mac'te 26), discord.js 14.27, TypeScript type-stripping (`node src/index.ts`; `tsc --noEmit` yalnızca tip). Import'lar `.ts`.
+- Node 24+ (Mac'te 26), discord.js 14.27, @napi-rs/canvas, gifenc (hafta ayracı GIF'i; tipi `src/types/gifenc.d.ts`), TypeScript type-stripping (`node src/index.ts`; `tsc --noEmit` yalnızca tip). Import'lar `.ts`.
 - SQLite `node:sqlite`, tek dosya `data/lig.sqlite`; sıralı migration'lar `src/db/migrations.ts` (uygulanmış migration değiştirilmez,
   yenisi eklenir). Resimler `data/uploads/`.
 - Discord: yalnızca `Guilds` intent; tek `interactionCreate` dispatcher (`src/discord/interactions.ts`); komutlar isme, buton/form'lar
@@ -74,7 +74,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   lig başlarken **"N. Sezon Takımları"** düşer.
 - Lig: ana yönetici Lig Ayarla → oluştur (ad, takım sayısı, takımlar + kadro, fikstür/puan kanalları), bekleyen ligde düzenle, başlat →
   çift devreli fikstür. **Sezonda birden çok lig olabilir** (1. Lig, 2. Lig…; kullanıcı kararı 2026-09-20 — tek lig kısıtı migration 16 ile
-  kaldırıldı); bir takım sezonda tek ligde, lig adı sezonda tekil. **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta + puan durumu. Her takım devre başına 3 hükmen,
+  kaldırıldı); bir takım sezonda tek ligde, lig adı sezonda tekil. **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta (puan durumu ayrıca atılmaz, canlı mesaj güncellenir). Her takım devre başına 3 hükmen,
   3 erteleme hakkı (saat ayarlamadaki Hükmen Ver / Ertele sayar; cevapsızlık hükmeni saymaz).
 - Lig devam ederken (ana yönetici, lig kartı): **Takım Kapat** → slot kapalı; sırası gelmiş oynanmamış maçları hemen, sonrakiler
   her haftanın paylaşımında **hükmen 3-0** (iki taraf da kapalıysa skorsuz, sayılmaz). **Takım Geçir** → havuzdan (onaylı, ligde
@@ -85,15 +85,22 @@ bot aynı anda yalnızca bir makinede çalışır.
   `matches.unreported=1`, oynanmış sayılır ama iki takıma da puan/gol yazılmaz.
 - **Hükmen birikimi (2026-09-20):** takım bir devrede 3, sezonda 4 hükmen kaybı + bildirmeme toplamına ulaşınca yetkili kanalına bir kez
   "Takımı Kapat / Yok Say" kartı (`team_alerts`). Takım kapatılınca C1/C2'ye sonraki sezon kaptanlık yasağı
-  (`players.captain_ban_until_season`; başvuru formu reddeder, oyuncu olabilir). **Canlı puan durumu:** puan kanalında sabit mesaj
-  (`leagues.live_standings_message_id`), her onay/geri alma/hükmen/kapatma ve günlük paylaşımda yeniden çizilir.
+  (`players.captain_ban_until_season`; başvuru formu reddeder, oyuncu olabilir). **Canlı mesajlar (kullanıcı kararı 2026-09-27: "puan durumu
+  yalnızca canlı olacak, her hafta atılmayacak"; `src/lig/live.ts`, migration 32):** puan kanalında sabit **canlı puan tablosu**
+  (`leagues.live_standings_message_id`; lig başlarken boş tabloyla) ve altında **canlı takım hakları** (`live_rights_message_id`; takım başına
+  bu devrede kalan hükmen + erteleme, kutucuk + "2 / 3"); krallık kanalında **canlı krallık** (`live_kings_message_id`; gol/asist/CS kralı,
+  sezonun onaylı sonuçları). `refreshLiveBoards` her onay/geri alma/itiraz/hükmen/kapatma ve günlük paylaşımda üçünü yeniden çizer;
+  erteleme ve geri almada `refreshLiveRights`. Mesaj silinmişse yeniden atılıp sabitlenir.
 - **Görseller (TYL tasarımı, 2026-09-26):** fikstür, puan tablosu, krallık, haftanın oyuncusu/takımı ve sonuç çizgisi şablon dosyası
   olmadan koddan çizilir; ortak stil `src/gorsel/tyl.ts` (siyah zemin, kırmızı paneller, Saira Condensed, logo `assets/brand/logo.png`).
   Logo değişince tüm görseller kendiliğinden uyar. Fikstür yalnızca hafta hafta atılır.
+  **Hafta ayracı (2026-09-27):** her hafta paylaşımında ilk mesaj "N. HAFTA" hareketli GIF'i (`src/gorsel/hafta.ts`, gifenc) fikstür,
+  maç sonuçları, saat ayarlama ve günün maçları kanallarına (puan ve krallık kanalları hariç); önceki haftanın süre sonu sonuçlarından sonra.
   **Kanal mesajları görsel (kullanıcı kararı 2026-09-26: "yönetim/yetkili panelleri hariç her şey görsel"):** günün maçları kartı
   (`src/gorsel/macgunu.ts`: iki logo + ad, ortada saat ya da ERTELENDİ, altta iki kadro), saat ayarlama başladı, transfer dönemi
   açıldı/kapandı, transfer ve fesih kartları (onayda ayrıca "RESMİ TRANSFER" görseli) (`src/gorsel/duyuru.ts`; veri `src/saat/daily.ts`, `src/transfer/images.ts`). Mesajda kısa
-  metin satırı + etiketler + butonlar aynen kalır; görsel çizilemezse eski yazılı kart gider. Yetkili panelleri ve onay kartları yazılı kalır.
+  **yazı yok** (kullanıcı kararı 2026-09-27: "görsel o şeyi veriyorsa yazı olmayacak, etiketler hariç"): içerik yalnızca bildirim etiketleri
+  ya da görselde olmayan bilgi (puan tablosunda açık itiraz satırı, geç onay notu) + butonlar; görsel çizilemezse eski yazılı kart gider. Yetkili panelleri ve onay kartları yazılı kalır.
   **Maç sonucu ve maç konusu mesajları da görsel** (kullanıcı kararı 2026-09-26: "tıklananlar hariç bot yazı atmasın"): ortak iskelet
   `src/gorsel/mackart.ts` (iki logo + ad, ortada skor / saat / ERTELENDİ / hükmen skoru, altta G/A/CS tabloları, durum şeridi ya da maddeler);
   sonuç `mac/post.ts`, konu mesajları (açılış, teklif, eski teklif, karar, erteleme talebi ve cevabı, rakip gelmedi, kapanış) `saat/images.ts`. Duyurular da görsel (sezon takımları, isim/logo, takım geçir; `lig/announce.ts`). ELO/Ranked da görsel (`src/gorsel/rekabet.ts`,
@@ -152,10 +159,11 @@ bot aynı anda yalnızca bir makinede çalışır.
   **Telafi günü** (lig kartı, ana yönetici): sıradaki haftaya ertelenmiş maçlar bugüne geri alınır, saat ayarlaması ve konular yeniden
   açılır, sıradaki paylaşım +1 gün (`addMakeupDay`). **Yetkili araçları** (lig kartı): Saat Sürelerini Şimdi İşlet, Sıradaki Haftayı
   Şimdi At (onaylı), Krallığı Yeniden Hesapla.
-- **İstatistik / Krallık:** her gün fikstürle birlikte (ve son paylaşımda) **krallık kanalına** biten haftanın ONAYLI sonuçlarından:
-  Gol / Asist / CS Kralı (sezon toplamı, ilk 3; şablon: gri bar oyuncu, kırmızı bar takım, daire sayı), **Maçın Adamı** (haftanın en çok
+- **İstatistik / Krallık:** Gol / Asist / CS Kralı (sezon toplamı, ilk 3) **canlı** mesajdır (yukarıda). Her gün fikstürle birlikte
+  (ve son paylaşımda) biten haftanın ONAYLI sonuçlarından **Maçın Adamı** (haftanın en çok
   gol+asist+CS yapanı; eşitlikte gol → asist → CS; "Haftanın Oyuncusu" kartı şablonsuz koddan çizilir: logo.png başlıkta + filigran, profil resmi, mevki, takım logosu, gol/asist/CS kartları) ve **Haftanın Takımı**
-  (mevki başına 2: ilk 4 sahada, 4 yedek soldaki şeritlerde; kaleci CS → gol → asist, diğerleri gol+asist+CS → gol → asist; mevkisiz ya da
+  (mevki başına 2: ilk 4 sahada, 4 yedek soldaki şeritlerde; kaleci CS → en az yenilen gol → en farklı galibiyet (gol farkı) → gol → asist
+  (kullanıcı kararı 2026-09-27; kaleci = o maçta istatistik satırı olan GK, yoksa kadrodaki tek GK; istatistiksiz kaleci de girebilir), diğerleri gol+asist+CS → gol → asist; mevkisiz ya da
   istatistiksiz oyuncu giremez). Veri yoksa görsel atılmaz. Çizim `src/istatistik/image.ts`.
   Onay bekleyen bildirimlerin istatistikleri o günün görsellerine girmez (sonuç sistemiyle aynı mantık). 4v4: takım ilk 4 + yedekler.
   **Kanallar (2026-09-20):** lig kartı → Kanallar → Krallık kanalları: krallık (zorunlu) + isteğe bağlı haftanın oyuncusu
