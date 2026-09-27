@@ -435,7 +435,7 @@ async function concludeSeason(ctx: AppContext, guild: Guild, league: League): Pr
   const channel = getDemo(ctx.db, guild.id)?.profileChannelId ?? null;
   if (archive.championTeamId !== null) await sendProfile(ctx, guild, channel, `🏆 **Şampiyon** · ${archive.championName}`, await teamProfilePayload(ctx.db, ctx.config.dataDir, archive.championTeamId));
   const top = leagueTotals(ctx.db, league.id).sort((a, b) => b.goals - a.goals)[0];
-  if (top) await sendProfile(ctx, guild, channel, `👑 **Gol kralı** · ${top.gameName} (${top.teamName})`, await playerProfilePayload(ctx.db, ctx.config.dataDir, top.playerId, getCurrentSeason(ctx.db, guild.id)));
+  if (top) await sendProfile(ctx, guild, channel, `👑 **Gol kralı** · ${top.gameName} (${top.teamName})`, await playerProfilePayload(ctx.db, ctx.config.dataDir, top.playerId, getCurrentSeason(ctx.db, guild.id), guild));
   return true;
 }
 
@@ -467,7 +467,7 @@ async function postWeeklyProfiles(ctx: AppContext, guild: Guild, league: League,
   if (!channel) return;
   const season = getCurrentSeason(ctx.db, guild.id);
   const mvp = playerOfWeek(roundTotals(ctx.db, league.id, round));
-  if (mvp) await sendProfile(ctx, guild, channel, `⭐ **${round}. haftanın oyuncusu** · ${mvp.gameName} (${mvp.teamName})`, await playerProfilePayload(ctx.db, ctx.config.dataDir, mvp.playerId, season));
+  if (mvp) await sendProfile(ctx, guild, channel, `⭐ **${round}. haftanın oyuncusu** · ${mvp.gameName} (${mvp.teamName})`, await playerProfilePayload(ctx.db, ctx.config.dataDir, mvp.playerId, season, guild));
   const teams = getLeagueTeamIds(ctx.db, league.id);
   const team = teams[(round - 1) % teams.length];
   if (team !== undefined) await sendProfile(ctx, guild, channel, `🛡️ **Takım profili** · ${findApplicationById(ctx.db, team)?.name ?? ""}`, await teamProfilePayload(ctx.db, ctx.config.dataDir, team));

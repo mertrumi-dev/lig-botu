@@ -1,6 +1,6 @@
 // /profil ve /takim mesajının içeriği (görsel; çizilemezse yazılı kartlar). Komutlar ve demo senaryosu aynı yerden üretir.
 
-import { AttachmentBuilder, type EmbedBuilder } from "discord.js";
+import { AttachmentBuilder, type EmbedBuilder, type Guild } from "discord.js";
 import { existsSync } from "node:fs";
 import type { Database } from "../db/index.ts";
 import type { Season } from "../db/seasons.ts";
@@ -19,8 +19,30 @@ export interface ProfilePayload {
 
 const existing = (p: string | null) => (p && existsSync(p) ? p : null);
 
-/** Oyuncu profili; oyuncu yoksa null. */
-export async function playerProfilePayload(db: Database, dataDir: string, playerId: number, season: Season | null): Promise<ProfilePayload | null> {
+const AVATAR_TIMEOUT_MS = 5000;
+
+/**
+ * Oyuncunun Discord profil fotoğrafı (sunucu profil fotoğrafı varsa o, yoksa hesabınki; hareketliyse ilk kare), PNG olarak indirilir.
+ * Kullanıcı isteği 2026-09-27: profil kartında kayıttaki resim yerine Discord fotoğrafı. Üye bulunamaz ya da indirilemezse null
+ * (kart kayıttaki resme düşer).
+ */
+export async function fetchDiscordAvatar(guild: Guild, userId: string): Promise<Buffer | null> {
+  try {
+    const member = await guild.members.fetch(userId).catch(() => null);
+    const user = member?.user ?? (await guild.client.users.fetch(userId).catch(() => null));
+    if (!user) return null;
+    const url = (member ?? user).displayAvatarURL({ extension: "png", size: 256, forceStatic: true });
+    const res = await fetch(url, { signal: AbortSignal.timeout(AVATAR_TIMEOUT_MS) });
+    if (!res.ok) return null;
+    return Buffer.from(await res.arrayBuffer());
+  } catch (err) {
+    log.warn("Discord profil fotoğrafı alınamadı; kayıttaki resim kullanılıyor", { userId, err });
+    return null;
+  }
+}
+
+/** Oyuncu profili; oyuncu yoksa null. `guild` verilirse profil resmi oyuncunun Discord fotoğrafıdır. */
+export async function playerProfilePayload(db: Database, dataDir: string, playerId: number, season: Season | null, guild: Guild | null = null): Promise<ProfilePayload | null> {
   const profile = loadPlayerProfile(db, playerId, season);
   if (!profile) return null;
   const avatar = uploadAbsolutePath(dataDir, profile.player.avatarPath);
@@ -28,7 +50,8 @@ export async function playerProfilePayload(db: Database, dataDir: string, player
   const teamLogo = teamApp ? uploadAbsolutePath(dataDir, teamApp.logoPath) : null;
   try {
     // Asıl görünüm: Maçkolik düzeninde tek görsel (src/profil/image.ts)
-    const png = await renderPlayerProfileImage({ profile, avatarPath: existing(avatar), teamLogoPath: existing(teamLogo) });
+    const discordAvatar = guild ? await fetchDiscordAvatar(guild, profile.player.discordUserId) : null;
+    const png = await renderPlayerProfileImage({ profile, discordAvatar, avatarPath: existing(avatar), teamLogoPath: existing(teamLogo) });
     return { files: [new AttachmentBuilder(png, { name: `profil-${profile.player.id}.png` })] };
   } catch (err) {
     // Görsel çizilemezse eski yazılı kartlar

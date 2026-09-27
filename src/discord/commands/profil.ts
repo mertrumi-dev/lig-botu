@@ -45,7 +45,7 @@ export const profil: SlashCommand = {
       playerId = p.id;
     }
     await interaction.deferReply();
-    const payload = await playerProfilePayload(ctx.db, ctx.config.dataDir, playerId, getCurrentSeason(ctx.db, interaction.guildId));
+    const payload = await playerProfilePayload(ctx.db, ctx.config.dataDir, playerId, getCurrentSeason(ctx.db, interaction.guildId), interaction.guild);
     if (!payload) return void (await interaction.editReply(msg.error("Oyuncu bulunamadı.")));
     await interaction.editReply(payload);
   },

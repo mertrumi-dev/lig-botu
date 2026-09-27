@@ -203,4 +203,18 @@ describe("profiller (veritabanı)", () => {
     const big = pngSize(await renderTeamProfileImage({ profile: bigger, logoPath: "/yok/logo.png" }));
     assert.ok(big.h > small.h, `kadro büyüyünce görsel uzamalı (${small.h} → ${big.h})`);
   });
+
+  it("oyuncu profili: Discord profil fotoğrafı verilirse kayıttaki resmin yerine çizilir; bozuk veri kartı düşürmez", async () => {
+    const { createCanvas } = await import("@napi-rs/canvas");
+    const c = createCanvas(64, 64);
+    const g = c.getContext("2d");
+    g.fillStyle = "#00ff00";
+    g.fillRect(0, 0, 64, 64);
+    const p = loadPlayerProfile(db, players[0]![2]!, getCurrentSeason(db, GUILD))!;
+    const plain = await renderPlayerProfileImage({ profile: p, avatarPath: null, teamLogoPath: null });
+    const withAvatar = await renderPlayerProfileImage({ profile: p, discordAvatar: c.toBuffer("image/png"), avatarPath: null, teamLogoPath: null });
+    assert.notDeepEqual(withAvatar, plain);
+    const broken = await renderPlayerProfileImage({ profile: p, discordAvatar: Buffer.from("bozuk"), avatarPath: null, teamLogoPath: null });
+    assert.deepEqual(broken, plain, "okunamayan fotoğraf → baş harfler");
+  });
 });
