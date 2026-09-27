@@ -251,6 +251,8 @@ function statLine(p: PlayerTotals): string {
   if (p.goals) parts.push(`${p.goals} GOL`);
   if (p.assists) parts.push(`${p.assists} ASİST`);
   if (p.cleanSheets) parts.push(`${p.cleanSheets} CS`);
+  // CS'siz kaleci (en az gol yiyen olarak seçildi): yenilen gol yazılır.
+  if (!p.cleanSheets && p.position === "gk" && p.conceded !== undefined) parts.push(`${p.conceded} GOL YEDİ`);
   return parts.join(" · ") || "—";
 }
 

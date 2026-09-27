@@ -59,6 +59,15 @@ describe("sıralama kuralları (saf)", () => {
     assert.equal(hasAnyone(t), true);
     assert.equal(hasAnyone(teamOfWeek([])), false);
   });
+  it("haftanın kalecisi: CS alan yoksa en az gol yiyen; eşitse en farklı kazanan (2-1 ile 5-1 → 5-1); istatistiksiz kaleci de girer", () => {
+    const K = (name: string, conceded: number, margin: number, cs = 0): PlayerTotals => ({ ...P(name, "gk", 0, 0, cs), conceded, margin });
+    const t = teamOfWeek([K("İkiBir", 1, 1), K("BeşBir", 1, 4), K("ÜçGol", 3, -1)]);
+    assert.equal(t.starters.gk?.gameName, "BeşBir");
+    assert.equal(t.subs.gk?.gameName, "İkiBir");
+    const withCs = teamOfWeek([K("BeşBir", 1, 4), K("Cs", 0, 1, 1)]);
+    assert.equal(withCs.starters.gk?.gameName, "Cs", "CS alan kaleci önce");
+    assert.equal(teamOfWeek([P("Sezonluk", "gk", 0)]).starters.gk, null, "yenilen gol bilgisi yoksa istatistiksiz kaleci girmez");
+  });
 });
 
 describe("istatistik toplamları (veritabanı)", () => {
@@ -113,8 +122,12 @@ describe("istatistik toplamları (veritabanı)", () => {
 
     const season = leagueTotals(db, leagueId);
     assert.deepEqual(season.map((p) => [p.gameName, p.goals, p.assists, p.cleanSheets, p.teamName, p.position]), [["P1", 3, 1, 0, "Takım 0", "fw"], ["P0", 0, 0, 1, "Takım 0", "gk"]]);
-    assert.deepEqual(roundTotals(db, leagueId, 2).map((p) => [p.gameName, p.goals]), [["P1", 1]]);
-    assert.deepEqual(roundTotals(db, leagueId, 1).map((p) => p.gameName), ["P1", "P0"]);
+    const withStats = (r: number) => roundTotals(db, leagueId, r).filter((p) => statTotal(p) > 0);
+    assert.deepEqual(withStats(2).map((p) => [p.gameName, p.goals]), [["P1", 1]]);
+    assert.deepEqual(withStats(1).map((p) => p.gameName), ["P1", "P0"]);
+    // Kaleciler istatistiksiz de aday: 1. hafta 3-0 → Takım 0 kalecisi (CS satırı var) 0 yedi, Takım 1 kalecisi (kadrodaki tek GK) 3 yedi.
+    const keepers = roundTotals(db, leagueId, 1).filter((p) => p.conceded !== undefined).map((p) => [p.gameName, p.conceded, p.margin]);
+    assert.deepEqual(keepers.sort(), [["P0", 0, 3], ["P4", 3, -3]]);
 
     assert.equal(updatePosition(db, gk, "def"), true);
     assert.equal(findById(db, gk)?.position, "def");

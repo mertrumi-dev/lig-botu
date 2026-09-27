@@ -1,8 +1,10 @@
 // Sıralama kuralları (saf): krallık tabloları, maçın adamı, haftanın takımı.
 //   Gol kralı: gol → asist → CS → ad.   Asist kralı: asist → gol → CS → ad.   CS kralı: CS → gol → asist → ad.
 //   Maçın adamı: o hafta en çok istatistik (gol + asist + CS); eşitlikte gol → asist → CS → ad.
-//   Haftanın takımı: mevki başına 2 kişi (ilk 4 + 4 yedek). Kaleci: CS → gol → asist → ad. Diğerleri: gol+asist+CS → gol → asist → ad.
-//   Mevkisi olmayan ya da o hafta hiç istatistiği olmayan oyuncu haftanın takımına giremez.
+//   Haftanın takımı: mevki başına 2 kişi (ilk 4 + 4 yedek). Diğerleri: gol+asist+CS → gol → asist → ad.
+//   Kaleci (kullanıcı kararı 2026-09-27): CS → en az yenilen gol → en farklı galibiyet (gol farkı) → gol → asist → ad; haftalık
+//   verilerde (`conceded` dolu) istatistiği olmayan kaleci de aday olur, böylece CS alan yoksa en az gol yiyen girer.
+//   Mevkisi olmayan ya da o hafta hiç istatistiği olmayan (kaleci hariç) oyuncu haftanın takımına giremez.
 
 import { POSITION_KEYS, type Position } from "../kayit/positions.ts";
 import type { PlayerTotals } from "./stats.ts";
@@ -38,6 +40,18 @@ function byTotal(a: PlayerTotals, b: PlayerTotals): number {
   return d !== 0 ? d : byKeys(["goals", "assists", "cleanSheets"])(a, b);
 }
 
+/** Kaleci sırası: CS → az yenilen gol → çok gol farkı → gol → asist → ad (yenilen gol bilinmiyorsa en sona). */
+function byKeeper(a: PlayerTotals, b: PlayerTotals): number {
+  if (b.cleanSheets !== a.cleanSheets) return b.cleanSheets - a.cleanSheets;
+  const ca = a.conceded ?? Infinity;
+  const cb = b.conceded ?? Infinity;
+  if (ca !== cb) return ca - cb;
+  const ma = a.margin ?? -Infinity;
+  const mb = b.margin ?? -Infinity;
+  if (ma !== mb) return mb - ma;
+  return byKeys(["goals", "assists"])(a, b);
+}
+
 /** Maçın adamı: haftanın en çok istatistik yapan oyuncusu; kimse istatistik yapmadıysa null. */
 export function playerOfWeek(weekTotals: readonly PlayerTotals[]): PlayerTotals | null {
   const candidates = weekTotals.filter((t) => statTotal(t) > 0).sort(byTotal);
@@ -55,8 +69,8 @@ export function teamOfWeek(weekTotals: readonly PlayerTotals[]): TeamOfWeek {
   const starters = {} as Record<Position, PlayerTotals | null>;
   const subs = {} as Record<Position, PlayerTotals | null>;
   for (const pos of POSITION_KEYS) {
-    const pool = weekTotals.filter((t) => t.position === pos && statTotal(t) > 0);
-    pool.sort(pos === "gk" ? byKeys(["cleanSheets", "goals", "assists"]) : byTotal);
+    const pool = weekTotals.filter((t) => t.position === pos && (statTotal(t) > 0 || (pos === "gk" && t.conceded !== undefined)));
+    pool.sort(pos === "gk" ? byKeeper : byTotal);
     starters[pos] = pool[0] ?? null;
     subs[pos] = pool[1] ?? null;
   }
