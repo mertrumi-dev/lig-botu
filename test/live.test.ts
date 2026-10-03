@@ -70,27 +70,28 @@ describe("canlı takım hakları", () => {
     assert.ok(resolvePostpone(db, m3.id, m3.awayTeamId, "c2"));
 
     const league = findLeagueById(db, leagueId)!;
-    const rows = rightsRows(ctx, league, currentHalf(ctx, league), names());
     const n = names();
-    assert.deepEqual(rows.map((r) => n.get(r.teamId)), ["Aslan", "Boğa", "Çınar", "Zeytin"]);
-    const of = (id: number) => rows.find((r) => r.teamId === id)!;
-    assert.equal(of(m1!.homeTeamId).forfeitLeft, 2);
-    assert.equal(of(m2!.homeTeamId).forfeitLeft, 3, "cevapsızlık hükmeni hak düşürmez");
-    assert.equal(of(m3.awayTeamId).postponeLeft, 2);
-    assert.equal(rows.reduce((a, r) => a + r.forfeitLeft + r.postponeLeft, 0), 4 * 6 - 2);
+    const forfeit = rightsRows(ctx, league, currentHalf(ctx, league), "hukmen", n);
+    const postpone = rightsRows(ctx, league, currentHalf(ctx, league), "ertele", n);
+    assert.deepEqual(forfeit.map((r) => n.get(r.teamId)), ["Aslan", "Boğa", "Çınar", "Zeytin"]);
+    const left = (rows: typeof forfeit, id: number) => rows.find((r) => r.teamId === id)!.left;
+    assert.equal(left(forfeit, m1!.homeTeamId), 2);
+    assert.equal(left(forfeit, m2!.homeTeamId), 3, "cevapsızlık hükmeni hak düşürmez");
+    assert.equal(left(postpone, m3.awayTeamId), 2);
+    assert.equal([...forfeit, ...postpone].reduce((a, r) => a + r.left, 0), 4 * 6 - 2);
 
     const second = listMatches(db, leagueId).find((m) => m.half === 2)!;
     markPosted(db, leagueId, second.round, new Date());
     const now = findLeagueById(db, leagueId)!;
     assert.equal(currentHalf(ctx, now), 2);
-    assert.ok(rightsRows(ctx, now, 2, names()).every((r) => r.forfeitLeft === 3 && r.postponeLeft === 3), "2. devrede haklar yenilenir");
+    assert.ok([...rightsRows(ctx, now, 2, "hukmen", n), ...rightsRows(ctx, now, 2, "ertele", n)].every((r) => r.left === 3), "2. devrede haklar yenilenir");
   });
 
   it("görsel: satır sayısıyla uzar, 0 hak da çizilir", async () => {
     const teams = new Map(teamIds.map((id) => [id, { id, name: `T${id}`, logoPath: null }]));
     const h = (png: Buffer) => png.readUInt32BE(20);
-    const one = await renderRightsImage({ leagueName: "Lig", seasonNumber: 1, half: 1, perHalf: 3, teams, rows: [{ teamId: teamIds[0]!, forfeitLeft: 0, postponeLeft: 3 }] });
-    const four = await renderRightsImage({ leagueName: "Lig", seasonNumber: 1, half: 2, perHalf: 3, teams, rows: teamIds.map((teamId) => ({ teamId, forfeitLeft: 1, postponeLeft: 0 })) });
+    const one = await renderRightsImage({ kind: "hukmen", leagueName: "Lig", seasonNumber: 1, half: 1, perHalf: 3, teams, rows: [{ teamId: teamIds[0]!, left: 0 }] });
+    const four = await renderRightsImage({ kind: "ertele", leagueName: "Lig", seasonNumber: 1, half: 2, perHalf: 3, teams, rows: teamIds.map((teamId) => ({ teamId, left: 1 })) });
     assert.ok(h(four) > h(one));
   });
 });

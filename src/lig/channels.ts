@@ -5,12 +5,13 @@
 import { PermissionFlagsBits } from "discord.js";
 import type { League, LeagueChannelKey } from "../db/leagues.ts";
 
-export type LeagueChannelGroup = "mac" | "krallik" | "transfer";
+export type LeagueChannelGroup = "mac" | "krallik" | "transfer" | "haklar";
 
 export const LEAGUE_CHANNEL_GROUPS: Record<LeagueChannelGroup, { readonly label: string; readonly description: string }> = {
   mac: { label: "Maç kanalları", description: "Sonuç onay, sonuçlar, saat ayarlama, günün maçları, duyuru" },
   krallik: { label: "Krallık kanalları", description: "Krallık; isteğe bağlı ayrı haftanın oyuncusu / haftanın takımı" },
   transfer: { label: "Transfer kanalları", description: "Transfer dönemi mesajı ve transferler; isteğe bağlı ayrı fesih kanalı" },
+  haklar: { label: "Hak kanalları", description: "Takımların kalan hükmen ve erteleme hakları (canlı görsel)" },
 };
 
 export interface LeagueChannelSetting {
@@ -39,6 +40,8 @@ export const LEAGUE_CHANNEL_SETTINGS: readonly LeagueChannelSetting[] = [
   { key: "totwChannelId", group: "krallik", label: "Haftanın takımı kanalı (isteğe bağlı)", description: "Haftanın takımı görseli buraya düşer; boşsa krallık kanalına.", needs: WITH_FILES, optional: true },
   { key: "transferChannelId", group: "transfer", label: "Transfer kanalı (isteğe bağlı)", description: "Transfer dönemi mesajı (butonlar) ve transfer talepleri (görsel kart); dönem açmak için gerekir.", needs: WITH_FILES, optional: true },
   { key: "releaseChannelId", group: "transfer", label: "Fesih kanalı (isteğe bağlı)", description: "Fesihler (görsel kart) buraya düşer; boşsa transfer kanalına.", needs: WITH_FILES, optional: true },
+  { key: "forfeitRightsChannelId", group: "haklar", label: "Hükmen hakları kanalı (isteğe bağlı)", description: "Her takımın bu devrede kalan hükmen hakkı; hak kullanıldıkça aynı görsel güncellenir.", needs: WITH_FILES, optional: true },
+  { key: "postponeRightsChannelId", group: "haklar", label: "Erteleme hakları kanalı (isteğe bağlı)", description: "Her takımın bu devrede kalan erteleme hakkı; hak kullanıldıkça aynı görsel güncellenir.", needs: WITH_FILES, optional: true },
 ];
 
 export function leagueChannelsOf(group: LeagueChannelGroup): LeagueChannelSetting[] {
@@ -46,7 +49,7 @@ export function leagueChannelsOf(group: LeagueChannelGroup): LeagueChannelSettin
 }
 
 export function isLeagueChannelGroup(raw: string | undefined): raw is LeagueChannelGroup {
-  return raw === "mac" || raw === "krallik" || raw === "transfer";
+  return raw === "mac" || raw === "krallik" || raw === "transfer" || raw === "haklar";
 }
 
 /** Ligin ayarlanmamış zorunlu kanallarının etiketleri (lig başlatılamaz). (saf) */

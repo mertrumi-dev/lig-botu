@@ -786,9 +786,13 @@ export const migrations: readonly Migration[] = [
     id: 32,
     name: "live_kings_rights_messages",
     sql: `
-      -- Canlı krallık (krallık kanalında tek mesaj) ve canlı takım hakları (puan kanalında tek mesaj); kullanıcı isteği 2026-09-27.
+      -- Canlı krallık (krallık kanalında tek mesaj; kullanıcı isteği 2026-09-27) ve lige özel hükmen hakları / erteleme hakları
+      -- kanalları, her birinde canlı hak görseli (tek mesaj; kullanıcı isteği 2026-10-03).
       ALTER TABLE leagues ADD COLUMN live_kings_message_id TEXT;
-      ALTER TABLE leagues ADD COLUMN live_rights_message_id TEXT;
+      ALTER TABLE leagues ADD COLUMN forfeit_rights_channel_id TEXT;
+      ALTER TABLE leagues ADD COLUMN postpone_rights_channel_id TEXT;
+      ALTER TABLE leagues ADD COLUMN live_forfeit_rights_message_id TEXT;
+      ALTER TABLE leagues ADD COLUMN live_postpone_rights_message_id TEXT;
     `,
   },
   {

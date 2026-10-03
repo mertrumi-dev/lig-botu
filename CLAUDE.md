@@ -57,7 +57,8 @@ bot aynı anda yalnızca bir makinede çalışır.
   log/ID/kurallar; **ELO** = Rush kuyruk, ELO maç, ELO sonuç, ELO liderlik; **Ranked** = lobi, Ranked maç, Ranked sonuç, Ranked
   liderlik — ELO/Ranked isteğe bağlı); `/ayar` yalnızca roller. **Maç, krallık ve duyuru kanalları lige özeldir** (kullanıcı kararı 2026-09-20: her ligin kendi
   kategorisi var — TPL'de Premier Lig / Championship / League One): lig kartı → **Kanallar** → "Maç kanalları" (sonuç onay, sonuçlar,
-  saat ayarlama, günün maçları, duyuru) / "Krallık kanalları" (krallık, haftanın oyuncusu, haftanın takımı); `leagues.*_channel_id`
+  saat ayarlama, günün maçları, duyuru) / "Krallık kanalları" (krallık, haftanın oyuncusu, haftanın takımı) / "Transfer kanalları" /
+  "Hak kanalları" (hükmen hakları, erteleme hakları); `leagues.*_channel_id`
   (migration 25; eski `guild_settings` sütunları okunmaz, mevcut liglere bir kez kopyalandı). Zorunlular ayarlanmadan lig başlatılamaz;
   isteğe bağlılar (duyuru, haftanın oyuncusu/takımı) boş bırakılabilir. Katalog: `src/lig/channels.ts`; /durum her bitmemiş ligi kontrol eder.
 - Discord kişi seçici filtrelenemez (kayıtsızlar listede görünür, gönderimde reddedilir) — kullanıcı "olduğu gibi kalsın" dedi.
@@ -87,8 +88,9 @@ bot aynı anda yalnızca bir makinede çalışır.
   "Takımı Kapat / Yok Say" kartı (`team_alerts`). Takım kapatılınca C1/C2'ye sonraki sezon kaptanlık yasağı
   (`players.captain_ban_until_season`; başvuru formu reddeder, oyuncu olabilir). **Canlı mesajlar (kullanıcı kararı 2026-09-27: "puan durumu
   yalnızca canlı olacak, her hafta atılmayacak"; `src/lig/live.ts`, migration 32):** puan kanalında sabit **canlı puan tablosu**
-  (`leagues.live_standings_message_id`; lig başlarken boş tabloyla) ve altında **canlı takım hakları** (`live_rights_message_id`; takım başına
-  bu devrede kalan hükmen + erteleme, kutucuk + "2 / 3"); krallık kanalında **canlı krallık** (`live_kings_message_id`; gol/asist/CS kralı,
+  (`leagues.live_standings_message_id`; lig başlarken boş tabloyla); ligin **hükmen hakları** ve **erteleme hakları** kanallarında (lig kartı →
+  Kanallar → Hak kanalları; isteğe bağlı, kullanıcı isteği 2026-10-03) birer **canlı hak görseli** (takım başına bu devrede kalan hak, kutucuk +
+  "2 / 3"; `live_forfeit_rights_message_id` / `live_postpone_rights_message_id`; kanal seçilince hemen atılır); krallık kanalında **canlı krallık** (`live_kings_message_id`; gol/asist/CS kralı,
   sezonun onaylı sonuçları). `refreshLiveBoards` her onay/geri alma/itiraz/hükmen/kapatma ve günlük paylaşımda üçünü yeniden çizer;
   erteleme ve geri almada `refreshLiveRights`. Mesaj silinmişse yeniden atılıp sabitlenir.
 - **Görseller (TYL tasarımı, 2026-09-26):** fikstür, puan tablosu, krallık, haftanın oyuncusu/takımı ve sonuç çizgisi şablon dosyası

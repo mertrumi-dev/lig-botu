@@ -67,7 +67,7 @@ import { log } from "../../logger.ts";
 import { teamNameKey } from "../../takim/validation.ts";
 import { audit } from "../audit.ts";
 import { isMainAdmin } from "../permissions.ts";
-import { refreshLiveBoards, refreshLiveKings } from "../../lig/live.ts";
+import { refreshLiveBoards, refreshLiveKings, refreshLiveRights } from "../../lig/live.ts";
 import { postKings } from "../../istatistik/post.ts";
 import { openSchedulingFor } from "../../db/scheduling.ts";
 import { listMatchesPlayedIn } from "../../db/matches.ts";
@@ -484,6 +484,8 @@ async function handleChannelsForm(interaction: ModalSubmitInteraction<"cached">,
     actorId: interaction.user.id,
     lines: [`**Lig:** ${league.name} (#${league.id})`, ...changed, ...warnings.map((w) => `⚠️ ${w}`)],
   });
+  // Hak kanalları seçilince canlı görseller hemen o kanallara düşsün (lig devam ediyorsa; cevap verildikten sonra).
+  if (group === "haklar") await refreshLiveRights(ctx, interaction.guild, league.id);
 }
 
 // ---------------------------------------------------------------- Transfer dönemi (ana yönetici)

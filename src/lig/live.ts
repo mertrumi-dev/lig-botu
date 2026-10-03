@@ -1,8 +1,9 @@
 // Canlı mesajlar (kullanıcı isteği 2026-09-27: "puan durumu yalnızca canlı olacak, her hafta atılmayacak"; "canlı krallık yap";
 // "her takımın haklarının olduğu, canlı güncellenen bir tasarım"): her lig için bot tarafından sabitlenen tek mesajlar, her sonuç
 // onayı / geri alma / hükmen / erteleme / takım kapatma ve günlük paylaşım sonrası aynı mesaj yeniden çizilir:
-//   puan durumu kanalı → canlı puan tablosu + altında canlı takım hakları (kalan hükmen / erteleme, bu devre)
+//   puan durumu kanalı → canlı puan tablosu
 //   krallık kanalı     → canlı gol / asist / CS krallığı
+//   hükmen hakları / erteleme hakları kanalları (isteğe bağlı; 2026-10-03) → takımların bu devrede kalan hakları
 // Mesaj silinmişse yeniden gönderilir. Hatalar paylaşımı durdurmaz; dosya loguna yazılır.
 
 import { AttachmentBuilder, type Guild } from "discord.js";
@@ -64,36 +65,40 @@ export function currentHalf(ctx: AppContext, league: League): 1 | 2 {
   return listMatches(ctx.db, league.id, league.lastPostedRound)[0]?.half ?? 1;
 }
 
-/** Takımların bu devrede kalan hükmen / erteleme hakları (ad sırasıyla). */
-export function rightsRows(ctx: AppContext, league: League, half: 1 | 2, names: ReadonlyMap<number, string>): RightsRow[] {
+type RightKind = "hukmen" | "ertele";
+
+/** Takımların bu devrede kalan hükmen ya da erteleme hakkı (ad sırasıyla). */
+export function rightsRows(ctx: AppContext, league: League, half: 1 | 2, kind: RightKind, names: ReadonlyMap<number, string>): RightsRow[] {
+  const per = kind === "hukmen" ? FORFEIT_RIGHTS_PER_HALF : POSTPONE_RIGHTS_PER_HALF;
   return getLeagueTeamIds(ctx.db, league.id)
-    .map((teamId) => ({
-      teamId,
-      forfeitLeft: Math.max(0, FORFEIT_RIGHTS_PER_HALF - rightsUsed(ctx.db, league.id, teamId, half, "hukmen")),
-      postponeLeft: Math.max(0, POSTPONE_RIGHTS_PER_HALF - rightsUsed(ctx.db, league.id, teamId, half, "ertele")),
-    }))
+    .map((teamId) => ({ teamId, left: Math.max(0, per - rightsUsed(ctx.db, league.id, teamId, half, kind)) }))
     .sort((a, b) => (names.get(a.teamId) ?? "").localeCompare(names.get(b.teamId) ?? "", "tr"));
 }
 
-/** Canlı takım hakları: puan durumu kanalında, puan tablosunun altında ayrı sabit mesaj. */
+/**
+ * Canlı hak görselleri (kullanıcı isteği 2026-10-03): ligin hükmen hakları ve erteleme hakları kanallarında (lig kartı → Kanallar →
+ * Hak kanalları; isteğe bağlı) birer sabit mesaj; kanal ayarlı değilse o görsel atılmaz.
+ */
 export async function refreshLiveRights(ctx: AppContext, guild: Guild, leagueId: number): Promise<void> {
   const league = activeLeague(ctx, leagueId);
-  if (!league) return;
-  try {
-    const teams = leagueTeamMap(ctx, league.id, getLeagueTeamIds(ctx.db, league.id));
-    const half = currentHalf(ctx, league);
-    const png = await renderRightsImage({
-      leagueName: league.name,
-      seasonNumber: getSeasonById(ctx.db, league.seasonId)?.number ?? 0,
-      half,
-      perHalf: FORFEIT_RIGHTS_PER_HALF,
-      rows: rightsRows(ctx, league, half, new Map([...teams].map(([id, t]) => [id, t.name]))),
-      teams: new Map([...teams].map(([id, t]) => [id, { id, name: t.name, logoPath: t.logoPath }])),
-    });
-    const payload = { content: "", files: [new AttachmentBuilder(png, { name: "takim-haklari.png" })] };
-    await upsert(guild, league.standingsChannelId, league.liveRightsMessageId, payload, (id) => setLiveRightsMessageId(ctx.db, leagueId, id), "Canlı takım hakları", leagueId);
-  } catch (err) {
-    log.error("Canlı takım hakları güncellenemedi", { err, leagueId });
+  if (!league || (!league.forfeitRightsChannelId && !league.postponeRightsChannelId)) return;
+  const teams = leagueTeamMap(ctx, league.id, getLeagueTeamIds(ctx.db, league.id));
+  const names = new Map([...teams].map(([id, t]) => [id, t.name]));
+  const imageTeams = new Map([...teams].map(([id, t]) => [id, { id, name: t.name, logoPath: t.logoPath }]));
+  const half = currentHalf(ctx, league);
+  const seasonNumber = getSeasonById(ctx.db, league.seasonId)?.number ?? 0;
+  const targets = [
+    { kind: "hukmen" as const, channelId: league.forfeitRightsChannelId, messageId: league.liveForfeitRightsMessageId, per: FORFEIT_RIGHTS_PER_HALF, what: "Canlı hükmen hakları", file: "hukmen-haklari.png" },
+    { kind: "ertele" as const, channelId: league.postponeRightsChannelId, messageId: league.livePostponeRightsMessageId, per: POSTPONE_RIGHTS_PER_HALF, what: "Canlı erteleme hakları", file: "erteleme-haklari.png" },
+  ];
+  for (const t of targets) {
+    if (!t.channelId) continue;
+    try {
+      const png = await renderRightsImage({ kind: t.kind, leagueName: league.name, seasonNumber, half, perHalf: t.per, rows: rightsRows(ctx, league, half, t.kind, names), teams: imageTeams });
+      await upsert(guild, t.channelId, t.messageId, { content: "", files: [new AttachmentBuilder(png, { name: t.file })] }, (id) => setLiveRightsMessageId(ctx.db, leagueId, t.kind, id), t.what, leagueId);
+    } catch (err) {
+      log.error(`${t.what} güncellenemedi`, { err, leagueId });
+    }
   }
 }
 

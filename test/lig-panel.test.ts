@@ -20,7 +20,10 @@ const league: League = {
   lastPostedRound: 0,
   liveStandingsMessageId: null,
   liveKingsMessageId: null,
-  liveRightsMessageId: null,
+  forfeitRightsChannelId: null,
+  postponeRightsChannelId: null,
+  liveForfeitRightsMessageId: null,
+  livePostponeRightsMessageId: null,
   finishedAt: null,
   createdAt: "2026-09-18T00:00:00Z",
   resultReviewChannelId: null, resultsChannelId: null, scheduleChannelId: null, dailyMatchesChannelId: null, kingsChannelId: null, potwChannelId: null, totwChannelId: null, announceChannelId: null, transferChannelId: null, releaseChannelId: null, transferOpen: false, transferMessageId: null,
@@ -44,11 +47,15 @@ describe("lig kanalları", () => {
     assert.match(buildLeagueCard(full, []).toJSON().description ?? "", /Krallık: <#e>/);
   });
 
-  it("grup seçici iki buton; formlar en fazla 5 alan, mevcut kanal seçili, isteğe bağlılar boş bırakılabilir", () => {
+  it("grup seçici dört buton; formlar en fazla 5 alan, mevcut kanal seçili, isteğe bağlılar boş bırakılabilir", () => {
     const chooser = buildLeagueChannelChooser(league);
-    assert.deepEqual(chooser.components[0]!.toJSON().components.map((c) => (c as { custom_id: string }).custom_id), [LIG_IDS.channelsGroup(4, "mac"), LIG_IDS.channelsGroup(4, "krallik"), LIG_IDS.channelsGroup(4, "transfer")]);
+    assert.deepEqual(chooser.components[0]!.toJSON().components.map((c) => (c as { custom_id: string }).custom_id), [LIG_IDS.channelsGroup(4, "mac"), LIG_IDS.channelsGroup(4, "krallik"), LIG_IDS.channelsGroup(4, "transfer"), LIG_IDS.channelsGroup(4, "haklar")]);
     const transfer = buildLeagueChannelsModal(league, "transfer").toJSON().components as unknown as Comp[];
     assert.deepEqual(transfer.map((c) => [c.component.custom_id, c.component.required === false]), [["transferChannelId", true], ["releaseChannelId", true]]);
+    const haklar = buildLeagueChannelsModal({ ...league, forfeitRightsChannelId: "h1" }, "haklar").toJSON().components as unknown as Comp[];
+    assert.deepEqual(haklar.map((c) => [c.component.custom_id, c.component.required === false, (c.component.default_values ?? []).map((d) => d.id)]), [
+      ["forfeitRightsChannelId", true, ["h1"]], ["postponeRightsChannelId", true, []],
+    ]);
     type Comp = { component: { type: number; custom_id: string; required?: boolean; default_values?: Array<{ id: string }> } };
     const withTotw = { ...league, totwChannelId: "t1", resultsChannelId: "r1" };
     const mac = buildLeagueChannelsModal(withTotw, "mac").toJSON();

@@ -9,7 +9,7 @@ import { computeStandings } from "../src/lig/standings.ts";
 
 const league: League = {
   id: 1, guildId: "g", seasonId: 1, name: "Süper Lig", teamCount: 5, fixtureChannelId: "cf", standingsChannelId: "cs",
-  status: "active", createdBy: "o", startedAt: null, nextPostAt: null, lastPostedRound: 0, liveStandingsMessageId: null, liveKingsMessageId: null, liveRightsMessageId: null, finishedAt: null, createdAt: "x",
+  status: "active", createdBy: "o", startedAt: null, nextPostAt: null, lastPostedRound: 0, liveStandingsMessageId: null, liveKingsMessageId: null, forfeitRightsChannelId: null, postponeRightsChannelId: null, liveForfeitRightsMessageId: null, livePostponeRightsMessageId: null, finishedAt: null, createdAt: "x",
   resultReviewChannelId: null, resultsChannelId: null, scheduleChannelId: null, dailyMatchesChannelId: null, kingsChannelId: null, potwChannelId: null, totwChannelId: null, announceChannelId: null, transferChannelId: null, releaseChannelId: null, transferOpen: false, transferMessageId: null,
 };
 const ids = [1, 2, 3, 4, 5];
