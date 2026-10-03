@@ -26,6 +26,7 @@ import { POSITIONS, POSITION_KEYS } from "../kayit/positions.ts";
 import { GAME_NAME_MAX } from "../kayit/validation.ts";
 import { LOGO_MAX_BYTES, PLAYERS_MAX, PLAYERS_MIN, TEAM_NAME_MAX, TEAM_NAME_MIN } from "../takim/validation.ts";
 import { LIG_IDS } from "../lig/panel.ts";
+import { KUPA_IDS } from "../kupa/panel.ts";
 import { TRANSFER_IDS } from "../transfer/view.ts";
 import { ELO_IDS } from "../elo/view.ts";
 import { CHANNEL_GROUPS, channelSettingsOf, type ChannelGroup } from "./channels.ts";
@@ -83,6 +84,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         "📋 **Yetkili Listesi** — kimde hangi yetki var *(yalnızca ana yönetici)*",
         "📡 **Kanal Ayarla** — sunucu geneli kanallar: Genel (yetkili, log, ID, kurallar), ELO (kuyruk, maç, sonuç, liderlik) ve Ranked (lobi, maç, sonuç, liderlik) *(yalnızca ana yönetici)*. Maç, krallık, duyuru ve transfer kanalları her ligin kendi kartında (**Kanallar**).",
         "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, kanallarını ayarla, ligi başlat, kapat/arşivle *(yalnızca ana yönetici)*",
+        "🏆 **Kupa Ayarla** — UCL / UEL / UKL: takımları (hangi ligden), grupları, gruptan çıkanları ve kanalı ayarla, kura çek, başlat; sonuçları gir *(kurulum yalnızca ana yönetici, sonuç girişi yetkili)*",
         "📜 **Kural Kartı** — kurallar kanalındaki sabit kural kartını atar/yeniler *(yalnızca ana yönetici)*",
         `🛠️ **Zorunlu Transfer / Zorunlu Fesih** — sezon içinde de: oyuncuyu bir takıma zorla geçirir (takımı varsa önce feshedilir) ya da takımından çıkarır; transfer/fesih kanalına yansır *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         "⚡ **ELO:** **ELO Panellerini Kur** — ELO kuyruk mesajı ve ELO liderlik tablosu *(yalnızca ana yönetici)* · **ELO Ceza** — puan / kuyruk yasağı *(yetkili)* · **ELO Sezonunu Sıfırla** *(yalnızca ana yönetici)*",
@@ -98,6 +100,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
     new ButtonBuilder().setCustomId(YETKILI_IDS.team).setLabel("Takım Kadrosu Düzenle").setEmoji("👥").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(YETKILI_IDS.teamIdentity).setLabel("Takım Adı / Logo").setEmoji("🏷️").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(LIG_IDS.panel).setLabel("Lig Ayarla").setEmoji("🏆").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(KUPA_IDS.panel).setLabel("Kupa Ayarla").setEmoji("🏆").setStyle(ButtonStyle.Primary),
   );
   const admin = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(YETKILI_IDS.manage).setLabel("Yetki Yönet").setEmoji("🔑").setStyle(ButtonStyle.Secondary),

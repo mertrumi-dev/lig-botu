@@ -239,6 +239,14 @@ bot aynı anda yalnızca bir makinede çalışır.
   demo ligi/takımları/kayıtları ve Rush/Ranked verisi silinir; demo sürerken (hazırlandı/oynuyor/duraklatıldı) botun
   kanallara attığı mesajlar ve açtığı konular da silinir (2026-10-03; `demo/messages.ts` REST `post`'u sarıp `demo_messages`a yazar, migration 33;
   etkileşim cevapları, DM'ler ve sabit paneller — kural kartı, ELO kuyruğu, Ranked paneli, liderlikler — kalır). Durum DB'de; restart'ta kaldığı yerden sürer.
+- **Kupalar (kullanıcı isteği 2026-10-03; migration 34; `src/kupa/`, `src/gorsel/kupa.ts`, `components/kupa.ts`):** sezon başına
+  UCL / UEL / UKL (`cups` UNIQUE season+kind), ligler bitince oynanır. Yetkili paneli → **Kupa Ayarla**: takımlar lig lig seçilir
+  (`cup_teams.source_league_id` — ileride lig seviyeleri buna dayanacak; takım sezonda tek kupada), format (grup sayısı × boyu, grup tek
+  maç / rövanşlı, her gruptan ilk K + en iyi (K+1).'lerden E; toplam 2/4/8/16), kanal, kura, başlat. Sonucu **yetkili girer** (kaptan
+  bildirimi / saat ayarlama kupada yok — ilk aşama varsayımı). Grup sıralaması lig tablosuyla aynı; gruplar arası puan → averaj → gol.
+  Eleme kurası: üst torba alt torbayla, aynı gruptan eşleşme yok, rövanş üst torbadakinin evinde; sonraki turlar ağaçtan. Eleme rövanşlı
+  (toplam; eşitse bitiren maçta penaltı), final tek maç. Tur geçişleri butonla (Eleme Kurasını Çek / Sonraki Turu Başlat / Kupayı
+  Bitir); önceki turun sonuçları kilitlenir. Kanal: canlı gruplar + canlı eleme ağacı (tek mesaj), maç günü/tur fikstürü, sonuç, şampiyon.
 - **Sezon sonu görselleri (2026-09-26, `src/gorsel/sezon.ts`):** lig kapatılınca puan kanalına şampiyon (logo, karne, kadro G/A/CS, tebrik)
   + sezon ödülleri (kürsü, krallar, sezonun takımı, en çok maçın adamı) + final tablo; duyuru kanalına şampiyon görseli ve tebrik
   (takım rolü + kaptanlar etiketli). Çizilemezse eski yazılı özet.

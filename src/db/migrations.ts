@@ -798,4 +798,72 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    // 32 = live_kings_rights_messages (PR #6), 33 = demo_messages; kupa sistemi 34.
+    id: 34,
+    name: "cups",
+    sql: `
+      -- Kupalar (kullanıcı isteği 2026-10-03): sezon başına UCL / UEL / UKL, ligler bitince oynanır. Takımları ve formatı yetkili
+      -- ayarlar: grup sayısı × grup başına takım, grup maçları tek maç / rövanşlı, her gruptan çıkan takım sayısı ve en iyi
+      -- (çıkan+1). sıradakilerden kaç takım; toplam 2/4/8/16 → eleme turu (final / yarı / çeyrek / son 16). Eleme rövanşlı, final tek maç.
+      CREATE TABLE cups (
+        id                      INTEGER PRIMARY KEY,
+        guild_id                TEXT NOT NULL,
+        season_id               INTEGER NOT NULL REFERENCES seasons (id),
+        kind                    TEXT NOT NULL CHECK (kind IN ('ucl', 'uel', 'ukl')),
+        status                  TEXT NOT NULL DEFAULT 'setup' CHECK (status IN ('setup', 'group', 'knockout', 'finished')),
+        group_count             INTEGER,
+        group_size              INTEGER,
+        group_legs              INTEGER NOT NULL DEFAULT 1 CHECK (group_legs IN (1, 2)),
+        advance_per_group       INTEGER,
+        best_extra              INTEGER NOT NULL DEFAULT 0,
+        channel_id              TEXT,
+        current_matchday        INTEGER NOT NULL DEFAULT 0,   -- grup aşamasında paylaşılan son maç günü
+        live_groups_message_id  TEXT,                         -- kanalda tek mesaj: tüm grupların tablosu (her sonuçta düzenlenir)
+        live_bracket_message_id TEXT,                         -- kanalda tek mesaj: eleme ağacı
+        champion_team_id        INTEGER REFERENCES team_applications (id) ON DELETE SET NULL,
+        created_by              TEXT NOT NULL,
+        started_at              TEXT,
+        finished_at             TEXT,
+        created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        UNIQUE (season_id, kind)
+      );
+
+      -- Kupa takımları. Takım sezonda tek kupada. source_league_id: takımın geldiği lig (ileride lig seviyeleri için);
+      -- group_no: kura sonrası grup (1 = A); kura çekilmeden boş.
+      CREATE TABLE cup_teams (
+        cup_id           INTEGER NOT NULL REFERENCES cups (id) ON DELETE CASCADE,
+        season_id        INTEGER NOT NULL REFERENCES seasons (id),
+        team_id          INTEGER NOT NULL REFERENCES team_applications (id) ON DELETE CASCADE,
+        source_league_id INTEGER REFERENCES leagues (id) ON DELETE SET NULL,
+        group_no         INTEGER,
+        PRIMARY KEY (cup_id, team_id),
+        UNIQUE (season_id, team_id)
+      );
+
+      -- Kupa maçları. stage: group | r16 | qf | sf | final. Grup maçında group_no + matchday; elemede tie_no (turdaki eşleşme) + leg.
+      -- Penaltı yalnızca eşleşmeyi bitiren maçta (toplam skor eşitse) yazılır.
+      CREATE TABLE cup_matches (
+        id                INTEGER PRIMARY KEY,
+        cup_id            INTEGER NOT NULL REFERENCES cups (id) ON DELETE CASCADE,
+        stage             TEXT NOT NULL CHECK (stage IN ('group', 'r16', 'qf', 'sf', 'final')),
+        group_no          INTEGER,
+        matchday          INTEGER,
+        tie_no            INTEGER,
+        leg               INTEGER NOT NULL DEFAULT 1 CHECK (leg IN (1, 2)),
+        home_team_id      INTEGER NOT NULL REFERENCES team_applications (id) ON DELETE CASCADE,
+        away_team_id      INTEGER NOT NULL REFERENCES team_applications (id) ON DELETE CASCADE,
+        home_score        INTEGER,
+        away_score        INTEGER,
+        pen_home          INTEGER,
+        pen_away          INTEGER,
+        status            TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'played')),
+        entered_by        TEXT,
+        entered_at        TEXT,
+        result_message_id TEXT
+      );
+      CREATE INDEX cup_matches_cup_stage ON cup_matches (cup_id, stage);
+    `,
+  },
 ];
