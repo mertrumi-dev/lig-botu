@@ -5,7 +5,7 @@
 import { AttachmentBuilder, TimestampStyles, time, userMention, type Guild, type MessageCreateOptions, type MessageEditOptions } from "discord.js";
 import { existsSync } from "node:fs";
 import type { EloMatch, MatchPlayer } from "../db/elo.ts";
-import { findActiveByUser, findById } from "../db/players.ts";
+import { findActiveByUser } from "../db/players.ts";
 import type { AppContext } from "../discord/types.ts";
 import {
   renderArenaCancelledImage,
@@ -72,9 +72,9 @@ function pinned(p: MessageCreateOptions): PinnedPayload {
   return { content: p.content ?? "", embeds: p.embeds ?? [], files: p.files ?? [], attachments: [], components: p.components ?? [] };
 }
 
-function avatarOf(ctx: AppContext, playerId: number): string | null {
-  const p = findById(ctx.db, playerId);
-  return p?.avatarPath ? uploadAbsolutePath(ctx.config.dataDir, p.avatarPath) : null;
+// Kayıttaki görsel oyun içi profil ekran görüntüsüdür, fotoğraf olarak çizilmez (baş harfler).
+function avatarOf(_ctx: AppContext, _playerId: number): string | null {
+  return null;
 }
 
 /** Görselde kişi adı: kayıtlı oyuncuysa oyun içi adı, değilse sunucudaki görünen adı. */

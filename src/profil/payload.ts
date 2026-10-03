@@ -23,19 +23,16 @@ const existing = (p: string | null) => (p && existsSync(p) ? p : null);
 export async function playerProfilePayload(db: Database, dataDir: string, playerId: number, season: Season | null): Promise<ProfilePayload | null> {
   const profile = loadPlayerProfile(db, playerId, season);
   if (!profile) return null;
-  const avatar = uploadAbsolutePath(dataDir, profile.player.avatarPath);
   const teamApp = profile.current?.team ? findApplicationById(db, profile.current.team.id) : null;
   const teamLogo = teamApp ? uploadAbsolutePath(dataDir, teamApp.logoPath) : null;
   try {
-    // Asıl görünüm: Maçkolik düzeninde tek görsel (src/profil/image.ts)
-    const png = await renderPlayerProfileImage({ profile, avatarPath: existing(avatar), teamLogoPath: existing(teamLogo) });
+    // Asıl görünüm: Maçkolik düzeninde tek görsel (src/profil/image.ts). Kayıttaki görsel oyun içi profil ekran görüntüsüdür, fotoğraf olarak çizilmez.
+    const png = await renderPlayerProfileImage({ profile, avatarPath: null, teamLogoPath: existing(teamLogo) });
     return { files: [new AttachmentBuilder(png, { name: `profil-${profile.player.id}.png` })] };
   } catch (err) {
     // Görsel çizilemezse eski yazılı kartlar
     log.error("Profil görseli çizilemedi; yazılı karta düşülüyor", { playerId: profile.player.id, err });
-    const name = `profil-${profile.player.id}.${avatar.split(".").pop() ?? "png"}`;
-    const files = existsSync(avatar) ? [new AttachmentBuilder(avatar, { name })] : [];
-    return { embeds: buildPlayerProfileEmbeds(profile, files.length > 0 ? name : null), files };
+    return { embeds: buildPlayerProfileEmbeds(profile, null), files: [] };
   }
 }
 

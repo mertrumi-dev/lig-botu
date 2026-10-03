@@ -35,7 +35,7 @@ function cardTeam(ctx: AppContext, teamId: number): CardTeam {
 function cardPlayer(ctx: AppContext, playerId: number): CardPlayer {
   const p = findById(ctx.db, playerId);
   if (!p) return { name: `#${playerId}`, gameId: "", position: null, avatarPath: null };
-  return { name: p.gameName, gameId: p.gameId, position: p.position, avatarPath: p.avatarPath ? uploadAbsolutePath(ctx.config.dataDir, p.avatarPath) : null };
+  return { name: p.gameName, gameId: p.gameId, position: p.position, avatarPath: null }; // Kayıttaki görsel oyun içi profil ekran görüntüsüdür, fotoğraf olarak çizilmez (baş harfler).
 }
 
 /** Görselde kişi adı: kayıtlı oyuncuysa oyun içi adı, değilse sunucudaki görünen adı. */

@@ -37,7 +37,8 @@ async function sendableChannel(guild: Guild, id: string | null): Promise<Sendabl
 /** Krallık görselleri için profil resmi / takım logosu yollarını DATA_DIR'e göre çözer. */
 export function imagePaths(ctx: AppContext): { avatarPath: (p: PlayerTotals) => string | null; teamLogoPath: (teamId: number) => string | null } {
   return {
-    avatarPath: (p) => (p.avatarPath ? uploadAbsolutePath(ctx.config.dataDir, p.avatarPath) : null),
+    // Kayıttaki görsel oyun içi profil ekran görüntüsüdür, fotoğraf olarak çizilmez (baş harfler).
+    avatarPath: () => null,
     teamLogoPath: (teamId) => {
       const logo = findApplicationById(ctx.db, teamId)?.logoPath;
       return logo ? uploadAbsolutePath(ctx.config.dataDir, logo) : null;
