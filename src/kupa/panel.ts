@@ -1,9 +1,9 @@
-// Kupa yönetimi görünümleri (yetkili paneli → Kupa Ayarla): kupa listesi, kupa kartı, takım / format / kanal / penaltı formları.
+// Kupa yönetimi görünümleri (yetkili paneli → Kupa Ayarla): kupa listesi, kupa kartı, takım / format / kanal formları, turu geçeni belirleme.
 // Paneller tıklanan şeyler olduğu için yazılı kalır (görsel kuralının istisnası). Tek yerde üretilir.
 // Maç sonuçlarını kaptanlar ligdeki gibi bildirir (fikstür mesajındaki buton); yetkili onay kanalında onaylar.
 // customId'ler: kupa:panel | kupa:sec | kupa:takim:<id> | kupa:takimlig:<id> | kupa:takimsec:<id>:<lig|0> | kupa:format:<id>
 //               kupa:formatform:<id> | kupa:kanal:<id>:<grup> | kupa:kanalform:<id>:<grup> | kupa:kura:<id> | kupa:baslat:<id>
-//               kupa:baslatonay:<id> | kupa:penalti:<id> | kupa:penaltisec:<id> | kupa:penaltiform:<maç> | kupa:ilerle:<id>
+//               kupa:baslatonay:<id> | kupa:kazanan:<id> | kupa:kazanansec:<id> | kupa:ilerle:<id>
 //               kupa:ilerleonay:<id> | kupa:simdi:<id> | kupa:simdionay:<id> | kupa:yenile:<id>
 
 import {
@@ -43,9 +43,8 @@ export const KUPA_IDS = {
   draw: (id: number) => `kupa:kura:${id}`,
   start: (id: number) => `kupa:baslat:${id}`,
   startConfirm: (id: number) => `kupa:baslatonay:${id}`,
-  penalty: (id: number) => `kupa:penalti:${id}`,
-  penaltySelect: (id: number) => `kupa:penaltisec:${id}`,
-  penaltyForm: (matchId: number) => `kupa:penaltiform:${matchId}`,
+  winner: (id: number) => `kupa:kazanan:${id}`,
+  winnerSelect: (id: number) => `kupa:kazanansec:${id}`,
   advance: (id: number) => `kupa:ilerle:${id}`,
   advanceConfirm: (id: number) => `kupa:ilerleonay:${id}`,
   postNow: (id: number) => `kupa:simdi:${id}`,
@@ -59,7 +58,6 @@ export const KUPA_FIELDS = {
   legs: "rovans",
   advance: "cikan",
   bestExtra: "enIyi",
-  pens: "penalti",
 } as const;
 
 // ---------------------------------------------------------------- Kanallar
@@ -152,7 +150,7 @@ export function buildCupManager(seasonNumber: number, cups: readonly Cup[], team
         ...lines,
         "",
         "Kupa seç: takımlarını (hangi ligden) seç, formatı (grup sayısı, grup başına takım, gruptan çıkanlar) ve kanalı ayarla, kura çek, başlat.",
-        "Grup aşaması lig usulü; eleme turları UCL gibi rövanşlı (toplam skor, eşitse penaltı), final tek maç.",
+        "Grup aşaması lig usulü; eleme turları UCL gibi rövanşlı (toplam skor), final tek maç; penaltı yok, eşleşmeyi bitiren maç altın golle biter.",
       ].join("\n"),
     )
     .setFooter({ text: "TYL Lig Botu · Kupa" });
@@ -192,8 +190,8 @@ export interface CupCardState {
   readonly groupsDone: boolean;
   /** Eleme: güncel tur, biten eşleşme / toplam */
   readonly round: { readonly stage: KnockoutStage; readonly done: number; readonly total: number } | null;
-  /** Penaltı girilmesi gereken eşleşme sayısı */
-  readonly penaltiesNeeded: number;
+  /** Berabere kalıp (bitirici maç bildirilmedi) turu geçeni henüz seçilmemiş eşleşme sayısı */
+  readonly decisionsNeeded: number;
   readonly championName: string | null;
 }
 
@@ -215,7 +213,7 @@ export function buildCupCard(cup: Cup, s: CupCardState): EmbedBuilder {
   if (s.league.nextPostAt && cup.status !== "setup" && cup.status !== "finished") {
     lines.push(`**Sıradaki gün:** ${time(new Date(s.league.nextPostAt), TimestampStyles.LongDateTime)}`);
   }
-  if (s.penaltiesNeeded > 0) lines.push(`⚠️ **${s.penaltiesNeeded}** eşleşme toplamda berabere bitti → **Penaltı Gir**`);
+  if (s.decisionsNeeded > 0) lines.push(`⚠️ **${s.decisionsNeeded}** eşleşme toplamda berabere kaldı (son maç bildirilmedi ya da hükmen) → **Turu Geçeni Seç**`);
   if (cup.status === "setup" && s.activeLeagues.length > 0) {
     lines.push(`⚠️ Sezonda devam eden lig var: ${s.activeLeagues.join(", ")}. Kupalar normalde ligler bitince başlar.`);
   }
@@ -309,7 +307,7 @@ export function buildCupCardButtons(cup: Cup, s: CupCardState): ActionRowBuilder
     const final = s.round?.stage === "final";
     return [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(KUPA_IDS.penalty(cup.id)).setLabel("Penaltı Gir").setEmoji("🥅").setStyle(ButtonStyle.Primary).setDisabled(s.penaltiesNeeded === 0 && !done),
+        new ButtonBuilder().setCustomId(KUPA_IDS.winner(cup.id)).setLabel("Turu Geçeni Seç").setEmoji("⚖️").setStyle(ButtonStyle.Primary).setDisabled(s.decisionsNeeded === 0 && !done),
         new ButtonBuilder()
           .setCustomId(KUPA_IDS.advance(cup.id))
           .setLabel(final ? "Kupayı Bitir" : "Sonraki Turu Başlat")
@@ -412,40 +410,37 @@ export function buildFormatModal(cup: Cup): ModalBuilder {
     );
 }
 
-// ---------------------------------------------------------------- Penaltı girişi
+// ---------------------------------------------------------------- Turu geçeni seçme (yetkili)
 
-/** Eşleşmeyi bitiren maçın kısa adı: "Çeyrek Final rövanş · A - B (toplam 3-3)". */
-export function penaltyLabel(m: CupMatch, names: ReadonlyMap<number, string>, agg: string): string {
-  const stage = m.stage === "group" ? "Grup" : `${STAGE_LABEL[m.stage]}${legsOf(m.stage) === 2 ? " rövanş" : ""}`;
-  return `${stage} · ${names.get(m.homeTeamId) ?? "?"} - ${names.get(m.awayTeamId) ?? "?"} (${agg})`.slice(0, 100);
-}
+/** Seçim değeri: "<bitirici maç id>:<takım id>". */
+export const winnerValue = (matchId: number, teamId: number) => `${matchId}:${teamId}`;
 
-export function buildPenaltyPicker(cup: Cup, options: ReadonlyArray<{ match: CupMatch; label: string }>) {
+/**
+ * Berabere kalan eşleşmelerde turu geçeni seçme menüsü. Kupa elemesinde maç altın golle biter, bu yüzden eşitlik yalnızca
+ * eşleşmeyi bitiren maç bildirilmeden (02:00'de 0-0) kalırsa ya da hükmen (3-0) toplamı eşitlerse olur; her eşleşme için iki seçenek (iki takım).
+ */
+export function buildWinnerPicker(
+  cup: Cup,
+  ties: ReadonlyArray<{ last: CupMatch; first: number; second: number; agg: string; winner: number | null }>,
+  names: ReadonlyMap<number, string>,
+) {
   const embed = new EmbedBuilder()
     .setColor(CUP_COLOR)
-    .setTitle(`🥅 ${cupTitle(cup.kind)} — Penaltı Gir`)
-    .setDescription("Toplam skoru berabere biten eşleşmeler. Maçı seç, penaltı skorunu gir (ev - deplasman, eşit olamaz). Yazılmış penaltı yeniden seçilerek düzeltilir; boş bırakılırsa silinir.")
+    .setTitle(`⚖️ ${cupTitle(cup.kind)} — Turu Geçeni Seç`)
+    .setDescription(
+      "Kupa elemesinde maç berabere bitmez, altın golle biter; skor formu berabere sonucu kabul etmez. Eşleşmeyi bitiren maç bildirilmeyip 0-0 kapandıysa ya da hükmenle toplam eşitlendiyse turu geçen takımı buradan seç. Seçim yeniden yapılarak değiştirilebilir.",
+    )
     .setFooter({ text: "TYL Lig Botu · Kupa" });
-  if (options.length === 0) return { embeds: [embed.setDescription("Şu an penaltı gerektiren eşleşme yok. Eşleşmenin bütün maçları onaylanınca ve toplam berabere kalınca burada görünür.")], components: [] };
-  const select = new StringSelectMenuBuilder()
-    .setCustomId(KUPA_IDS.penaltySelect(cup.id))
-    .setPlaceholder("Maç seç")
-    .addOptions(
-      options.slice(0, 25).map((o) =>
-        new StringSelectMenuOptionBuilder()
-          .setValue(String(o.match.id))
-          .setLabel(o.label)
-          .setDescription(o.match.penHome !== null && o.match.penAway !== null ? `✅ penaltı ${o.match.penHome}-${o.match.penAway} · düzeltmek için seç` : "⏳ penaltı bekliyor"),
-      ),
-    );
+  if (ties.length === 0) return { embeds: [embed.setDescription("Şu an turu geçeni seçilecek eşleşme yok.")], components: [] };
+  const name = (id: number) => names.get(id) ?? "?";
+  const options = ties.slice(0, 12).flatMap((t) =>
+    [t.first, t.second].map((team) =>
+      new StringSelectMenuOptionBuilder()
+        .setValue(winnerValue(t.last.id, team))
+        .setLabel(`${name(team)} geçer`.slice(0, 100))
+        .setDescription(`${name(t.first)} - ${name(t.second)} · ${t.agg}${t.winner === team ? " · ✅ seçili" : ""}`.slice(0, 100)),
+    ),
+  );
+  const select = new StringSelectMenuBuilder().setCustomId(KUPA_IDS.winnerSelect(cup.id)).setPlaceholder("Turu geçen takımı seç").addOptions(options);
   return { embeds: [embed], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)] };
-}
-
-export function buildPenaltyModal(m: CupMatch, homeName: string, awayName: string): ModalBuilder {
-  const pens = new TextInputBuilder().setCustomId(KUPA_FIELDS.pens).setStyle(TextInputStyle.Short).setMaxLength(5).setPlaceholder("örn. 4-3").setRequired(false);
-  if (m.penHome !== null && m.penAway !== null) pens.setValue(`${m.penHome}-${m.penAway}`);
-  return new ModalBuilder()
-    .setCustomId(KUPA_IDS.penaltyForm(m.id))
-    .setTitle(`${homeName} - ${awayName}`.slice(0, 45))
-    .addLabelComponents(new LabelBuilder().setLabel(`Penaltılar (${homeName} - ${awayName})`.slice(0, 45)).setDescription("Boş bırakılırsa yazılı penaltı silinir").setTextInputComponent(pens));
 }

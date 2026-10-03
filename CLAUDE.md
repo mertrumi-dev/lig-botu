@@ -245,13 +245,15 @@ bot aynı anda yalnızca bir makinede çalışır.
   maç / rövanşlı, her gruptan ilk K + en iyi (K+1).'lerden E; toplam 2/4/8/16), kanallar, kura, başlat. **Maçlar lig motorunda**
   (kullanıcı kararı 2026-10-03 "kaptan bildirir"): her kupanın arkasında bir `leagues` satırı (`leagues.cup_id`; lig listelerinde
   görünmez, `league_teams`'e takım yazılmaz → takım aynı anda ligde ve kupada olabilir; `activeCompetitionsForTeam`), maçlar `matches`
-  (hafta = kupa günü), kupaya özel bilgi `cup_match_info` (aşama, grup, eşleşme, ayak, penaltı). Böylece 02:00 döngüsü, saat ayarlama,
+  (hafta = kupa günü), kupaya özel bilgi `cup_match_info` (aşama, grup, eşleşme, ayak, yetkili seçimi). Böylece 02:00 döngüsü, saat ayarlama,
   maç konuları, kaptan bildirimi, rakip teyidi, yetkili onayı, sonuç kanalı, hükmen/itiraz aynen çalışır; kupada krallık ve hükmen
   birikimi kartı yok, elemede erteleme yok, görsel çipleri "N. HAFTA" yerine aşama (`kupa/label.ts`). **Kanallar kupaya özel**
   (kullanıcı 2026-10-03 "her kupa için ayrı kanal"): fikstür, tablo (canlı gruplar + eleme ağacı, tek mesaj), isteğe bağlı duyuru
   (şampiyon), sonuç onay, sonuçlar, saat ayarlama, günün maçları. Grup sıralaması lig tablosuyla aynı; gruplar arası puan → averaj → gol.
   Eleme kurası: üst torba alt torbayla, aynı gruptan eşleşme yok, rövanş üst torbadakinin evinde; sonraki turlar ağaçtan. Eleme rövanşlı
-  (1. maç bir gün, rövanş ertesi gün; toplam; eşitse yetkili kupa kartından **Penaltı Gir**), final tek maç. Tur geçişleri butonla
+  (1. maç bir gün, rövanş ertesi gün; toplam), final tek maç. **Penaltı yok** (kullanıcı 2026-10-03: "altın gol"): eşleşmeyi
+  bitiren maçta toplamı eşitleyen skor bildirilemez/düzeltilemez/onaylanamaz (`cupGoldenGoalProblem`); yalnızca o maç bildirilmeyip (0-0)
+  ya da hükmenle eşitlik kalırsa yetkili kupa kartından **Turu Geçeni Seç** (`cup_match_info.winner_team_id`). Tur geçişleri butonla
   (Eleme Kurasını Çek / Sonraki Turu Başlat / Kupayı Bitir); tur bitince günlük paylaşım durur, yeni tur açılınca sıradaki 02:00'de sürer.
   Kupa maç istatistikleri profil/değer hesabına da girer (bilinen yan etki; kullanıcıya bildirildi).
 - **Sezon sonu görselleri (2026-09-26, `src/gorsel/sezon.ts`):** lig kapatılınca puan kanalına şampiyon (logo, karne, kadro G/A/CS, tebrik)

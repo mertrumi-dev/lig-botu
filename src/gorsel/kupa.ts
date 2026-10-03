@@ -1,7 +1,7 @@
 // Kupa görselleri (UCL / UEL / UKL; kullanıcı isteği 2026-10-03). TYL görsel diliyle koddan çizilir:
 //   Gruplar: tüm grupların puan tablosu tek görselde (elemeye çıkan sıralar kırmızı, en iyi sıradakiler yarışı gümüş çerçeve).
 //   Fikstür: bir grup maç günü ya da bir eleme turunun maçları (oynananlarda skor).
-//   Eleme ağacı: ilk eleme turundan finale sütunlar; toplam skor, ayak skorları, penaltı; henüz belli olmayanlar boş.
+//   Eleme ağacı: ilk eleme turundan finale sütunlar; toplam skor, ayak skorları (berabere kalıp yetkilinin seçtiği eşleşmede "YETKİLİ KARARI"); henüz belli olmayanlar boş.
 //   Şampiyon: büyük logo, final skoru, finale giden yol, kadro.
 // Maç sonucu ayrıca gorsel/mackart.ts ile çizilir. Dosya yolları çağırandan gelir; veritabanı bilgisi burada yok. Saf çizim.
 
@@ -142,7 +142,7 @@ export interface FixtureRowInput {
   readonly away: KupaTeam;
   /** Oynandıysa "2 - 1"; değilse null (VS) */
   readonly score: string | null;
-  /** Skorun altındaki küçük not ("PEN 4-3", "TOPLAM 3-3") */
+  /** Skorun altındaki küçük not ("TOPLAM 3-2") */
   readonly sub?: string;
 }
 
@@ -212,7 +212,7 @@ export interface BracketTie {
   /** Toplam skor (oynanan ayaklar); hiç oynanmadıysa null */
   readonly aggFirst: number | null;
   readonly aggSecond: number | null;
-  /** "1-0 · 2-2" gibi ayak skorları; "PEN 4-3" eklenebilir */
+  /** "1-0 · 2-2" gibi ayak skorları; "YETKİLİ KARARI" eklenebilir */
   readonly detail: string;
   readonly winner: "first" | "second" | null;
 }

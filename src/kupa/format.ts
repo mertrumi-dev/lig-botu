@@ -1,6 +1,8 @@
 // Kupa formatı ve turnuva mantığı (saf; Discord'a ve veritabanına bağımlı değil). UCL usulü:
 //   grup aşaması (lig usulü, tek maç ya da rövanşlı) → her gruptan ilk K + en iyi (K+1).'lerden E takım → eleme.
-//   Eleme turları rövanşlı (toplam skor; eşitse eşleşmeyi bitiren maçta penaltı), final tek maç.
+//   Eleme turları rövanşlı (toplam skor), final tek maç. Penaltı yok: Mamoball'da eşleşmeyi bitiren maç altın golle biter,
+//   o yüzden toplamı eşitleyen skor bildirilemez. Eşitlik yalnızca bitirici maç bildirilmeden
+//   (0-0) ya da hükmenle kalırsa turu geçeni yetkili seçer.
 //   İlk eleme kurası: üst yarı (grup birincileri, sonra en iyi ikinciler …) alt yarıyla eşleşir, aynı gruptan iki takım
 //   mümkünse karşılaşmaz; rövanş üst yarıdaki takımın evinde. Sonraki turlar ağaçtan: 1. eşleşmenin galibi 2.'ninkiyle …
 
@@ -244,8 +246,7 @@ export interface LegResult {
   readonly away: number;
   readonly homeScore: number | null;
   readonly awayScore: number | null;
-  readonly penHome: number | null;
-  readonly penAway: number | null;
+  readonly decidedWinner: number | null;
 }
 
 export interface TieOutcome {
@@ -253,10 +254,10 @@ export interface TieOutcome {
   readonly aggFirst: number;
   readonly aggSecond: number;
   readonly complete: boolean;
-  /** Eşleşme bitti ve galip belli; toplam eşitse penaltı yazılmış olmalı. */
+  /** Eşleşme bitti ve galip belli; toplam eşitse yetkili seçmiş olmalı. */
   readonly winner: number | null;
-  /** Bitirici maçta toplam eşit (penaltı gerekir) */
-  readonly needsPenalties: boolean;
+  /** Bitti ama toplam eşit (bitirici maç bildirilmedi): turu geçeni yetkili seçer */
+  readonly needsDecision: boolean;
 }
 
 /** Eşleşmenin toplam skoru ve galibi. `first` 1. maçın ev sahibidir. */
@@ -273,17 +274,31 @@ export function tieOutcome(first: number, second: number, legs: readonly LegResu
     aggSecond += l.home === first ? l.awayScore : l.homeScore;
   }
   const complete = played >= legCount;
-  if (!complete || !last) return { aggFirst, aggSecond, complete: false, winner: null, needsPenalties: false };
-  if (aggFirst !== aggSecond) return { aggFirst, aggSecond, complete, winner: aggFirst > aggSecond ? first : second, needsPenalties: false };
-  if (last.penHome === null || last.penAway === null || last.penHome === last.penAway) return { aggFirst, aggSecond, complete, winner: null, needsPenalties: true };
-  return { aggFirst, aggSecond, complete, winner: last.penHome > last.penAway ? last.home : last.away, needsPenalties: true };
+  if (!complete || !last) return { aggFirst, aggSecond, complete: false, winner: null, needsDecision: false };
+  if (aggFirst !== aggSecond) return { aggFirst, aggSecond, complete, winner: aggFirst > aggSecond ? first : second, needsDecision: false };
+  const picked = last.decidedWinner === first || last.decidedWinner === second ? last.decidedWinner : null;
+  return { aggFirst, aggSecond, complete, winner: picked, needsDecision: true };
 }
 
-/** Penaltı girdisi "4-3" → [4, 3] (eşit olamaz). */
-export function parsePenalties(raw: string): [number, number] | null {
-  const m = /^\s*(\d{1,2})\s*[-–:]\s*(\d{1,2})\s*$/.exec(raw);
-  if (!m) return null;
-  const a = Number.parseInt(m[1]!, 10);
-  const b = Number.parseInt(m[2]!, 10);
-  return a === b ? null : [a, b];
+/**
+ * Altın gol kuralı: eşleşmeyi bitiren maçın skoru toplamı eşitleyemez. `home` bu maçın ev sahibi; `earlier` önceki ayak (yoksa tek maç);
+ * önceki ayağın skoru henüz bilinmiyorsa (null) kontrol edilemez → null. Sorun varsa kullanıcıya gösterilecek metin.
+ */
+export function goldenGoalProblem(
+  home: number,
+  homeScore: number,
+  awayScore: number,
+  earlier: { home: number; homeScore: number | null; awayScore: number | null } | null,
+): string | null {
+  if (earlier === null) {
+    return homeScore === awayScore ? "Kupa elemesinde bu maç berabere bitemez: Mamoball'da altın golle biter. Altın golle biten skoru yaz (örn. 2-1)." : null;
+  }
+  if (earlier.homeScore === null || earlier.awayScore === null) return null;
+  const ownEarlier = earlier.home === home ? earlier.homeScore : earlier.awayScore;
+  const theirEarlier = earlier.home === home ? earlier.awayScore : earlier.homeScore;
+  const aggHome = ownEarlier + homeScore;
+  const aggAway = theirEarlier + awayScore;
+  if (aggHome !== aggAway) return null;
+  return `Bu skorla eşleşme toplamda **${aggHome}-${aggAway}** berabere kalıyor. Kupa elemesinde rövanş berabere bitemez: Mamoball'da altın golle biter. Altın golle biten skoru yaz.`;
 }
+

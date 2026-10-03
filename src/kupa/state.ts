@@ -1,11 +1,13 @@
 // Kupanın o anki durumu veritabanından hesaplanır (saklanmaz): grup tabloları, güncel eleme turu, eşleşmelerin toplam skoru
 // ve galibi, turun bitip bitmediği. Panel, görseller ve akış aynı hesabı kullanır.
 
-import { cupGroups, isDecided, listCupMatches, type Cup, type CupMatch } from "../db/cups.ts";
+import { cupGroups, findCupMatchById, isDecided, listCupMatches, type Cup, type CupMatch } from "../db/cups.ts";
+import { findReportByMatch } from "../db/reports.ts";
 import type { Database } from "../db/index.ts";
 import { findApplicationById } from "../db/teams.ts";
 import {
   firstKnockoutStage,
+  goldenGoalProblem,
   groupStandings,
   legsOf,
   matchdayCount,
@@ -82,7 +84,7 @@ export function knockoutRounds(db: Database, cup: Cup): Array<{ stage: KnockoutS
         const outcome = tieOutcome(
           first,
           second,
-          legs.map((l) => ({ leg: l.leg, home: l.homeTeamId, away: l.awayTeamId, homeScore: l.homeScore, awayScore: l.awayScore, penHome: l.penHome, penAway: l.penAway })),
+          legs.map((l) => ({ leg: l.leg, home: l.homeTeamId, away: l.awayTeamId, homeScore: l.homeScore, awayScore: l.awayScore, decidedWinner: l.decidedWinner })),
           legsOf(stage),
         );
         return { stage, tieNo, first, second, legs, outcome };
@@ -107,12 +109,31 @@ export const firstStageOf = (cup: Cup): KnockoutStage | null => (cup.format ? fi
 export const stageAfter = (s: KnockoutStage) => nextStage(s);
 
 /**
- * Penaltısı yetkiliden beklenen (ya da düzeltilebilecek) maçlar: güncel turda toplamı berabere biten eşleşmelerin son maçı.
- * Ligdeki skor formunda penaltı yok; eşleşmeyi bitiren maç berabere biterse yetkili kupa kartından girer.
+ * Turu geçeni yetkilinin seçeceği eşleşmeler: güncel turda bitip toplamı eşit kalanlar. Skor formu bitirici maçta eşitliği
+ * kabul etmediğinden (altın gol) bu yalnızca o maç bildirilmeden 0-0 kapanınca ya da hükmen toplamı eşitleyince olur. Seçilmiş olanlar da döner (değiştirilebilir).
  */
-export function penaltyMatches(db: Database, cup: Cup): CupMatch[] {
+export function undecidedTies(db: Database, cup: Cup): TieView[] {
   if (cup.status !== "knockout") return [];
   const round = currentRound(db, cup);
   if (!round) return [];
-  return round.ties.filter((t) => t.outcome.complete && t.outcome.needsPenalties).map((t) => t.legs.at(-1)!);
+  return round.ties.filter((t) => t.outcome.complete && t.outcome.needsDecision);
+}
+
+/**
+ * Bildirilen / düzeltilen skor kupa elemesinin bitirici maçında toplamı eşitliyor mu (altın gol kuralı)? Lig ya da grup maçı,
+ * rövanşlı turun 1. maçı ya da 1. maçın skoru henüz bilinmiyorsa null. 1. maç onay bekliyorsa bildirilen skoru sayılır.
+ */
+export function cupGoldenGoalProblem(db: Database, matchId: number, homeScore: number, awayScore: number): string | null {
+  const m = findCupMatchById(db, matchId);
+  if (!m || m.stage === "group") return null;
+  if (legsOf(m.stage) === 1) return goldenGoalProblem(m.homeTeamId, homeScore, awayScore, null);
+  if (m.leg !== 2) return null;
+  const first = listCupMatches(db, m.cupId, m.stage).find((x) => x.tieNo === m.tieNo && x.leg === 1);
+  if (!first) return null;
+  let earlier = { home: first.homeTeamId, homeScore: first.homeScore, awayScore: first.awayScore };
+  if (earlier.homeScore === null) {
+    const r = findReportByMatch(db, first.id);
+    if (r && r.status === "pending") earlier = { home: first.homeTeamId, homeScore: r.homeScore, awayScore: r.awayScore };
+  }
+  return goldenGoalProblem(m.homeTeamId, homeScore, awayScore, earlier);
 }

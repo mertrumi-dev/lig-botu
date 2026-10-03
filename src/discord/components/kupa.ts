@@ -1,5 +1,5 @@
 // Kupa yönetimi akışları (UCL / UEL / UKL). Kurulum (takım, format, kanallar, kura, başlat), tur ilerletme ve "şimdi at" yalnızca
-// ana yönetici; penaltı girişi ve kartı görme yetkili (yetkili rolü / Sunucuyu Yönet) ya da ana yönetici. Maç sonuçlarını
+// ana yönetici; turu geçeni seçme (berabere kalan eşleşme) ve kartı görme yetkili (yetkili rolü / Sunucuyu Yönet) ya da ana yönetici. Maç sonuçlarını
 // kaptanlar ligdeki gibi bildirir, yetkili onay kanalında onaylar (mac.ts); kupa maçları her gün 02:00 döngüsüyle paylaşılır
 // (lig/scheduler.ts). Cevaplar kişiye özel; kayıt log kanalına (audit), kanal paylaşımları görsel (kupa/post.ts).
 // customId listesi kupa/panel.ts başında.
@@ -31,7 +31,7 @@ import {
   openKnockoutRound,
   setCupFormat,
   setCupGroups,
-  setCupPenalties,
+  setCupTieWinner,
   setCupTeamsFromLeague,
   startCup,
   teamsInCups,
@@ -53,7 +53,6 @@ import {
   legsOf,
   nextRoundTies,
   nextStage,
-  parsePenalties,
   teamsNeeded,
   validateFormat,
   type CupKind,
@@ -68,19 +67,18 @@ import {
   buildCupManager,
   buildFormatModal,
   buildLeagueChooser,
-  buildPenaltyModal,
-  buildPenaltyPicker,
+  buildWinnerPicker,
   buildTeamPicker,
   cupTitle,
   isCupChannelGroup,
   missingCupChannels,
-  penaltyLabel,
+  winnerValue,
   type CupCardState,
   type CupChannelGroup,
   type LeagueChoice,
 } from "../../kupa/panel.ts";
 import { postChampion, refreshLiveBracket, refreshLiveGroups } from "../../kupa/post.ts";
-import { cupQualifiers, currentRound, groupStageDone, penaltyMatches, roundDone, teamNames, totalMatchdays } from "../../kupa/state.ts";
+import { cupQualifiers, currentRound, groupStageDone, roundDone, undecidedTies, teamNames, totalMatchdays } from "../../kupa/state.ts";
 import { nextPostAt } from "../../lig/schedule.ts";
 import { log } from "../../logger.ts";
 import { audit } from "../audit.ts";
@@ -97,8 +95,8 @@ const STAFF_ONLY = msg.error("Kupa işlemlerini yalnızca yetkililer yapabilir."
 const NO_SEASON = msg.error("Henüz sezon yok; önce `/basvuru ac sezon:<numara>`.", "Kupa yönetimi");
 const NOT_FOUND = msg.error("Kupa bulunamadı.");
 
-/** Yetkili (penaltı girişi, kartı görme) yapabilen işlemler; diğerleri ana yönetici. */
-const STAFF_ACTIONS = new Set(["panel", "sec", "penalti", "penaltisec", "penaltiform", "yenile"]);
+/** Yetkili (turu geçeni seçme, kartı görme) yapabilen işlemler; diğerleri ana yönetici. */
+const STAFF_ACTIONS = new Set(["panel", "sec", "kazanan", "kazanansec", "yenile"]);
 
 export const kupaHandler: ComponentHandler = {
   prefix: "kupa",
@@ -127,9 +125,8 @@ export const kupaHandler: ComponentHandler = {
     if (action === "kura" && interaction.isButton()) return handleDraw(interaction, ctx, id);
     if (action === "baslat" && interaction.isButton()) return handleStartAsk(interaction, ctx, id);
     if (action === "baslatonay" && interaction.isButton()) return handleStart(interaction, ctx, id);
-    if (action === "penalti" && interaction.isButton()) return handlePenaltyButton(interaction, ctx, id);
-    if (action === "penaltisec" && interaction.isStringSelectMenu()) return handlePenaltySelect(interaction, ctx, id);
-    if (action === "penaltiform" && interaction.isModalSubmit()) return handlePenaltyForm(interaction, ctx, id);
+    if (action === "kazanan" && interaction.isButton()) return handleWinnerButton(interaction, ctx, id);
+    if (action === "kazanansec" && interaction.isStringSelectMenu()) return handleWinnerSelect(interaction, ctx, id);
     if (action === "ilerle" && interaction.isButton()) return handleAdvanceAsk(interaction, ctx, id);
     if (action === "ilerleonay" && interaction.isButton()) return handleAdvance(interaction, ctx, id);
     if (action === "simdi" && interaction.isButton()) return handlePostNowAsk(interaction, ctx, id);
@@ -193,7 +190,7 @@ function cardState(ctx: AppContext, cup: Cup): CupCardState {
     dayProgress,
     groupsDone: cup.status === "group" && groupStageDone(ctx.db, cup),
     round: round ? { stage: round.stage, done: round.ties.filter((t) => t.outcome.winner !== null).length, total: round.ties.length } : null,
-    penaltiesNeeded: penaltyMatches(ctx.db, cup).filter((m) => m.penHome === null || m.penAway === null).length,
+    decisionsNeeded: undecidedTies(ctx.db, cup).filter((t) => t.outcome.winner === null).length,
     championName: cup.championTeamId ? (findApplicationById(ctx.db, cup.championTeamId)?.name ?? null) : null,
   };
 }
@@ -495,56 +492,47 @@ async function handleStart(interaction: ButtonInteraction<"cached">, ctx: AppCon
   });
 }
 
-// ---------------------------------------------------------------- Penaltı (yetkili)
+// ---------------------------------------------------------------- Turu geçeni seçme (yetkili)
 
-function penaltyOptions(ctx: AppContext, cup: Cup) {
-  const round = currentRound(ctx.db, cup);
-  return penaltyMatches(ctx.db, cup).map((m) => {
-    const tie = round?.ties.find((t) => t.tieNo === m.tieNo);
-    const names = teamNames(ctx.db, [m.homeTeamId, m.awayTeamId]);
-    const agg = tie ? (legsOf(tie.stage) === 2 ? `toplam ${tie.outcome.aggFirst}-${tie.outcome.aggSecond}` : `${m.homeScore}-${m.awayScore}`) : "";
-    return { match: m, label: penaltyLabel(m, names, agg) };
-  });
+function winnerChoices(ctx: AppContext, cup: Cup) {
+  const ties = undecidedTies(ctx.db, cup);
+  const names = teamNames(ctx.db, ties.flatMap((t) => [t.first, t.second]));
+  const choices = ties.map((t) => ({
+    last: t.legs.at(-1)!,
+    first: t.first,
+    second: t.second,
+    agg: legsOf(t.stage) === 2 ? `toplam ${t.outcome.aggFirst}-${t.outcome.aggSecond}` : `${t.outcome.aggFirst}-${t.outcome.aggSecond}`,
+    winner: t.outcome.winner,
+  }));
+  return { choices, names };
 }
 
-async function handlePenaltyButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, id: number): Promise<void> {
+async function handleWinnerButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, id: number): Promise<void> {
   const cup = await requireCup(interaction, ctx, id);
   if (!cup) return;
-  if (cup.status !== "knockout") return void (await interaction.reply({ ...msg.error("Penaltı yalnızca eleme turlarında girilir."), ...EPHEMERAL }));
-  await interaction.reply({ ...buildPenaltyPicker(cup, penaltyOptions(ctx, cup)), ...EPHEMERAL });
+  if (cup.status !== "knockout") return void (await interaction.reply({ ...msg.error("Bu yalnızca eleme turlarında yapılır."), ...EPHEMERAL }));
+  const { choices, names } = winnerChoices(ctx, cup);
+  await interaction.reply({ ...buildWinnerPicker(cup, choices, names), ...EPHEMERAL });
 }
 
-async function handlePenaltySelect(interaction: StringSelectMenuInteraction<"cached">, ctx: AppContext, id: number): Promise<void> {
+async function handleWinnerSelect(interaction: StringSelectMenuInteraction<"cached">, ctx: AppContext, id: number): Promise<void> {
   const cup = await requireCup(interaction, ctx, id);
   if (!cup) return;
-  const matchId = Number.parseInt(interaction.values[0] ?? "", 10);
-  const m = penaltyMatches(ctx.db, cup).find((x) => x.id === matchId);
-  if (!m) return void (await interaction.reply({ ...msg.error("Bu maç için artık penaltı girilemez (sonuç değişmiş ya da tur ilerlemiş olabilir)."), ...EPHEMERAL }));
-  const names = teamNames(ctx.db, [m.homeTeamId, m.awayTeamId]);
-  await interaction.showModal(buildPenaltyModal(m, names.get(m.homeTeamId)!, names.get(m.awayTeamId)!));
-}
-
-async function handlePenaltyForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, matchId: number): Promise<void> {
-  const fail = (text: string) => interaction.reply({ ...msg.error(text, "Penaltı kaydedilemedi"), ...EPHEMERAL });
-  const m = findCupMatchById(ctx.db, matchId);
-  const cup = m ? findCupById(ctx.db, m.cupId) : null;
-  if (!m || !cup || cup.guildId !== interaction.guildId) return void (await fail("Maç bulunamadı."));
-  if (!penaltyMatches(ctx.db, cup).some((x) => x.id === m.id)) return void (await fail("Bu maç için artık penaltı girilemez (sonuç değişmiş ya da tur ilerlemiş olabilir)."));
-  const raw = (interaction.fields.getTextInputValue(KUPA_FIELDS.pens) ?? "").trim();
-  const pens = raw === "" ? null : parsePenalties(raw);
-  if (raw !== "" && !pens) return void (await fail("Penaltı skoru örn. 4-3 biçiminde olmalı ve eşit olamaz."));
+  const value = interaction.values[0] ?? "";
+  const { choices, names } = winnerChoices(ctx, cup);
+  const pick = choices.flatMap((c) => [c.first, c.second].map((team) => ({ c, team }))).find((x) => winnerValue(x.c.last.id, x.team) === value);
+  if (!pick) return void (await interaction.reply({ ...msg.error("Bu eşleşme için artık seçim yapılamaz (sonuç değişmiş ya da tur ilerlemiş olabilir)."), ...EPHEMERAL }));
   await interaction.deferReply(EPHEMERAL);
-  if (!setCupPenalties(ctx.db, m.id, pens)) return void (await interaction.editReply(msg.error("Kupa eleme turunda değil; penaltı kaydedilmedi.")));
-  const names = teamNames(ctx.db, [m.homeTeamId, m.awayTeamId]);
-  const text = `${names.get(m.homeTeamId)} - ${names.get(m.awayTeamId)} · ${pens ? `penaltılar ${pens[0]}-${pens[1]}` : "penaltı silindi"}`;
-  log.info("Kupa penaltısı girildi", { cupId: cup.id, matchId: m.id, pens, by: interaction.user.id });
+  if (!setCupTieWinner(ctx.db, pick.c.last.id, pick.team)) return void (await interaction.editReply(msg.error("Kupa eleme turunda değil; seçim kaydedilmedi.")));
+  const text = `${names.get(pick.c.first)} - ${names.get(pick.c.second)} (${pick.c.agg}) · turu geçen: **${names.get(pick.team)}**`;
+  log.info("Kupa eşleşmesinde turu geçen seçildi", { cupId: cup.id, matchId: pick.c.last.id, teamId: pick.team, by: interaction.user.id });
   const warnings = [await refreshLiveBracket(ctx, interaction.guild, cup.id)].filter((w): w is string => w !== null);
   const fresh = findCupById(ctx.db, cup.id)!;
   const round = currentRound(ctx.db, fresh);
   const note = round && roundDone(round) ? (round.stage === "final" ? "\nFinal bitti → **Kupayı Bitir**." : `\n${STAGE_LABEL[round.stage]} bitti → **Sonraki Turu Başlat**.`) : "";
   const s = cardState(ctx, fresh);
-  await interaction.editReply({ embeds: [withWarnings(ui.success("Penaltı kaydedildi", text + note), warnings), buildCupCard(fresh, s)], components: buildCupCardButtons(fresh, s) });
-  await audit(ctx, interaction.guild, { action: "Kupa penaltısı girildi", actorId: interaction.user.id, lines: [`**Kupa:** ${label(cup)}`, `**Maç:** ${text}`] });
+  await interaction.editReply({ embeds: [withWarnings(ui.success("Turu geçen kaydedildi", text + note), warnings), buildCupCard(fresh, s)], components: buildCupCardButtons(fresh, s) });
+  await audit(ctx, interaction.guild, { action: "Kupa: turu geçen seçildi", actorId: interaction.user.id, lines: [`**Kupa:** ${label(cup)}`, `**Eşleşme:** ${text}`] });
 }
 
 // ---------------------------------------------------------------- Tur ilerletme
@@ -586,7 +574,7 @@ function advanceProblem(ctx: AppContext, cup: Cup): string | null {
   if (cup.status === "group") return groupStageDone(ctx.db, cup) ? null : "Grup maçlarının hepsi sonuçlanmadı (onay bekleyen bildirimler de sayılmaz).";
   if (cup.status === "knockout") {
     const round = currentRound(ctx.db, cup);
-    if (!round || !roundDone(round)) return "Bu turun bütün eşleşmeleri bitmedi (onaylanmamış maç ya da toplamda berabere biten eşleşmede penaltı yok → **Penaltı Gir**).";
+    if (!round || !roundDone(round)) return "Bu turun bütün eşleşmeleri bitmedi (onaylanmamış maç var ya da bitirici maçı bildirilmeyip berabere kalan eşleşmede turu geçen seçilmedi → **Turu Geçeni Seç**).";
     return null;
   }
   return "Kupa şu an oynanmıyor.";

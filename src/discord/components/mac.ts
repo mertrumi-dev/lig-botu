@@ -64,6 +64,7 @@ import {
   reviewContent,
   type ReviewView,
 } from "../../mac/view.ts";
+import { cupGoldenGoalProblem } from "../../kupa/state.ts";
 import { MEDIA_MAX_BYTES, isImageType, isVideoType, mediaExtension, parseScore, parseStat } from "../../mac/validation.ts";
 import { postResultMessage } from "../../mac/post.ts";
 import { postKings } from "../../istatistik/post.ts";
@@ -297,6 +298,8 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
 
   const score = parseScore(interaction.fields.getTextInputValue(MAC_FIELDS.score));
   if (!score.ok) return void (await fail(score.error));
+  const golden = cupGoldenGoalProblem(ctx.db, match.id, score.value[0], score.value[1]);
+  if (golden) return void (await fail(golden));
 
   const interruption = (interaction.fields.getStringSelectValues(MAC_FIELDS.interruption)[0] ?? "none") as Interruption;
   if (!(interruption in INTERRUPTION_LABEL)) return void (await fail("Kopma seçimi geçersiz."));
@@ -537,6 +540,8 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu sonuç zaten onaylanmış")));
   const league = findLeagueById(ctx.db, report.leagueId);
   if (!league) return void (await respond(interaction, msg.error("Lig bulunamadı.")));
+  const golden = cupGoldenGoalProblem(ctx.db, report.matchId, report.homeScore, report.awayScore);
+  if (golden) return void (await respond(interaction, msg.error(`${golden}\nEkran görüntüsüne bakıp **Skoru Düzelt** ile altın golle biten skoru yaz, sonra onayla.`, "Onaylanamadı")));
 
   await interaction.deferUpdate();
   if (!approveReport(ctx.db, reportId, interaction.user.id)) {
@@ -610,6 +615,8 @@ async function handleWrongForm(interaction: ModalSubmitInteraction<"cached">, ct
   if (!r) return;
   const score = parseScore(interaction.fields.getTextInputValue(MAC_FIELDS.score));
   if (!score.ok) return void (await respond(interaction, msg.error(score.error, "Skor okunamadı")));
+  const golden = cupGoldenGoalProblem(ctx.db, r.report.matchId, score.value[0], score.value[1]);
+  if (golden) return void (await respond(interaction, msg.error(golden, "Skor okunamadı")));
   await interaction.deferReply(EPHEMERAL);
   if (!setOpponentConfirm(ctx.db, reportId, interaction.user.id, "disputed", score.value)) return void (await interaction.editReply(msg.info("Bu sonuç az önce onaylandı")));
   log.info("Rakip kaptan skora itiraz etti (teyit)", { reportId, teamId: r.teamId, by: interaction.user.id, score: score.value });
@@ -706,6 +713,8 @@ async function handleFixForm(interaction: ModalSubmitInteraction<"cached">, ctx:
   if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
   const score = parseScore(interaction.fields.getTextInputValue(MAC_FIELDS.score));
   if (!score.ok) return void (await respond(interaction, msg.error(score.error, "Skor düzeltilemedi")));
+  const golden = cupGoldenGoalProblem(ctx.db, report.matchId, score.value[0], score.value[1]);
+  if (golden) return void (await respond(interaction, msg.error(golden, "Skor düzeltilemedi")));
   if (!updateReportScore(ctx.db, reportId, score.value[0], score.value[1])) {
     return void (await respond(interaction, msg.info("Onaylanmış sonuç düzeltilemez")));
   }

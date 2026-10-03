@@ -807,7 +807,7 @@ export const migrations: readonly Migration[] = [
       -- ayarlar: grup sayısı × grup başına takım, grup maçları tek maç / rövanşlı, her gruptan çıkan takım sayısı ve en iyi
       -- (çıkan+1). sıradakilerden kaç takım; toplam 2/4/8/16 → eleme turu (final / yarı / çeyrek / son 16). Eleme rövanşlı, final tek maç.
       -- Maçlar ligdeki gibi oynanır (kaptan bildirimi, saat ayarlama, yetkili onayı): her kupanın arkasında bir leagues satırı
-      -- (leagues.cup_id) vardır; kupa maçları matches tablosundadır, kupaya özel bilgi (aşama, grup, eşleşme, ayak, penaltı)
+      -- (leagues.cup_id) vardır; kupa maçları matches tablosundadır, kupaya özel bilgi (aşama, grup, eşleşme, ayak, yetkili seçimi)
       -- cup_match_info'da. Kupanın kanalları o lig satırının kanallarıdır (her kupanın kendi kanalları; kullanıcı 2026-10-03).
       CREATE TABLE cups (
         id                      INTEGER PRIMARY KEY,
@@ -849,7 +849,8 @@ export const migrations: readonly Migration[] = [
       );
 
       -- Kupa maçının kupaya özel bilgisi. stage: group | r16 | qf | sf | final. Grup maçında group_no (maç günü = matches.round);
-      -- elemede tie_no (turdaki eşleşme) + leg. Penaltı yalnızca eşleşmeyi bitiren maçta (toplam skor eşitse), yetkili girer.
+      -- elemede tie_no (turdaki eşleşme) + leg. Elemede penaltı yok: eşleşmeyi bitiren maç altın golle biter (berabere bildirilemez).
+      -- winner_team_id yalnızca o maç bildirilmeden (0-0) ya da hükmenle eşitlik kalırsa yetkilinin seçtiği turu geçen takım.
       CREATE TABLE cup_match_info (
         match_id INTEGER PRIMARY KEY REFERENCES matches (id) ON DELETE CASCADE,
         cup_id   INTEGER NOT NULL REFERENCES cups (id) ON DELETE CASCADE,
@@ -857,8 +858,7 @@ export const migrations: readonly Migration[] = [
         group_no INTEGER,
         tie_no   INTEGER,
         leg      INTEGER NOT NULL DEFAULT 1 CHECK (leg IN (1, 2)),
-        pen_home INTEGER,
-        pen_away INTEGER
+        winner_team_id INTEGER REFERENCES team_applications (id)
       );
       CREATE INDEX cup_match_info_cup ON cup_match_info (cup_id, stage);
     `,

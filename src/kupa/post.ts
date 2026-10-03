@@ -142,7 +142,7 @@ async function roundImage(ctx: AppContext, cup: Cup, round: number, matches: rea
     title: cupName(cup),
     chip: `${short(cup)} · ${STAGE_LABEL[stage]}${legsOf(stage) === 2 ? ` · ${legLabel(stage, first.leg)}` : ""}`,
     rows,
-    note: legsOf(stage) === 2 ? `${STAGE_LABEL[stage]} · rövanşlı, toplam skor; eşitse penaltı` : `${STAGE_LABEL[stage]} · tek maç; berabereyse penaltı`,
+    note: legsOf(stage) === 2 ? `${STAGE_LABEL[stage]} · rövanşlı, toplam skor; rövanş berabere bitmez, altın gol` : `${STAGE_LABEL[stage]} · tek maç; berabere bitmez, altın gol`,
   });
 }
 
@@ -173,8 +173,8 @@ export async function postCupRound(ctx: AppContext, guild: Guild, league: League
 function tieDetail(t: TieView): string {
   const legs = t.legs.filter((l) => l.homeScore !== null).map((l) => `${l.homeScore}-${l.awayScore}`);
   const last = t.legs.at(-1);
-  const pen = last && last.penHome !== null && last.penAway !== null ? `PEN ${last.penHome}-${last.penAway}` : null;
-  return [...legs, ...(pen ? [pen] : [])].join(" · ");
+  const staff = last && last.decidedWinner !== null && t.outcome.aggFirst === t.outcome.aggSecond ? "YETKİLİ KARARI" : null;
+  return [...legs, ...(staff ? [staff] : [])].join(" · ");
 }
 
 /** Ağacın tüm sütunları: açılmış turlar gerçek eşleşmeler, açılmamışlar önceki turun galipleri (belli değilse "?"). */
@@ -260,7 +260,7 @@ export async function postChampion(ctx: AppContext, guild: Guild, cup: Cup, cham
       const own = t.first === championId ? t.outcome.aggFirst : t.outcome.aggSecond;
       const their = t.first === championId ? t.outcome.aggSecond : t.outcome.aggFirst;
       const last = t.legs.at(-1);
-      const pen = last && last.penHome !== null && last.penAway !== null ? ` (pen. ${last.homeTeamId === championId ? last.penHome : last.penAway}-${last.homeTeamId === championId ? last.penAway : last.penHome})` : "";
+      const pen = last && last.decidedWinner !== null && own === their ? " (yetkili kararı)" : "";
       const line = `${STAGE_LABEL[r.stage]} · ${kupaTeam(ctx, opp).name} · ${legsOf(r.stage) === 2 ? "toplam " : ""}${own}-${their}${pen}`;
       path.push(line);
       if (r.stage === "final") finalLine = `Final: ${kupaTeam(ctx, championId).name} ${own} - ${their} ${kupaTeam(ctx, opp).name}${pen}`;

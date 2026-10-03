@@ -248,8 +248,8 @@ export interface CupMatch {
   readonly awayTeamId: number;
   readonly homeScore: number | null;
   readonly awayScore: number | null;
-  readonly penHome: number | null;
-  readonly penAway: number | null;
+  /** Eşleşme berabere kaldıysa (bitirici maç bildirilmedi) yetkilinin seçtiği turu geçen takım; normalde null. */
+  readonly decidedWinner: number | null;
   readonly status: MatchStatus;
   readonly unreported: boolean;
 }
@@ -267,14 +267,13 @@ interface MatchRow {
   away_team_id: number;
   home_score: number | null;
   away_score: number | null;
-  pen_home: number | null;
-  pen_away: number | null;
+  winner_team_id: number | null;
   status: MatchStatus;
   unreported: number;
 }
 
 const MATCH_SELECT = `SELECT m.id, i.cup_id, i.stage, i.group_no, m.round, m.play_round, i.tie_no, i.leg, m.home_team_id, m.away_team_id,
-  m.home_score, m.away_score, i.pen_home, i.pen_away, m.status, m.unreported
+  m.home_score, m.away_score, i.winner_team_id, m.status, m.unreported
   FROM cup_match_info i JOIN matches m ON m.id = i.match_id`;
 
 /** Sonuçlanmış maç: puan tablosu / eşleşme hesabına girer. */
@@ -295,8 +294,7 @@ function toMatch(r: MatchRow): CupMatch {
     awayTeamId: r.away_team_id,
     homeScore: decided ? r.home_score : null,
     awayScore: decided ? r.away_score : null,
-    penHome: r.pen_home,
-    penAway: r.pen_away,
+    decidedWinner: r.winner_team_id,
     status: r.status,
     unreported: r.unreported === 1,
   };
@@ -390,12 +388,15 @@ export function openKnockoutRound(
   }
 }
 
-/** Penaltı skorunu yazar / siler (null). Yalnızca devam eden kupada. */
-export function setCupPenalties(db: Database, matchId: number, pens: readonly [number, number] | null): boolean {
+/** Berabere kalan eşleşmede turu geçen takımı yazar (eşleşmeyi bitiren maça). Yalnızca eleme sürerken ve takım o maçtaysa. */
+export function setCupTieWinner(db: Database, matchId: number, teamId: number): boolean {
   return (
     db
-      .prepare("UPDATE cup_match_info SET pen_home = ?, pen_away = ? WHERE match_id = ? AND cup_id IN (SELECT id FROM cups WHERE status = 'knockout')")
-      .run(pens?.[0] ?? null, pens?.[1] ?? null, matchId).changes > 0
+      .prepare(
+        `UPDATE cup_match_info SET winner_team_id = ? WHERE match_id = ? AND cup_id IN (SELECT id FROM cups WHERE status = 'knockout')
+           AND ? IN (SELECT home_team_id FROM matches WHERE id = ? UNION SELECT away_team_id FROM matches WHERE id = ?)`,
+      )
+      .run(teamId, matchId, teamId, matchId, matchId).changes > 0
   );
 }
 

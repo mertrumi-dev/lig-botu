@@ -84,9 +84,10 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   ayarlama, günün maçları) → **Kura Çek** → **Kupayı Başlat**. Maçlar ligdeki gibi oynanır: her gün 02:00'de o günün kupa maçları
   fikstür kanalına (1 maç günü = 1 gün), saat ayarlama açılır, kaptanlar sonucu bildirir, yetkili onaylar; bildirilmeyen maç 0-0.
   Grup bitince **Eleme Kurasını Çek** (üst torba alt torbayla, aynı gruptan eşleşme yok), her tur bitince **Sonraki Turu Başlat**,
-  final sonrası **Kupayı Bitir**. Eleme rövanşlı (1. maç bir gün, rövanş ertesi gün; toplam skor), final tek maç; toplamda berabere
-  biten eşleşmede yetkili **Penaltı Gir**. Elemede erteleme yok. Tablo kanalında canlı grup tablosu ve eleme ağacı (tek mesaj,
-  her onayda düzenlenir); şampiyon görseli duyuru kanalına. Kurulum ve tur geçişi ana yönetici, penaltı girişi yetkili.
+  final sonrası **Kupayı Bitir**. Eleme rövanşlı (1. maç bir gün, rövanş ertesi gün; toplam skor), final tek maç. Penaltı yok: Mamoball'da
+  eşleşmeyi bitiren maç (rövanş / final) altın golle biter, toplamı eşitleyen skor bildirilemez ve onaylanamaz; yalnızca o maç
+  bildirilmeyip ya da hükmenle eşitlik kalırsa yetkili **Turu Geçeni Seç**. Elemede erteleme yok. Tablo kanalında canlı grup tablosu ve eleme ağacı (tek mesaj,
+  her onayda düzenlenir); şampiyon görseli duyuru kanalına. Kurulum ve tur geçişi ana yönetici, turu geçeni seçme yetkili.
 - **Ligi başlat:** lig kartında **Ligi Başlat** → onay sorusu → çift devreli fikstür üretilir (Berger tablosu, ev/deplasman dengeli;
   tek sayıda takımda haftalık "bay"), tüm program fikstür kanalına, başlangıç puan durumu (0) puan durumu kanalına atılır.
   Mamoball'da **1 hafta = 1 gün**: 1. hafta, başlatmadan sonraki ilk **02:00 (TR)**; sonra her gün aynı saatte sıradaki hafta +
