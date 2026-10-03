@@ -438,7 +438,7 @@ export interface PlayerImageInput {
   readonly profile: PlayerProfile;
   /** Oyuncunun Discord profil fotoğrafı (kullanıcı isteği 2026-09-27); varsa kayıttaki resmin yerine çizilir. */
   readonly discordAvatar?: Buffer | null;
-  /** Kayıttaki profil resminin diskteki tam yolu (Discord fotoğrafı alınamazsa) */
+  /** Diskteki profil resmi yolu (Discord fotoğrafı yoksa). /profil artık null verir: kayıttaki görsel oyun içi ekran görüntüsüdür. */
   readonly avatarPath: string | null;
   /** Güncel takım logosunun diskteki tam yolu */
   readonly teamLogoPath: string | null;

@@ -41,24 +41,24 @@ export async function fetchDiscordAvatar(guild: Guild, userId: string): Promise<
   }
 }
 
-/** Oyuncu profili; oyuncu yoksa null. `guild` verilirse profil resmi oyuncunun Discord fotoğrafıdır. */
+/**
+ * Oyuncu profili; oyuncu yoksa null. `guild` verilirse profil resmi oyuncunun Discord fotoğrafıdır; alınamazsa baş harfler.
+ * Kayıttaki görsel kullanılmaz: kayıtta artık oyun içi profil ekran görüntüsü yükleniyor (kullanıcı kararı 2026-10-03).
+ */
 export async function playerProfilePayload(db: Database, dataDir: string, playerId: number, season: Season | null, guild: Guild | null = null): Promise<ProfilePayload | null> {
   const profile = loadPlayerProfile(db, playerId, season);
   if (!profile) return null;
-  const avatar = uploadAbsolutePath(dataDir, profile.player.avatarPath);
   const teamApp = profile.current?.team ? findApplicationById(db, profile.current.team.id) : null;
   const teamLogo = teamApp ? uploadAbsolutePath(dataDir, teamApp.logoPath) : null;
   try {
     // Asıl görünüm: Maçkolik düzeninde tek görsel (src/profil/image.ts)
     const discordAvatar = guild ? await fetchDiscordAvatar(guild, profile.player.discordUserId) : null;
-    const png = await renderPlayerProfileImage({ profile, discordAvatar, avatarPath: existing(avatar), teamLogoPath: existing(teamLogo) });
+    const png = await renderPlayerProfileImage({ profile, discordAvatar, avatarPath: null, teamLogoPath: existing(teamLogo) });
     return { files: [new AttachmentBuilder(png, { name: `profil-${profile.player.id}.png` })] };
   } catch (err) {
     // Görsel çizilemezse eski yazılı kartlar
     log.error("Profil görseli çizilemedi; yazılı karta düşülüyor", { playerId: profile.player.id, err });
-    const name = `profil-${profile.player.id}.${avatar.split(".").pop() ?? "png"}`;
-    const files = existsSync(avatar) ? [new AttachmentBuilder(avatar, { name })] : [];
-    return { embeds: buildPlayerProfileEmbeds(profile, files.length > 0 ? name : null), files };
+    return { embeds: buildPlayerProfileEmbeds(profile, null), files: [] };
   }
 }
 
