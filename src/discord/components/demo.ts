@@ -54,7 +54,7 @@ export function buildDemoPanel(ctx: AppContext, guildId: string): { embeds: Embe
         "2. `/basvuru kapat` → yetkili kanalına düşen 8 başvuruyu **Onayla** (takım rolleri oluşur).",
         "3. **Lig Ayarla** → 8 takımla lig kur, kanallarını ver, **başlat**.",
         "4. Hızı ve (isteğe bağlı) profil kanalını seç → **▶️ Oynat**. Kaptanlar saat ayarlar, erteler, sonuç bildirir; yetkili onaylar; haftalar sezon sonuna ve şampiyonluğa kadar akar. Arada ELO ve Ranked (2v2, 3v3, 4v4 Hazırlık) maçları oynanır.",
-        "5. İş bitince **🧹 Temizle**: demo rolleri, takımları, ligi ve kayıtları geri alınır.",
+        "5. İş bitince **🧹 Temizle**: demo rolleri, takımları, ligi ve kayıtları geri alınır; demo boyunca botun kanallara attığı mesajlar ve açtığı konular silinir.",
         "",
         "-# Demo sürerken bot kimseyi etiketlemez ve demo oyuncularına DM atmaz.",
       ].join("\n"),
@@ -154,7 +154,7 @@ export const demoHandler: ComponentHandler = {
         new ButtonBuilder().setCustomId(DEMO_IDS.cleanConfirm).setLabel("Evet, demoyu sil").setEmoji("🧹").setStyle(ButtonStyle.Danger),
       );
       return void (await interaction.reply({
-        ...msg.warning("Demo silinsin mi?", "Takım rolleri ve emojileri silinir, demo oyuncularından kayıtlı ve kaptan rolü alınır; demo ligi, takımları, kayıtları ve ELO/Ranked verisi veritabanından silinir. Kanallara atılmış mesajlar kalır. Geri alınamaz."),
+        ...msg.warning("Demo silinsin mi?", "Takım rolleri ve emojileri silinir, demo oyuncularından kayıtlı ve kaptan rolü alınır; demo ligi, takımları, kayıtları ve ELO/Ranked verisi veritabanından silinir. Demo boyunca botun kanallara attığı mesajlar ve açtığı konular da silinir (kural kartı, ELO/Ranked panelleri ve liderlik tabloları kalır). Geri alınamaz."),
         components: [row],
         ...EPHEMERAL,
       }));
@@ -164,7 +164,7 @@ export const demoHandler: ComponentHandler = {
       await interaction.editReply({ embeds: [ui.info("⏳ Demo temizleniyor")], components: [] });
       try {
         const r = await cleanupDemo(ctx, guild);
-        await interaction.editReply({ embeds: [withWarnings(ui.success("Demo temizlendi", `${r.players} oyuncu kaydı, ${r.teams} takım ve ${r.leagues} lig silindi; roller geri alındı. Etiketler yeniden açık.`), r.warnings)], components: [] });
+        await interaction.editReply({ embeds: [withWarnings(ui.success("Demo temizlendi", `${r.players} oyuncu kaydı, ${r.teams} takım, ${r.leagues} lig ve ${r.messagesDeleted} mesaj/konu silindi; roller geri alındı. Etiketler yeniden açık.`), r.warnings)], components: [] });
       } catch (err) {
         log.error("Demo temizlenemedi", { err });
         await interaction.editReply({ ...msg.error("Temizlik sırasında hata oluştu; veritabanı değişmedi (bot.log).", "Temizlenemedi"), components: [] });

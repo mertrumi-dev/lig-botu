@@ -33,6 +33,7 @@ import { EXTEND_BY_MS, EXTEND_WITHIN_MS, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_
 import { postponeAnsweredPayload, postponeRequestPayload } from "../saat/images.ts";
 import { rightsOf, teamOf } from "../saat/view.ts";
 import { DEMO_TEAMS, renderFakeScreenshot, saveDemoFile } from "./art.ts";
+import { installDemoRecorder } from "./messages.ts";
 import { demoActive, demoPlayers, demoTeamIds, getDemo, setDemoStatus } from "./state.ts";
 
 /** Demo liginin paylaşımı gerçek 02:00 döngüsüne kaymasın: haftaları motor atar. */
@@ -85,9 +86,10 @@ export function demoLoopRunning(): boolean {
   return timer !== null;
 }
 
-/** Açılışta: etiket ayarı uygulanır; demo oynuyorsa kaldığı yerden sürer. */
+/** Açılışta: demo mesaj kaydı kurulur, etiket ayarı uygulanır; demo oynuyorsa kaldığı yerden sürer. */
 export function resumeDemo(ctx: AppContext): void {
   const guildId = ctx.config.discordGuildId;
+  installDemoRecorder(ctx);
   applyMentionPolicy(ctx, guildId);
   const demo = getDemo(ctx.db, guildId);
   if (demo?.status === "running") startDemoLoop(ctx, demo.paceSec);
