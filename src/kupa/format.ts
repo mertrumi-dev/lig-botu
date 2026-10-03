@@ -116,6 +116,8 @@ export function drawGroups(teamIds: readonly number[], f: CupFormat, rng: Rng = 
 export interface GroupFixture {
   readonly groupNo: number;
   readonly matchday: number;
+  /** Devre (rövanşlı grupta ikinci tur 2); hükmen/erteleme hakları devre başına */
+  readonly half: 1 | 2;
   readonly home: number;
   readonly away: number;
 }
@@ -126,7 +128,7 @@ export function groupFixtures(groups: ReadonlyMap<number, readonly number[]>, le
   for (const [groupNo, ids] of [...groups].sort((a, b) => a[0] - b[0])) {
     for (const m of generateDoubleRoundRobin(ids)) {
       if (legs === 1 && m.half === 2) continue;
-      out.push({ groupNo, matchday: m.round, home: m.home, away: m.away });
+      out.push({ groupNo, matchday: m.round, half: m.half, home: m.home, away: m.away });
     }
   }
   return out;
@@ -277,24 +279,7 @@ export function tieOutcome(first: number, second: number, legs: readonly LegResu
   return { aggFirst, aggSecond, complete, winner: last.penHome > last.penAway ? last.home : last.away, needsPenalties: true };
 }
 
-/** Bu maç girilince eşleşme toplamda berabere biter mi (penaltı istenmeli mi)? Diğer ayaklar + bu maçın skoru. */
-export function decidingLegTied(first: number, otherLegs: readonly LegResult[], thisLeg: { home: number; homeScore: number; awayScore: number }): boolean {
-  let aggFirst = 0;
-  let aggSecond = 0;
-  for (const l of [...otherLegs, { ...thisLeg, leg: 0, away: 0, penHome: null, penAway: null }]) {
-    if (l.homeScore === null || l.awayScore === null) continue;
-    aggFirst += l.home === first ? l.homeScore : l.awayScore;
-    aggSecond += l.home === first ? l.awayScore : l.homeScore;
-  }
-  return aggFirst === aggSecond;
-}
-
-/** Skor girdisi: "3" → 3 (0-99). Penaltı "4-3" → [4, 3] (eşit olamaz). */
-export function parseScore(raw: string): number | null {
-  const t = raw.trim();
-  return /^\d{1,2}$/.test(t) ? Number.parseInt(t, 10) : null;
-}
-
+/** Penaltı girdisi "4-3" → [4, 3] (eşit olamaz). */
 export function parsePenalties(raw: string): [number, number] | null {
   const m = /^\s*(\d{1,2})\s*[-–:]\s*(\d{1,2})\s*$/.exec(raw);
   if (!m) return null;

@@ -242,11 +242,18 @@ bot aynı anda yalnızca bir makinede çalışır.
 - **Kupalar (kullanıcı isteği 2026-10-03; migration 34; `src/kupa/`, `src/gorsel/kupa.ts`, `components/kupa.ts`):** sezon başına
   UCL / UEL / UKL (`cups` UNIQUE season+kind), ligler bitince oynanır. Yetkili paneli → **Kupa Ayarla**: takımlar lig lig seçilir
   (`cup_teams.source_league_id` — ileride lig seviyeleri buna dayanacak; takım sezonda tek kupada), format (grup sayısı × boyu, grup tek
-  maç / rövanşlı, her gruptan ilk K + en iyi (K+1).'lerden E; toplam 2/4/8/16), kanal, kura, başlat. Sonucu **yetkili girer** (kaptan
-  bildirimi / saat ayarlama kupada yok — ilk aşama varsayımı). Grup sıralaması lig tablosuyla aynı; gruplar arası puan → averaj → gol.
+  maç / rövanşlı, her gruptan ilk K + en iyi (K+1).'lerden E; toplam 2/4/8/16), kanallar, kura, başlat. **Maçlar lig motorunda**
+  (kullanıcı kararı 2026-10-03 "kaptan bildirir"): her kupanın arkasında bir `leagues` satırı (`leagues.cup_id`; lig listelerinde
+  görünmez, `league_teams`'e takım yazılmaz → takım aynı anda ligde ve kupada olabilir; `activeCompetitionsForTeam`), maçlar `matches`
+  (hafta = kupa günü), kupaya özel bilgi `cup_match_info` (aşama, grup, eşleşme, ayak, penaltı). Böylece 02:00 döngüsü, saat ayarlama,
+  maç konuları, kaptan bildirimi, rakip teyidi, yetkili onayı, sonuç kanalı, hükmen/itiraz aynen çalışır; kupada krallık ve hükmen
+  birikimi kartı yok, elemede erteleme yok, görsel çipleri "N. HAFTA" yerine aşama (`kupa/label.ts`). **Kanallar kupaya özel**
+  (kullanıcı 2026-10-03 "her kupa için ayrı kanal"): fikstür, tablo (canlı gruplar + eleme ağacı, tek mesaj), isteğe bağlı duyuru
+  (şampiyon), sonuç onay, sonuçlar, saat ayarlama, günün maçları. Grup sıralaması lig tablosuyla aynı; gruplar arası puan → averaj → gol.
   Eleme kurası: üst torba alt torbayla, aynı gruptan eşleşme yok, rövanş üst torbadakinin evinde; sonraki turlar ağaçtan. Eleme rövanşlı
-  (toplam; eşitse bitiren maçta penaltı), final tek maç. Tur geçişleri butonla (Eleme Kurasını Çek / Sonraki Turu Başlat / Kupayı
-  Bitir); önceki turun sonuçları kilitlenir. Kanal: canlı gruplar + canlı eleme ağacı (tek mesaj), maç günü/tur fikstürü, sonuç, şampiyon.
+  (1. maç bir gün, rövanş ertesi gün; toplam; eşitse yetkili kupa kartından **Penaltı Gir**), final tek maç. Tur geçişleri butonla
+  (Eleme Kurasını Çek / Sonraki Turu Başlat / Kupayı Bitir); tur bitince günlük paylaşım durur, yeni tur açılınca sıradaki 02:00'de sürer.
+  Kupa maç istatistikleri profil/değer hesabına da girer (bilinen yan etki; kullanıcıya bildirildi).
 - **Sezon sonu görselleri (2026-09-26, `src/gorsel/sezon.ts`):** lig kapatılınca puan kanalına şampiyon (logo, karne, kadro G/A/CS, tebrik)
   + sezon ödülleri (kürsü, krallar, sezonun takımı, en çok maçın adamı) + final tablo; duyuru kanalına şampiyon görseli ve tebrik
   (takım rolü + kaptanlar etiketli). Çizilemezse eski yazılı özet.

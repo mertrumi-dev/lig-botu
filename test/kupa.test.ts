@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 import {
   TeamInOtherCupError,
-  advanceMatchday,
   cupGroups,
+  cupLeague,
   findCupById,
   finishCup,
   getOrCreateCup,
@@ -15,19 +15,20 @@ import {
   openKnockoutRound,
   setCupFormat,
   setCupGroups,
-  setCupMatchResult,
+  setCupPenalties,
   setCupTeamsFromLeague,
   startCup,
   teamsInCups,
 } from "../src/db/cups.ts";
 import { openDatabase, type Database } from "../src/db/index.ts";
-import { createLeague } from "../src/db/leagues.ts";
+import { activeCompetitionsForTeam, createLeague, findLeagueById, listLeagues, listOpenLeagues, markPosted, setLeagueChannels, type League } from "../src/db/leagues.ts";
+import { maxRound } from "../src/db/matches.ts";
+import { cupRoundLabel, isCupKnockoutMatch, roundChip } from "../src/kupa/label.ts";
 import { approve, insertPending } from "../src/db/players.ts";
 import { getOrCreateSeason } from "../src/db/seasons.ts";
 import { approveApplication, createApplication } from "../src/db/teams.ts";
 import { renderBracketImage, renderCupChampionImage, renderCupFixtureImage, renderCupGroupsImage } from "../src/gorsel/kupa.ts";
 import {
-  decidingLegTied,
   drawGroups,
   drawKnockout,
   groupFixtures,
@@ -40,8 +41,8 @@ import {
   type CupFormat,
   type GroupStanding,
 } from "../src/kupa/format.ts";
-import { buildCupCardButtons, buildFormatModal, buildResultModal, type CupCardState } from "../src/kupa/panel.ts";
-import { currentRound, cupQualifiers, editableMatches, groupStageDone, roundDone } from "../src/kupa/state.ts";
+import { CUP_CHANNEL_GROUPS, buildCupCardButtons, buildCupChannelsModal, buildFormatModal, buildPenaltyModal, missingCupChannels, type CupCardState } from "../src/kupa/panel.ts";
+import { currentRound, cupGroupStandings, cupQualifiers, groupStageDone, penaltyMatches, roundDone } from "../src/kupa/state.ts";
 import { setLevel } from "../src/logger.ts";
 import type { StandingRow } from "../src/lig/standings.ts";
 
@@ -146,8 +147,6 @@ describe("elemeye çıkanlar ve eleme kurası", () => {
     assert.equal(tied.needsPenalties, true);
     assert.equal(tieOutcome(1, 2, [leg(1, 1, 2, 2, 1), leg(2, 2, 1, 1, 0, 5, 4)], 2).winner, 2, "penaltıyı rövanşın ev sahibi kazandı");
     assert.equal(tieOutcome(1, 2, [leg(1, 1, 2, 0, 0, 3, 4)], 1).winner, 2, "final tek maç penaltı");
-    assert.equal(decidingLegTied(1, [leg(1, 1, 2, 2, 1)], { home: 2, homeScore: 1, awayScore: 0 }), true);
-    assert.equal(decidingLegTied(1, [leg(1, 1, 2, 2, 1)], { home: 2, homeScore: 0, awayScore: 0 }), false);
     assert.deepEqual(parsePenalties("4-3"), [4, 3]);
     assert.equal(parsePenalties("3-3"), null);
     assert.equal(parsePenalties("abc"), null);
@@ -204,7 +203,39 @@ describe("kupa veritabanı ve akış", () => {
     assert.equal(teamsInCups(db, seasonId).size, 3);
   });
 
-  it("tam akış: format → kura → başlat → grup sonuçları → eleme kurası → final → şampiyon", () => {
+  /** Yetkili onayının maça yazdığı sonuç (mac.ts → approveReport aynı alanları yazar). */
+  const play = (matchId: number, home: number, away: number, unreported = false) =>
+    db.prepare("UPDATE matches SET home_score = ?, away_score = ?, status = 'played', unreported = ? WHERE id = ?").run(home, away, unreported ? 1 : 0, matchId);
+
+  it("kupanın lig satırı: lig listelerinde görünmez, kanalları kendine ait; takım hem ligde hem kupada oynar", () => {
+    const ucl = getOrCreateCup(db, { guildId: GUILD, seasonId, kind: "ucl", createdBy: "o" });
+    const uel = getOrCreateCup(db, { guildId: GUILD, seasonId, kind: "uel", createdBy: "o" });
+    assert.notEqual(ucl.leagueId, uel.leagueId, "her kupanın kendi lig satırı (kanalları)");
+    const cl = cupLeague(db, ucl);
+    assert.equal(cl.cupId, ucl.id);
+    assert.equal(cl.name, "Şampiyonlar Ligi");
+    assert.equal(cl.status, "waiting");
+    assert.deepEqual(listLeagues(db, seasonId).map((l) => l.id), [leagueId], "kupa satırı lig listesinde yok");
+    assert.ok(!listOpenLeagues(db, GUILD).some((l) => l.cupId !== null));
+
+    assert.ok(missingCupChannels(cl).length >= 6, "kanallar ayarlanmadan başlatılamaz");
+    assert.ok(setLeagueChannels(db, cl.id, { fixtureChannelId: "fx", standingsChannelId: "st", resultReviewChannelId: "rv", resultsChannelId: "rs", scheduleChannelId: "sc", dailyMatchesChannelId: "dm" }));
+    assert.deepEqual(missingCupChannels(cupLeague(db, ucl)), [], "duyuru isteğe bağlı");
+    assert.equal(cupLeague(db, uel).fixtureChannelId, "", "diğer kupanın kanalları ayrı");
+
+    // Lig aktif + kupa aktif: takımın iki yarışması da görünür.
+    db.prepare("UPDATE leagues SET status = 'active' WHERE id = ?").run(leagueId);
+    setCupTeamsFromLeague(db, ucl.id, leagueId, [teamIds[0]!, teamIds[1]!]);
+    const f: CupFormat = { groupCount: 1, groupSize: 2, groupLegs: 1, advancePerGroup: 1, bestExtra: 0 };
+    setCupFormat(db, ucl.id, f);
+    setCupGroups(db, ucl.id, new Map([[teamIds[0]!, 1], [teamIds[1]!, 1]]));
+    assert.ok(startCup(db, ucl.id, groupFixtures(cupGroups(db, ucl.id), 1), 2, new Date("2026-10-04T23:00:00Z")));
+    assert.deepEqual(activeCompetitionsForTeam(db, seasonId, teamIds[0]!).map((l) => l.id), [leagueId, ucl.leagueId]);
+    assert.deepEqual(activeCompetitionsForTeam(db, seasonId, teamIds[5]!).map((l) => l.id), [leagueId]);
+    db.prepare("UPDATE leagues SET status = 'waiting' WHERE id = ?").run(leagueId);
+  });
+
+  it("tam akış: format → kura → başlat (maçlar lig motorunda) → grup sonuçları → eleme günleri → penaltı → final → şampiyon", () => {
     const cup0 = getOrCreateCup(db, { guildId: GUILD, seasonId, kind: "ucl", createdBy: "o" });
     // 2 grup × 4, her gruptan 2 → 4 takım: yarı final
     const f = (validateFormat({ groupCount: "2", groupSize: "4", advance: "2", bestExtra: "0", legs: 1 }) as { value: CupFormat }).value;
@@ -217,60 +248,73 @@ describe("kupa veritabanı ve akış", () => {
     setCupGroups(db, cup0.id, drawGroups(teamIds.slice(0, 8), f, seeded(7)));
 
     const fixtures = groupFixtures(cupGroups(db, cup0.id), 1);
-    assert.ok(startCup(db, cup0.id, fixtures));
-    assert.equal(startCup(db, cup0.id, fixtures), false, "çift tıklama");
+    const first = new Date("2026-10-04T23:00:00Z");
+    assert.ok(startCup(db, cup0.id, fixtures, 8, first));
+    assert.equal(startCup(db, cup0.id, fixtures, 8, first), false, "çift tıklama");
     assert.equal(setCupTeamsFromLeague(db, cup0.id, leagueId, []), false, "başlamış kupada takım değişmez");
     let cup = findCupById(db, cup0.id)!;
+    let league: League = cupLeague(db, cup);
     assert.equal(cup.status, "group");
-    assert.equal(cup.currentMatchday, 1);
-    assert.equal(editableMatches(db, cup).length, 4, "yalnızca 1. maç günü");
+    assert.equal(league.status, "active");
+    assert.equal(league.nextPostAt, first.toISOString(), "1. maç günü 02:00 döngüsünde atılır");
+    assert.equal(maxRound(db, league.id), 3, "maç günü = hafta");
+    assert.equal(cupRoundLabel(db, league.id, 2), "GRUP · 2. MAÇ GÜNÜ");
+    assert.equal(roundChip(db, leagueId, 2), "2. HAFTA", "ligde etiket değişmez");
 
-    // tüm grup maçları: ev sahibi 2-0 kazanır
-    for (let d = 1; d <= 3; d++) {
-      for (const m of listCupMatches(db, cup.id, "group").filter((x) => x.matchday === d)) assert.ok(setCupMatchResult(db, m.id, { home: 2, away: 0, penHome: null, penAway: null, by: "s" }));
-      if (d < 3) {
-        assert.ok(advanceMatchday(db, cup.id, d));
-        assert.equal(advanceMatchday(db, cup.id, d), false, "aynı günden iki kez ilerlenmez");
-      }
-      cup = findCupById(db, cup.id)!;
-    }
+    // tüm grup maçları: ev sahibi 2-0; biri bildirilmedi (0-0, puansız)
+    const groupMs = listCupMatches(db, cup.id, "group");
+    assert.equal(groupMs.length, 12);
+    assert.equal(groupStageDone(db, cup), false);
+    groupMs.forEach((m, k) => (k === 0 ? play(m.id, 0, 0, true) : play(m.id, 2, 0)));
     assert.ok(groupStageDone(db, cup));
+    const unreportedTeam = groupMs[0]!.homeTeamId;
+    const st = cupGroupStandings(db, cup).flatMap((g) => g.rows).find((r) => r.teamId === unreportedTeam)!;
+    assert.equal(st.unreported, 1, "bildirilmeyen maç puansız");
     const q = cupQualifiers(db, cup);
     assert.equal(q.length, 4);
-    assert.deepEqual(q.map((x) => x.place), [1, 1, 2, 2]);
 
+    // Grup günleri bitti: döngü durur; eleme açılınca kaldığı günden devam eder.
+    markPosted(db, league.id, 3, null);
     const sf = drawKnockout(q, "sf", seeded(2));
-    assert.ok(openKnockoutRound(db, cup.id, "sf", sf, 2, "group"));
-    assert.equal(openKnockoutRound(db, cup.id, "sf", sf, 2, "group"), false);
+    const resume = new Date("2026-10-07T23:00:00Z");
+    assert.ok(openKnockoutRound(db, cup.id, "sf", sf, 2, "group", resume));
+    assert.equal(openKnockoutRound(db, cup.id, "sf", sf, 2, "group", resume), false);
     cup = findCupById(db, cup.id)!;
+    league = cupLeague(db, cup);
     assert.equal(cup.status, "knockout");
+    assert.equal(league.nextPostAt, resume.toISOString());
+    assert.equal(maxRound(db, league.id), 5, "1. maçlar 4. gün, rövanşlar 5. gün");
+    assert.equal(cupRoundLabel(db, league.id, 4), "YARI FİNAL · 1. MAÇ");
+    assert.equal(cupRoundLabel(db, league.id, 5), "YARI FİNAL · RÖVANŞ");
     let round = currentRound(db, cup)!;
     assert.equal(round.stage, "sf");
     assert.equal(round.ties.length, 2);
     assert.equal(round.ties[0]!.legs.length, 2);
-    assert.equal(editableMatches(db, cup).length, 4);
+    assert.ok(isCupKnockoutMatch(db, round.ties[0]!.legs[0]!.id), "elemede erteleme yok");
+    assert.equal(isCupKnockoutMatch(db, groupMs[1]!.id), false);
 
-    // 1. eşleşme: 1-1 / 1-1 → penaltı rövanşın ev sahibine; 2. eşleşme: 3-0 / 0-1 → ilk takım
+    // 1. eşleşme: 1-1 / 1-1 → penaltı rövanşın ev sahibine; 2. eşleşme: 3-0 / 1-0
     const [t1, t2] = round.ties;
-    setCupMatchResult(db, t1!.legs[0]!.id, { home: 1, away: 1, penHome: null, penAway: null, by: "s" });
-    setCupMatchResult(db, t1!.legs[1]!.id, { home: 1, away: 1, penHome: null, penAway: null, by: "s" });
-    setCupMatchResult(db, t2!.legs[0]!.id, { home: 3, away: 0, penHome: null, penAway: null, by: "s" });
-    setCupMatchResult(db, t2!.legs[1]!.id, { home: 1, away: 0, penHome: null, penAway: null, by: "s" });
+    play(t1!.legs[0]!.id, 1, 1);
+    play(t1!.legs[1]!.id, 1, 1);
+    play(t2!.legs[0]!.id, 3, 0);
+    play(t2!.legs[1]!.id, 1, 0);
     round = currentRound(db, cup)!;
     assert.equal(roundDone(round), false, "penaltı girilmeden eşleşme bitmez");
-    setCupMatchResult(db, t1!.legs[1]!.id, { home: 1, away: 1, penHome: 5, penAway: 3, by: "s" });
+    assert.deepEqual(penaltyMatches(db, cup).map((m) => m.id), [t1!.legs[1]!.id], "penaltı yalnızca berabere biten eşleşmenin son maçında");
+    assert.ok(setCupPenalties(db, t1!.legs[1]!.id, [5, 3]));
     round = currentRound(db, cup)!;
     assert.ok(roundDone(round));
     const winners = round.ties.map((t) => t.outcome.winner!);
     assert.deepEqual(winners, [t1!.second, t2!.first]);
 
-    assert.ok(openKnockoutRound(db, cup.id, "final", nextRoundTies(winners), 1, "knockout"));
+    assert.ok(openKnockoutRound(db, cup.id, "final", nextRoundTies(winners), 1, "knockout", resume));
     cup = findCupById(db, cup.id)!;
     round = currentRound(db, cup)!;
     assert.equal(round.stage, "final");
     assert.equal(round.ties[0]!.legs.length, 1);
-    assert.equal(editableMatches(db, cup).length, 1, "yarı final sonuçları kilitli");
-    setCupMatchResult(db, round.ties[0]!.legs[0]!.id, { home: 0, away: 2, penHome: null, penAway: null, by: "s" });
+    assert.equal(cupRoundLabel(db, cupLeague(db, cup).id, 6), "FİNAL");
+    play(round.ties[0]!.legs[0]!.id, 0, 2);
     round = currentRound(db, cup)!;
     assert.equal(round.ties[0]!.outcome.winner, winners[1]);
     assert.ok(finishCup(db, cup.id, winners[1]!));
@@ -278,35 +322,47 @@ describe("kupa veritabanı ve akış", () => {
     cup = findCupById(db, cup.id)!;
     assert.equal(cup.status, "finished");
     assert.equal(cup.championTeamId, winners[1]);
-    assert.equal(editableMatches(db, cup).length, 0);
-    assert.equal(setCupMatchResult(db, round.ties[0]!.legs[0]!.id, { home: 1, away: 0, penHome: null, penAway: null, by: "s" }), false, "bitmiş kupada sonuç değişmez");
+    assert.equal(cupLeague(db, cup).status, "finished", "lig satırı kapanır, günlük paylaşım durur");
+    assert.equal(cupLeague(db, cup).nextPostAt, null);
+    assert.equal(setCupPenalties(db, t1!.legs[1]!.id, null), false, "bitmiş kupada penaltı değişmez");
+    assert.equal(findLeagueById(db, leagueId)!.status, "waiting", "asıl lige dokunulmaz");
   });
 });
 
 describe("kupa paneli", () => {
-  const base = { id: 1, guildId: "g", seasonId: 1, kind: "ucl" as const, channelId: null, currentMatchday: 0, liveGroupsMessageId: null, liveBracketMessageId: null, championTeamId: null, createdBy: "o", startedAt: null, finishedAt: null };
-  const state: CupCardState = { seasonNumber: 1, teams: [], activeLeagues: [], matchdays: 0, matchdayProgress: null, groupsDone: false, round: null, championName: null };
+  const base = { id: 1, guildId: "g", seasonId: 1, kind: "ucl" as const, leagueId: 5, liveGroupsMessageId: null, liveBracketMessageId: null, championTeamId: null, createdBy: "o", startedAt: null, finishedAt: null };
+  const league = {
+    fixtureChannelId: "", standingsChannelId: "", resultReviewChannelId: null, resultsChannelId: null, scheduleChannelId: null, dailyMatchesChannelId: null, announceChannelId: null,
+    nextPostAt: null, lastPostedRound: 0,
+  } as unknown as League;
+  const ready = { ...league, fixtureChannelId: "a", standingsChannelId: "b", resultReviewChannelId: "c", resultsChannelId: "d", scheduleChannelId: "e", dailyMatchesChannelId: "f" } as League;
+  const state: CupCardState = { seasonNumber: 1, league, teams: [], activeLeagues: [], matchdays: 0, dayProgress: null, groupsDone: false, round: null, penaltiesNeeded: 0, championName: null };
   const ids = (rows: ReturnType<typeof buildCupCardButtons>) => rows.flatMap((r) => r.toJSON().components.map((c) => c as { custom_id: string; disabled?: boolean }));
 
-  it("kurulumda kura ve başlat koşullar sağlanınca açılır", () => {
+  it("kurulumda kura ve başlat koşullar (takım, kura, zorunlu kanallar) sağlanınca açılır", () => {
     const f: CupFormat = { groupCount: 1, groupSize: 2, groupLegs: 1, advancePerGroup: 1, bestExtra: 0 };
     let b = ids(buildCupCardButtons({ ...base, status: "setup", format: null }, state));
-    assert.deepEqual(b.map((c) => c.custom_id), ["kupa:takim:1", "kupa:format:1", "kupa:kanal:1", "kupa:kura:1", "kupa:baslat:1"]);
-    assert.ok(b[3]!.disabled && b[4]!.disabled);
+    assert.deepEqual(b.map((c) => c.custom_id), ["kupa:takim:1", "kupa:format:1", "kupa:kanal:1:tablo", "kupa:kanal:1:mac", "kupa:kura:1", "kupa:baslat:1"]);
+    assert.ok(b[4]!.disabled && b[5]!.disabled);
     const teams = [{ id: 1, name: "A", groupNo: 1, leagueName: null }, { id: 2, name: "B", groupNo: 1, leagueName: null }];
-    b = ids(buildCupCardButtons({ ...base, status: "setup", format: { ...f, groupSize: 2, advancePerGroup: 1 }, channelId: "c" }, { ...state, teams }));
-    assert.ok(!b[3]!.disabled && !b[4]!.disabled);
-    b = ids(buildCupCardButtons({ ...base, status: "knockout", format: f }, { ...state, round: { stage: "final", done: 1, total: 1 } }));
-    assert.deepEqual(b.map((c) => c.custom_id), ["kupa:sonuc:1", "kupa:ilerle:1", "kupa:kanal:1", "kupa:yenile:1"]);
+    b = ids(buildCupCardButtons({ ...base, status: "setup", format: f }, { ...state, teams }));
+    assert.ok(!b[4]!.disabled && b[5]!.disabled, "kanallar eksikken başlatılamaz");
+    b = ids(buildCupCardButtons({ ...base, status: "setup", format: f }, { ...state, teams, league: ready }));
+    assert.ok(!b[5]!.disabled);
+    b = ids(buildCupCardButtons({ ...base, status: "knockout", format: f }, { ...state, league: ready, round: { stage: "final", done: 1, total: 1 } }));
+    assert.deepEqual(b.map((c) => c.custom_id), ["kupa:penalti:1", "kupa:ilerle:1", "kupa:simdi:1", "kupa:yenile:1", "kupa:kanal:1:tablo", "kupa:kanal:1:mac"]);
     assert.ok(!b[1]!.disabled);
+    assert.ok(b[2]!.disabled, "sıradaki gün yokken şimdi at kapalı");
   });
 
-  it("formlar Discord sınırları içinde (en fazla 5 alan); penaltı alanı yalnızca bitiren maçta", () => {
-    const modal = buildFormatModal({ ...base, status: "setup", format: null }).toJSON();
-    assert.equal(modal.components.length, 5);
-    const m = { id: 9, cupId: 1, stage: "qf" as const, groupNo: null, matchday: null, tieNo: 1, leg: 1, homeTeamId: 1, awayTeamId: 2, homeScore: null, awayScore: null, penHome: null, penAway: null, status: "scheduled" as const, resultMessageId: null };
-    assert.equal(buildResultModal(m, "A", "B", false).toJSON().components.length, 2);
-    assert.equal(buildResultModal({ ...m, leg: 2 }, "A", "B", true).toJSON().components.length, 3);
+  it("formlar Discord sınırları içinde (en fazla 5 alan)", () => {
+    assert.equal(buildFormatModal({ ...base, status: "setup", format: null }).toJSON().components.length, 5);
+    for (const g of Object.keys(CUP_CHANNEL_GROUPS) as Array<keyof typeof CUP_CHANNEL_GROUPS>) {
+      const n = buildCupChannelsModal({ ...base, status: "setup", format: null }, ready, g).toJSON().components.length;
+      assert.ok(n >= 1 && n <= 5, `${g}: ${n} alan`);
+    }
+    const m = { id: 9, cupId: 1, stage: "qf" as const, groupNo: null, round: 5, playRound: 5, tieNo: 1, leg: 2, homeTeamId: 1, awayTeamId: 2, homeScore: 1, awayScore: 1, penHome: null, penAway: null, status: "played" as const, unreported: false };
+    assert.equal(buildPenaltyModal(m, "A", "B").toJSON().components.length, 1);
   });
 });
 

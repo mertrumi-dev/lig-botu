@@ -84,7 +84,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         "📋 **Yetkili Listesi** — kimde hangi yetki var *(yalnızca ana yönetici)*",
         "📡 **Kanal Ayarla** — sunucu geneli kanallar: Genel (yetkili, log, ID, kurallar), ELO (kuyruk, maç, sonuç, liderlik) ve Ranked (lobi, maç, sonuç, liderlik) *(yalnızca ana yönetici)*. Maç, krallık, duyuru ve transfer kanalları her ligin kendi kartında (**Kanallar**).",
         "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, kanallarını ayarla, ligi başlat, kapat/arşivle *(yalnızca ana yönetici)*",
-        "🏆 **Kupa Ayarla** — UCL / UEL / UKL: takımları (hangi ligden), grupları, gruptan çıkanları ve kanalı ayarla, kura çek, başlat; sonuçları gir *(kurulum yalnızca ana yönetici, sonuç girişi yetkili)*",
+        "🏆 **Kupa Ayarla** — UCL / UEL / UKL: takımları (hangi ligden), grupları, gruptan çıkanları ve kupanın kanallarını ayarla, kura çek, başlat; maçlar ligdeki gibi kaptan bildirimiyle *(kurulum yalnızca ana yönetici, penaltı girişi yetkili)*",
         "📜 **Kural Kartı** — kurallar kanalındaki sabit kural kartını atar/yeniler *(yalnızca ana yönetici)*",
         `🛠️ **Zorunlu Transfer / Zorunlu Fesih** — sezon içinde de: oyuncuyu bir takıma zorla geçirir (takımı varsa önce feshedilir) ya da takımından çıkarır; transfer/fesih kanalına yansır *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         "⚡ **ELO:** **ELO Panellerini Kur** — ELO kuyruk mesajı ve ELO liderlik tablosu *(yalnızca ana yönetici)* · **ELO Ceza** — puan / kuyruk yasağı *(yetkili)* · **ELO Sezonunu Sıfırla** *(yalnızca ana yönetici)*",

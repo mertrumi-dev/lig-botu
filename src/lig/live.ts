@@ -5,6 +5,7 @@ import { AttachmentBuilder, TimestampStyles, time, type Guild } from "discord.js
 import { findLeagueById, setLiveStandingsMessageId, type League } from "../db/leagues.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
+import { refreshCupLive } from "../kupa/post.ts";
 import { disputeLines, standingsAttachment } from "./post.ts";
 import { TIEBREAK_NOTE } from "./standings.ts";
 
@@ -16,6 +17,12 @@ function liveText(ctx: AppContext, league: League, now: Date): string {
 /** Canlı tabloyu günceller (yoksa gönderip sabitler). Hata paylaşımı durdurmaz; dosya loguna yazılır. */
 export async function refreshLiveStandings(ctx: AppContext, guild: Guild, leagueId: number): Promise<void> {
   const league = findLeagueById(ctx.db, leagueId);
+  if (league?.cupId != null) {
+    // Kupa: canlı grup tablosu + eleme ağacı (kupanın tablo kanalında).
+    const warnings = await refreshCupLive(ctx, guild, league.cupId).catch((err: unknown) => [String(err)]);
+    if (warnings.length > 0) log.warn("Kupa canlı görselleri güncellenemedi", { leagueId, cupId: league.cupId, warnings });
+    return;
+  }
   if (!league || league.status !== "active" || league.lastPostedRound === 0) return;
   try {
     const channel = await guild.channels.fetch(league.standingsChannelId);

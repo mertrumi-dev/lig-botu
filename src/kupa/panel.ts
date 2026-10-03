@@ -1,8 +1,10 @@
-// Kupa yönetimi görünümleri (yetkili paneli → Kupa Ayarla): kupa listesi, kupa kartı, takım / format / kanal / sonuç formları.
+// Kupa yönetimi görünümleri (yetkili paneli → Kupa Ayarla): kupa listesi, kupa kartı, takım / format / kanal / penaltı formları.
 // Paneller tıklanan şeyler olduğu için yazılı kalır (görsel kuralının istisnası). Tek yerde üretilir.
+// Maç sonuçlarını kaptanlar ligdeki gibi bildirir (fikstür mesajındaki buton); yetkili onay kanalında onaylar.
 // customId'ler: kupa:panel | kupa:sec | kupa:takim:<id> | kupa:takimlig:<id> | kupa:takimsec:<id>:<lig|0> | kupa:format:<id>
-//               kupa:formatform:<id> | kupa:kanal:<id> | kupa:kanalform:<id> | kupa:kura:<id> | kupa:baslat:<id> | kupa:baslatonay:<id>
-//               kupa:sonuc:<id> | kupa:sonucsec:<id> | kupa:sonucform:<maç> | kupa:ilerle:<id> | kupa:ilerleonay:<id> | kupa:yenile:<id>
+//               kupa:formatform:<id> | kupa:kanal:<id>:<grup> | kupa:kanalform:<id>:<grup> | kupa:kura:<id> | kupa:baslat:<id>
+//               kupa:baslatonay:<id> | kupa:penalti:<id> | kupa:penaltisec:<id> | kupa:penaltiform:<maç> | kupa:ilerle:<id>
+//               kupa:ilerleonay:<id> | kupa:simdi:<id> | kupa:simdionay:<id> | kupa:yenile:<id>
 
 import {
   ActionRowBuilder,
@@ -13,14 +15,20 @@ import {
   EmbedBuilder,
   LabelBuilder,
   ModalBuilder,
+  PermissionFlagsBits,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
   TextInputBuilder,
   TextInputStyle,
-  channelMention,
+  TimestampStyles,
+  time,
 } from "discord.js";
 import type { Cup, CupMatch, CupStatus } from "../db/cups.ts";
+import type { League, LeagueChannelKey } from "../db/leagues.ts";
+import { LEAGUE_CHANNEL_SETTINGS } from "../lig/channels.ts";
 import { CUPS, CUP_KINDS, GROUP_COUNT_MAX, GROUP_SIZE_MAX, STAGE_LABEL, formatSummary, groupLetter, legsOf, teamsNeeded, type CupKind, type KnockoutStage } from "./format.ts";
+
+export type CupChannelGroup = "tablo" | "mac";
 
 export const KUPA_IDS = {
   panel: "kupa:panel",
@@ -30,16 +38,18 @@ export const KUPA_IDS = {
   teamsSelect: (id: number, leagueId: number) => `kupa:takimsec:${id}:${leagueId}`,
   format: (id: number) => `kupa:format:${id}`,
   formatForm: (id: number) => `kupa:formatform:${id}`,
-  channel: (id: number) => `kupa:kanal:${id}`,
-  channelForm: (id: number) => `kupa:kanalform:${id}`,
+  channels: (id: number, group: CupChannelGroup) => `kupa:kanal:${id}:${group}`,
+  channelsForm: (id: number, group: CupChannelGroup) => `kupa:kanalform:${id}:${group}`,
   draw: (id: number) => `kupa:kura:${id}`,
   start: (id: number) => `kupa:baslat:${id}`,
   startConfirm: (id: number) => `kupa:baslatonay:${id}`,
-  result: (id: number) => `kupa:sonuc:${id}`,
-  resultSelect: (id: number) => `kupa:sonucsec:${id}`,
-  resultForm: (matchId: number) => `kupa:sonucform:${matchId}`,
+  penalty: (id: number) => `kupa:penalti:${id}`,
+  penaltySelect: (id: number) => `kupa:penaltisec:${id}`,
+  penaltyForm: (matchId: number) => `kupa:penaltiform:${matchId}`,
   advance: (id: number) => `kupa:ilerle:${id}`,
   advanceConfirm: (id: number) => `kupa:ilerleonay:${id}`,
+  postNow: (id: number) => `kupa:simdi:${id}`,
+  postNowConfirm: (id: number) => `kupa:simdionay:${id}`,
   refresh: (id: number) => `kupa:yenile:${id}`,
 } as const;
 
@@ -49,11 +59,70 @@ export const KUPA_FIELDS = {
   legs: "rovans",
   advance: "cikan",
   bestExtra: "enIyi",
-  channel: "kanal",
-  home: "ev",
-  away: "dep",
   pens: "penalti",
 } as const;
+
+// ---------------------------------------------------------------- Kanallar
+
+export interface CupChannelSetting {
+  readonly key: LeagueChannelKey;
+  readonly label: string;
+  readonly description: string;
+  readonly needs: readonly bigint[];
+  readonly optional?: true;
+}
+
+const WITH_FILES = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles];
+const MANAGE = [...WITH_FILES, PermissionFlagsBits.ManageMessages];
+
+const fromLeague = (key: LeagueChannelKey): CupChannelSetting => {
+  const s = LEAGUE_CHANNEL_SETTINGS.find((x) => x.key === key)!;
+  return { key, label: s.label, description: s.description, needs: s.needs };
+};
+
+/** Her kupanın kendi kanalları (kullanıcı 2026-10-03). Maç kanalları ligdekiyle aynı işi görür. */
+export const CUP_CHANNEL_GROUPS: Record<CupChannelGroup, { readonly label: string; readonly settings: readonly CupChannelSetting[] }> = {
+  tablo: {
+    label: "Fikstür / Tablo Kanalları",
+    settings: [
+      { key: "fixtureChannelId", label: "Kupa fikstür kanalı", description: "Her gün 02:00'de o günün kupa maçları + Maç Sonucu Bildir butonu.", needs: WITH_FILES },
+      { key: "standingsChannelId", label: "Grup tablosu / eleme ağacı kanalı", description: "Canlı grup tablosu ve eleme ağacı (tek mesaj, her sonuçta güncellenir, sabitlenir).", needs: MANAGE },
+      { key: "announceChannelId", label: "Duyuru kanalı (isteğe bağlı)", description: "Şampiyon görseli; boşsa tablo kanalına.", needs: WITH_FILES, optional: true },
+    ],
+  },
+  mac: {
+    label: "Maç Kanalları",
+    settings: [fromLeague("resultReviewChannelId"), fromLeague("resultsChannelId"), fromLeague("scheduleChannelId"), fromLeague("dailyMatchesChannelId")],
+  },
+};
+
+const ALL_CHANNELS = [...CUP_CHANNEL_GROUPS.tablo.settings, ...CUP_CHANNEL_GROUPS.mac.settings];
+
+export const isCupChannelGroup = (raw: string | undefined): raw is CupChannelGroup => raw === "tablo" || raw === "mac";
+
+/** Kupanın ayarlanmamış zorunlu kanalları (kupa başlatılamaz). (saf) */
+export function missingCupChannels(league: Pick<League, LeagueChannelKey>): string[] {
+  return ALL_CHANNELS.filter((s) => !s.optional && !league[s.key]).map((s) => s.label);
+}
+
+/** Kanal formu: her ayar için kanal seçici; mevcut kanal seçili gelir; isteğe bağlılar boş bırakılabilir. */
+export function buildCupChannelsModal(cup: Cup, league: League, group: CupChannelGroup): ModalBuilder {
+  const modal = new ModalBuilder().setCustomId(KUPA_IDS.channelsForm(cup.id, group)).setTitle(`${CUPS[cup.kind].short} — ${CUP_CHANNEL_GROUPS[group].label}`.slice(0, 45));
+  for (const s of CUP_CHANNEL_GROUPS[group].settings) {
+    const select = new ChannelSelectMenuBuilder().setCustomId(s.key).setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);
+    const current = league[s.key];
+    if (current) select.setDefaultChannels(current);
+    if (s.optional) select.setRequired(false);
+    modal.addLabelComponents(new LabelBuilder().setLabel(s.label.slice(0, 45)).setDescription(s.description.slice(0, 100)).setChannelSelectMenuComponent(select));
+  }
+  return modal;
+}
+
+function channelsLine(league: League): string {
+  const set = ALL_CHANNELS.filter((s) => league[s.key]).length;
+  const missing = missingCupChannels(league);
+  return missing.length === 0 ? `✅ ${set} kanal ayarlı` : `⚠️ eksik: ${missing.join(", ")}`;
+}
 
 /** Lig yönetimiyle aynı altın renk (lig yönetimi istisnası; ui.ts). */
 const CUP_COLOR = 0xf1c40f;
@@ -111,15 +180,20 @@ export interface CupCardTeam {
 
 export interface CupCardState {
   readonly seasonNumber: number;
+  /** Maç motoru lig satırı: kanallar, paylaşılan son gün, sıradaki paylaşım */
+  readonly league: League;
   readonly teams: readonly CupCardTeam[];
   /** Sezonda bitmemiş ligler (kurulumda uyarı) */
   readonly activeLeagues: readonly string[];
-  /** Grup aşaması: toplam maç günü ve güncel maç gününde girilen / toplam maç */
+  /** Grup aşamasının toplam maç günü */
   readonly matchdays: number;
-  readonly matchdayProgress: { readonly played: number; readonly total: number } | null;
+  /** Paylaşılan son günün maçlarından sonuçlanan / toplam */
+  readonly dayProgress: { readonly decided: number; readonly total: number } | null;
   readonly groupsDone: boolean;
   /** Eleme: güncel tur, biten eşleşme / toplam */
   readonly round: { readonly stage: KnockoutStage; readonly done: number; readonly total: number } | null;
+  /** Penaltı girilmesi gereken eşleşme sayısı */
+  readonly penaltiesNeeded: number;
   readonly championName: string | null;
 }
 
@@ -135,9 +209,13 @@ export function buildCupCard(cup: Cup, s: CupCardState): EmbedBuilder {
   const lines = [
     `**Durum:** ${CUP_STATUS_LABEL[cup.status]}${statusDetail(cup, s)}`,
     `**Format:** ${f ? formatSummary(f) : "⚠️ ayarlanmadı (**Format**)"}`,
-    `**Kanal:** ${cup.channelId ? channelMention(cup.channelId) : "⚠️ ayarlanmadı (**Kanal**)"}`,
+    `**Kanallar:** ${channelsLine(s.league)}`,
     `**Takım:** ${s.teams.length}${needed !== null ? ` / ${needed}` : ""}${cup.status === "setup" ? (drawn ? " · 🎲 kura çekildi" : " · kura çekilmedi") : ""}`,
   ];
+  if (s.league.nextPostAt && cup.status !== "setup" && cup.status !== "finished") {
+    lines.push(`**Sıradaki gün:** ${time(new Date(s.league.nextPostAt), TimestampStyles.LongDateTime)}`);
+  }
+  if (s.penaltiesNeeded > 0) lines.push(`⚠️ **${s.penaltiesNeeded}** eşleşme toplamda berabere bitti → **Penaltı Gir**`);
   if (cup.status === "setup" && s.activeLeagues.length > 0) {
     lines.push(`⚠️ Sezonda devam eden lig var: ${s.activeLeagues.join(", ")}. Kupalar normalde ligler bitince başlar.`);
   }
@@ -165,22 +243,36 @@ export function buildCupCard(cup: Cup, s: CupCardState): EmbedBuilder {
 }
 
 function statusDetail(cup: Cup, s: CupCardState): string {
+  const p = s.dayProgress;
+  const progress = p ? ` (${p.decided}/${p.total} maç sonuçlandı)` : "";
   if (cup.status === "group") {
-    const p = s.matchdayProgress;
-    if (s.groupsDone) return " · tüm grup maçları oynandı → **Eleme Kurasını Çek**";
-    return ` · ${cup.currentMatchday}/${s.matchdays}. maç günü${p ? ` (${p.played}/${p.total} maç girildi)` : ""}`;
+    if (s.groupsDone) return " · tüm grup maçları sonuçlandı → **Eleme Kurasını Çek**";
+    const day = s.league.lastPostedRound;
+    return day === 0 ? ` · ${s.matchdays} maç günü; 1. maç günü sıradaki paylaşımda atılır` : ` · ${Math.min(day, s.matchdays)}/${s.matchdays}. maç günü${progress}`;
   }
   if (cup.status === "knockout" && s.round) {
     const done = s.round.done === s.round.total;
     const next = s.round.stage === "final" ? "**Kupayı Bitir**" : "**Sonraki Turu Başlat**";
-    return ` · ${STAGE_LABEL[s.round.stage]} (${s.round.done}/${s.round.total} eşleşme bitti)${done ? ` → ${next}` : ""}`;
+    return ` · ${STAGE_LABEL[s.round.stage]} (${s.round.done}/${s.round.total} eşleşme bitti)${done ? ` → ${next}` : progress}`;
   }
   if (cup.status === "finished") return s.championName ? ` · 🏆 Şampiyon: **${s.championName}**` : "";
   return "";
 }
 
+function channelButtons(cup: Cup): ButtonBuilder[] {
+  return (Object.keys(CUP_CHANNEL_GROUPS) as CupChannelGroup[]).map((g) =>
+    new ButtonBuilder().setCustomId(KUPA_IDS.channels(cup.id, g)).setLabel(CUP_CHANNEL_GROUPS[g].label).setEmoji("📡").setStyle(ButtonStyle.Secondary),
+  );
+}
+
 export function buildCupCardButtons(cup: Cup, s: CupCardState): ActionRowBuilder<ButtonBuilder>[] {
   const refresh = new ButtonBuilder().setCustomId(KUPA_IDS.refresh(cup.id)).setLabel("Görselleri Yenile").setEmoji("🔄").setStyle(ButtonStyle.Secondary);
+  const postNow = new ButtonBuilder()
+    .setCustomId(KUPA_IDS.postNow(cup.id))
+    .setLabel("Sıradaki Günü Şimdi At")
+    .setEmoji("⏩")
+    .setStyle(ButtonStyle.Secondary)
+    .setDisabled(!s.league.nextPostAt);
   if (cup.status === "setup") {
     const f = cup.format;
     const countOk = f !== null && s.teams.length === teamsNeeded(f);
@@ -189,22 +281,27 @@ export function buildCupCardButtons(cup: Cup, s: CupCardState): ActionRowBuilder
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(KUPA_IDS.teams(cup.id)).setLabel("Takım Seç").setEmoji("👥").setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId(KUPA_IDS.format(cup.id)).setLabel("Format").setEmoji("📐").setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(KUPA_IDS.channel(cup.id)).setLabel("Kanal").setEmoji("📡").setStyle(ButtonStyle.Secondary),
+        ...channelButtons(cup),
       ),
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(KUPA_IDS.draw(cup.id)).setLabel(drawn ? "Kurayı Yeniden Çek" : "Kura Çek").setEmoji("🎲").setStyle(ButtonStyle.Secondary).setDisabled(!countOk),
-        new ButtonBuilder().setCustomId(KUPA_IDS.start(cup.id)).setLabel("Kupayı Başlat").setEmoji("▶️").setStyle(ButtonStyle.Success).setDisabled(!drawn || !cup.channelId),
+        new ButtonBuilder()
+          .setCustomId(KUPA_IDS.start(cup.id))
+          .setLabel("Kupayı Başlat")
+          .setEmoji("▶️")
+          .setStyle(ButtonStyle.Success)
+          .setDisabled(!drawn || missingCupChannels(s.league).length > 0),
       ),
     ];
   }
   if (cup.status === "group") {
     return [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(KUPA_IDS.result(cup.id)).setLabel("Sonuç Gir").setEmoji("📝").setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId(KUPA_IDS.advance(cup.id)).setLabel("Eleme Kurasını Çek").setEmoji("🎲").setStyle(ButtonStyle.Success).setDisabled(!s.groupsDone),
-        new ButtonBuilder().setCustomId(KUPA_IDS.channel(cup.id)).setLabel("Kanal").setEmoji("📡").setStyle(ButtonStyle.Secondary),
+        postNow,
         refresh,
       ),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(...channelButtons(cup)),
     ];
   }
   if (cup.status === "knockout") {
@@ -212,16 +309,17 @@ export function buildCupCardButtons(cup: Cup, s: CupCardState): ActionRowBuilder
     const final = s.round?.stage === "final";
     return [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(KUPA_IDS.result(cup.id)).setLabel("Sonuç Gir").setEmoji("📝").setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(KUPA_IDS.penalty(cup.id)).setLabel("Penaltı Gir").setEmoji("🥅").setStyle(ButtonStyle.Primary).setDisabled(s.penaltiesNeeded === 0 && !done),
         new ButtonBuilder()
           .setCustomId(KUPA_IDS.advance(cup.id))
           .setLabel(final ? "Kupayı Bitir" : "Sonraki Turu Başlat")
           .setEmoji(final ? "🏆" : "⏭️")
           .setStyle(ButtonStyle.Success)
           .setDisabled(!done),
-        new ButtonBuilder().setCustomId(KUPA_IDS.channel(cup.id)).setLabel("Kanal").setEmoji("📡").setStyle(ButtonStyle.Secondary),
+        postNow,
         refresh,
       ),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(...channelButtons(cup)),
     ];
   }
   return [new ActionRowBuilder<ButtonBuilder>().addComponents(refresh)];
@@ -314,72 +412,40 @@ export function buildFormatModal(cup: Cup): ModalBuilder {
     );
 }
 
-export function buildChannelModal(cup: Cup): ModalBuilder {
-  const select = new ChannelSelectMenuBuilder().setCustomId(KUPA_FIELDS.channel).setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1);
-  if (cup.channelId) select.setDefaultChannels(cup.channelId);
-  return new ModalBuilder()
-    .setCustomId(KUPA_IDS.channelForm(cup.id))
-    .setTitle(`${CUPS[cup.kind].short} — Kanal`)
-    .addLabelComponents(
-      new LabelBuilder().setLabel("Kupa kanalı").setDescription("Grup tabloları, fikstürler, sonuçlar, eleme ağacı ve şampiyon görseli buraya düşer.").setChannelSelectMenuComponent(select),
-    );
+// ---------------------------------------------------------------- Penaltı girişi
+
+/** Eşleşmeyi bitiren maçın kısa adı: "Çeyrek Final rövanş · A - B (toplam 3-3)". */
+export function penaltyLabel(m: CupMatch, names: ReadonlyMap<number, string>, agg: string): string {
+  const stage = m.stage === "group" ? "Grup" : `${STAGE_LABEL[m.stage]}${legsOf(m.stage) === 2 ? " rövanş" : ""}`;
+  return `${stage} · ${names.get(m.homeTeamId) ?? "?"} - ${names.get(m.awayTeamId) ?? "?"} (${agg})`.slice(0, 100);
 }
 
-// ---------------------------------------------------------------- Sonuç girişi
-
-export function matchLabel(m: CupMatch, names: ReadonlyMap<number, string>): string {
-  const where = m.stage === "group" ? `${groupLetter(m.groupNo ?? 1)} · ${m.matchday}. gün` : `${STAGE_LABEL[m.stage]} ${legsOf(m.stage) === 2 ? (m.leg === 1 ? "1. maç" : "rövanş") : ""}`.trim();
-  const score = m.status === "played" ? ` (${m.homeScore}-${m.awayScore})` : "";
-  return `${where} · ${names.get(m.homeTeamId) ?? "?"} - ${names.get(m.awayTeamId) ?? "?"}${score}`.slice(0, 100);
-}
-
-export function buildResultPicker(cup: Cup, matches: readonly CupMatch[], names: ReadonlyMap<number, string>) {
-  const shown = matches.slice(0, 25);
+export function buildPenaltyPicker(cup: Cup, options: ReadonlyArray<{ match: CupMatch; label: string }>) {
   const embed = new EmbedBuilder()
     .setColor(CUP_COLOR)
-    .setTitle(`📝 ${cupTitle(cup.kind)} — Sonuç Gir`)
-    .setDescription(
-      [
-        "Maçı seç; skoru gir. Girilmiş bir maç yeniden seçilirse sonuç düzeltilir (kanaldaki görsel de güncellenir).",
-        matches.length > shown.length ? `Listede ilk 25 maç var (${matches.length} maç); önce girilmemişler.` : "",
-      ]
-        .filter(Boolean)
-        .join("\n"),
-    )
+    .setTitle(`🥅 ${cupTitle(cup.kind)} — Penaltı Gir`)
+    .setDescription("Toplam skoru berabere biten eşleşmeler. Maçı seç, penaltı skorunu gir (ev - deplasman, eşit olamaz). Yazılmış penaltı yeniden seçilerek düzeltilir; boş bırakılırsa silinir.")
     .setFooter({ text: "TYL Lig Botu · Kupa" });
-  if (shown.length === 0) return { embeds: [embed.setDescription("Şu an sonuç girilecek maç yok.")], components: [] };
+  if (options.length === 0) return { embeds: [embed.setDescription("Şu an penaltı gerektiren eşleşme yok. Eşleşmenin bütün maçları onaylanınca ve toplam berabere kalınca burada görünür.")], components: [] };
   const select = new StringSelectMenuBuilder()
-    .setCustomId(KUPA_IDS.resultSelect(cup.id))
+    .setCustomId(KUPA_IDS.penaltySelect(cup.id))
     .setPlaceholder("Maç seç")
     .addOptions(
-      shown.map((m) =>
+      options.slice(0, 25).map((o) =>
         new StringSelectMenuOptionBuilder()
-          .setValue(String(m.id))
-          .setLabel(matchLabel(m, names))
-          .setDescription(m.status === "played" ? "✅ girildi · düzeltmek için seç" : "⏳ sonuç bekliyor"),
+          .setValue(String(o.match.id))
+          .setLabel(o.label)
+          .setDescription(o.match.penHome !== null && o.match.penAway !== null ? `✅ penaltı ${o.match.penHome}-${o.match.penAway} · düzeltmek için seç` : "⏳ penaltı bekliyor"),
       ),
     );
   return { embeds: [embed], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select)] };
 }
 
-/** Skor formu. Penaltı alanı yalnızca eşleşmeyi bitiren eleme maçında (toplam eşitse zorunlu). */
-export function buildResultModal(m: CupMatch, homeName: string, awayName: string, decidingLeg: boolean): ModalBuilder {
-  const modal = new ModalBuilder()
-    .setCustomId(KUPA_IDS.resultForm(m.id))
+export function buildPenaltyModal(m: CupMatch, homeName: string, awayName: string): ModalBuilder {
+  const pens = new TextInputBuilder().setCustomId(KUPA_FIELDS.pens).setStyle(TextInputStyle.Short).setMaxLength(5).setPlaceholder("örn. 4-3").setRequired(false);
+  if (m.penHome !== null && m.penAway !== null) pens.setValue(`${m.penHome}-${m.penAway}`);
+  return new ModalBuilder()
+    .setCustomId(KUPA_IDS.penaltyForm(m.id))
     .setTitle(`${homeName} - ${awayName}`.slice(0, 45))
-    .addLabelComponents(
-      new LabelBuilder().setLabel(`${homeName} golü`.slice(0, 45)).setTextInputComponent(numberInput(KUPA_FIELDS.home, m.homeScore, "0")),
-      new LabelBuilder().setLabel(`${awayName} golü`.slice(0, 45)).setTextInputComponent(numberInput(KUPA_FIELDS.away, m.awayScore, "0")),
-    );
-  if (decidingLeg) {
-    const pens = new TextInputBuilder().setCustomId(KUPA_FIELDS.pens).setStyle(TextInputStyle.Short).setMaxLength(5).setPlaceholder("örn. 4-3").setRequired(false);
-    if (m.penHome !== null && m.penAway !== null) pens.setValue(`${m.penHome}-${m.penAway}`);
-    modal.addLabelComponents(
-      new LabelBuilder()
-        .setLabel("Penaltılar (ev - deplasman)")
-        .setDescription(m.stage === "final" ? "Yalnızca maç berabere bittiyse" : "Yalnızca toplam skor berabereyse")
-        .setTextInputComponent(pens),
-    );
-  }
-  return modal;
+    .addLabelComponents(new LabelBuilder().setLabel(`Penaltılar (${homeName} - ${awayName})`.slice(0, 45)).setDescription("Boş bırakılırsa yazılı penaltı silinir").setTextInputComponent(pens));
 }

@@ -1,10 +1,15 @@
 // Kupalar (UCL / UEL / UKL), kupa takımları ve kupa maçları. Tekillik veritabanı kısıtlarıyla:
 //   - sezonda her kupa türünden bir tane (cups UNIQUE (season_id, kind))
 //   - takım sezonda tek kupada (cup_teams UNIQUE (season_id, team_id))
+// Her kupanın arkasında bir lig satırı (leagues.cup_id) vardır: maçlar matches tablosunda, ligdeki gibi oynanır (günlük paylaşım,
+// saat ayarlama, kaptan bildirimi, yetkili onayı). Kupaya özel bilgi cup_match_info'da.
 // Durum geçişleri koşullu UPDATE ile yapılır; çift tıklamada ikinci çağrı false döner.
 
 import type { CupFormat, CupKind, CupStage, GroupFixture, KnockoutStage, Tie } from "../kupa/format.ts";
+import { CUPS } from "../kupa/format.ts";
 import type { Database } from "./index.ts";
+import { findLeagueById, type League } from "./leagues.ts";
+import type { MatchStatus } from "./matches.ts";
 
 export type CupStatus = "setup" | "group" | "knockout" | "finished";
 
@@ -16,8 +21,8 @@ export interface Cup {
   readonly status: CupStatus;
   /** Format henüz girilmediyse null */
   readonly format: CupFormat | null;
-  readonly channelId: string | null;
-  readonly currentMatchday: number;
+  /** Maç motoru lig satırı (kanallar, günlük paylaşım) */
+  readonly leagueId: number;
   readonly liveGroupsMessageId: string | null;
   readonly liveBracketMessageId: string | null;
   readonly championTeamId: number | null;
@@ -37,8 +42,7 @@ interface CupRow {
   group_legs: number;
   advance_per_group: number | null;
   best_extra: number;
-  channel_id: string | null;
-  current_matchday: number;
+  league_id: number;
   live_groups_message_id: string | null;
   live_bracket_message_id: string | null;
   champion_team_id: number | null;
@@ -48,8 +52,9 @@ interface CupRow {
 }
 
 const CUP_COLUMNS =
-  "id, guild_id, season_id, kind, status, group_count, group_size, group_legs, advance_per_group, best_extra, channel_id, current_matchday, " +
-  "live_groups_message_id, live_bracket_message_id, champion_team_id, created_by, started_at, finished_at";
+  "c.id, c.guild_id, c.season_id, c.kind, c.status, c.group_count, c.group_size, c.group_legs, c.advance_per_group, c.best_extra, l.id AS league_id, " +
+  "c.live_groups_message_id, c.live_bracket_message_id, c.champion_team_id, c.created_by, c.started_at, c.finished_at";
+const CUP_FROM = "cups c JOIN leagues l ON l.cup_id = c.id";
 
 function toCup(r: CupRow): Cup {
   const format: CupFormat | null =
@@ -63,8 +68,7 @@ function toCup(r: CupRow): Cup {
     kind: r.kind,
     status: r.status,
     format,
-    channelId: r.channel_id,
-    currentMatchday: r.current_matchday,
+    leagueId: r.league_id,
     liveGroupsMessageId: r.live_groups_message_id,
     liveBracketMessageId: r.live_bracket_message_id,
     championTeamId: r.champion_team_id,
@@ -77,19 +81,35 @@ function toCup(r: CupRow): Cup {
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
 export function findCupById(db: Database, id: number): Cup | null {
-  const row = db.prepare(`SELECT ${CUP_COLUMNS} FROM cups WHERE id = ?`).get(id) as CupRow | undefined;
+  const row = db.prepare(`SELECT ${CUP_COLUMNS} FROM ${CUP_FROM} WHERE c.id = ?`).get(id) as CupRow | undefined;
   return row ? toCup(row) : null;
 }
 
 export function listCups(db: Database, seasonId: number): Cup[] {
-  return (db.prepare(`SELECT ${CUP_COLUMNS} FROM cups WHERE season_id = ? ORDER BY id`).all(seasonId) as unknown as CupRow[]).map(toCup);
+  return (db.prepare(`SELECT ${CUP_COLUMNS} FROM ${CUP_FROM} WHERE c.season_id = ? ORDER BY c.id`).all(seasonId) as unknown as CupRow[]).map(toCup);
 }
 
-/** Sezonun o türdeki kupası; yoksa oluşturur (kurulum aşamasında). */
+/** Kupanın maç motoru lig satırı (kanallar burada). */
+export function cupLeague(db: Database, cup: Pick<Cup, "leagueId">): League {
+  return findLeagueById(db, cup.leagueId)!;
+}
+
+/** Sezonun o türdeki kupası; yoksa (lig satırıyla birlikte) oluşturur. Lig satırı kanallar için baştan vardır ('waiting'). */
 export function getOrCreateCup(db: Database, input: { guildId: string; seasonId: number; kind: CupKind; createdBy: string }): Cup {
-  db.prepare("INSERT OR IGNORE INTO cups (guild_id, season_id, kind, created_by) VALUES (?, ?, ?, ?)").run(input.guildId, input.seasonId, input.kind, input.createdBy);
-  const row = db.prepare(`SELECT ${CUP_COLUMNS} FROM cups WHERE season_id = ? AND kind = ?`).get(input.seasonId, input.kind) as unknown as CupRow;
-  return toCup(row);
+  db.exec("BEGIN");
+  try {
+    db.prepare("INSERT OR IGNORE INTO cups (guild_id, season_id, kind, created_by) VALUES (?, ?, ?, ?)").run(input.guildId, input.seasonId, input.kind, input.createdBy);
+    const { id } = db.prepare("SELECT id FROM cups WHERE season_id = ? AND kind = ?").get(input.seasonId, input.kind) as { id: number };
+    db.prepare(
+      `INSERT INTO leagues (guild_id, season_id, name, name_key, team_count, fixture_channel_id, standings_channel_id, status, created_by, cup_id)
+       SELECT ?, ?, ?, ?, 0, '', '', 'waiting', ?, ? WHERE NOT EXISTS (SELECT 1 FROM leagues WHERE cup_id = ?)`,
+    ).run(input.guildId, input.seasonId, CUPS[input.kind].name, `kupa:${input.kind}`, input.createdBy, id, id);
+    db.exec("COMMIT");
+    return findCupById(db, id)!;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 /** Format değişince kura sıfırlanır (gruplar yeni formata göre yeniden çekilmeli). Yalnızca kurulumda. */
@@ -109,10 +129,6 @@ export function setCupFormat(db: Database, id: number, f: CupFormat): boolean {
     db.exec("ROLLBACK");
     throw err;
   }
-}
-
-export function setCupChannel(db: Database, id: number, channelId: string): boolean {
-  return db.prepare(`UPDATE cups SET channel_id = ?, updated_at = ${NOW} WHERE id = ? AND status != 'finished'`).run(channelId, id).changes > 0;
 }
 
 export function setLiveGroupsMessageId(db: Database, id: number, messageId: string): void {
@@ -217,12 +233,15 @@ export function cupGroups(db: Database, cupId: number): Map<number, number[]> {
 
 // ---------------------------------------------------------------- Maçlar
 
+/** Kupa maçı: matches satırı + kupa bilgisi. Skorlar yalnızca sonuçlanmış (played / forfeit) maçta dolu. */
 export interface CupMatch {
   readonly id: number;
   readonly cupId: number;
   readonly stage: CupStage;
   readonly groupNo: number | null;
-  readonly matchday: number | null;
+  /** Grup maç günü (= hafta); elemede de günlük sırası */
+  readonly round: number;
+  readonly playRound: number;
   readonly tieNo: number | null;
   readonly leg: number;
   readonly homeTeamId: number;
@@ -231,8 +250,8 @@ export interface CupMatch {
   readonly awayScore: number | null;
   readonly penHome: number | null;
   readonly penAway: number | null;
-  readonly status: "scheduled" | "played";
-  readonly resultMessageId: string | null;
+  readonly status: MatchStatus;
+  readonly unreported: boolean;
 }
 
 interface MatchRow {
@@ -240,7 +259,8 @@ interface MatchRow {
   cup_id: number;
   stage: CupStage;
   group_no: number | null;
-  matchday: number | null;
+  round: number;
+  play_round: number | null;
   tie_no: number | null;
   leg: number;
   home_team_id: number;
@@ -249,56 +269,79 @@ interface MatchRow {
   away_score: number | null;
   pen_home: number | null;
   pen_away: number | null;
-  status: "scheduled" | "played";
-  result_message_id: string | null;
+  status: MatchStatus;
+  unreported: number;
 }
 
-const MATCH_COLUMNS =
-  "id, cup_id, stage, group_no, matchday, tie_no, leg, home_team_id, away_team_id, home_score, away_score, pen_home, pen_away, status, result_message_id";
+const MATCH_SELECT = `SELECT m.id, i.cup_id, i.stage, i.group_no, m.round, m.play_round, i.tie_no, i.leg, m.home_team_id, m.away_team_id,
+  m.home_score, m.away_score, i.pen_home, i.pen_away, m.status, m.unreported
+  FROM cup_match_info i JOIN matches m ON m.id = i.match_id`;
+
+/** Sonuçlanmış maç: puan tablosu / eşleşme hesabına girer. */
+export const isDecided = (m: Pick<CupMatch, "status" | "homeScore" | "awayScore">) => (m.status === "played" || m.status === "forfeit") && m.homeScore !== null && m.awayScore !== null;
 
 function toMatch(r: MatchRow): CupMatch {
+  const decided = (r.status === "played" || r.status === "forfeit") && r.home_score !== null && r.away_score !== null;
   return {
     id: r.id,
     cupId: r.cup_id,
     stage: r.stage,
     groupNo: r.group_no,
-    matchday: r.matchday,
+    round: r.round,
+    playRound: r.play_round ?? r.round,
     tieNo: r.tie_no,
     leg: r.leg,
     homeTeamId: r.home_team_id,
     awayTeamId: r.away_team_id,
-    homeScore: r.home_score,
-    awayScore: r.away_score,
+    homeScore: decided ? r.home_score : null,
+    awayScore: decided ? r.away_score : null,
     penHome: r.pen_home,
     penAway: r.pen_away,
     status: r.status,
-    resultMessageId: r.result_message_id,
+    unreported: r.unreported === 1,
   };
 }
 
 export function listCupMatches(db: Database, cupId: number, stage?: CupStage): CupMatch[] {
   const rows = stage
-    ? db.prepare(`SELECT ${MATCH_COLUMNS} FROM cup_matches WHERE cup_id = ? AND stage = ? ORDER BY matchday, group_no, tie_no, leg, id`).all(cupId, stage)
-    : db.prepare(`SELECT ${MATCH_COLUMNS} FROM cup_matches WHERE cup_id = ? ORDER BY id`).all(cupId);
+    ? db.prepare(`${MATCH_SELECT} WHERE i.cup_id = ? AND i.stage = ? ORDER BY m.round, i.group_no, i.tie_no, i.leg, m.id`).all(cupId, stage)
+    : db.prepare(`${MATCH_SELECT} WHERE i.cup_id = ? ORDER BY m.round, i.group_no, i.tie_no, m.id`).all(cupId);
   return (rows as unknown as MatchRow[]).map(toMatch);
 }
 
-export function findCupMatchById(db: Database, id: number): CupMatch | null {
-  const row = db.prepare(`SELECT ${MATCH_COLUMNS} FROM cup_matches WHERE id = ?`).get(id) as MatchRow | undefined;
+export function findCupMatchById(db: Database, matchId: number): CupMatch | null {
+  const row = db.prepare(`${MATCH_SELECT} WHERE m.id = ?`).get(matchId) as MatchRow | undefined;
   return row ? toMatch(row) : null;
 }
 
-/** Kupayı başlatır: grup fikstürü yazılır, durum 'group', 1. maç günü. Yalnızca kurulumdaki kupada (çift tıklamada false). */
-export function startCup(db: Database, cupId: number, fixtures: readonly GroupFixture[]): boolean {
+const INSERT_CUP_MATCH = "INSERT INTO matches (league_id, round, half, home_team_id, away_team_id) VALUES (?, ?, ?, ?, ?)";
+const INSERT_INFO = "INSERT INTO cup_match_info (match_id, cup_id, stage, group_no, tie_no, leg) VALUES (?, ?, ?, ?, ?, ?)";
+
+/**
+ * Kupayı başlatır: grup fikstürü maç olarak yazılır (hafta = maç günü), kupa 'group', lig satırı 'active' ve ilk paylaşım
+ * zamanı ayarlanır (02:00 döngüsü 1. maç gününü atar). Yalnızca kurulumdaki kupada (çift tıklamada false).
+ */
+export function startCup(db: Database, cupId: number, fixtures: readonly GroupFixture[], teamCount: number, firstPostAt: Date): boolean {
   db.exec("BEGIN");
   try {
-    const r = db.prepare(`UPDATE cups SET status = 'group', current_matchday = 1, started_at = ${NOW}, updated_at = ${NOW} WHERE id = ? AND status = 'setup'`).run(cupId);
+    const r = db.prepare(`UPDATE cups SET status = 'group', started_at = ${NOW}, updated_at = ${NOW} WHERE id = ? AND status = 'setup'`).run(cupId);
     if (r.changes === 0) {
       db.exec("ROLLBACK");
       return false;
     }
-    const insert = db.prepare("INSERT INTO cup_matches (cup_id, stage, group_no, matchday, home_team_id, away_team_id) VALUES (?, 'group', ?, ?, ?, ?)");
-    for (const f of fixtures) insert.run(cupId, f.groupNo, f.matchday, f.home, f.away);
+    const league = db
+      .prepare(
+        `UPDATE leagues SET status = 'active', team_count = ?, started_at = ${NOW}, next_post_at = ?, last_posted_round = 0, updated_at = ${NOW}
+         WHERE cup_id = ? AND status = 'waiting' RETURNING id`,
+      )
+      .get(teamCount, firstPostAt.toISOString(), cupId) as { id: number } | undefined;
+    if (!league) throw new Error(`Kupa lig satırı bulunamadı ya da başlamış: ${cupId}`);
+    const insert = db.prepare(INSERT_CUP_MATCH);
+    const info = db.prepare(INSERT_INFO);
+    for (const f of fixtures) {
+      const id = Number(insert.run(league.id, f.matchday, f.half, f.home, f.away).lastInsertRowid);
+      info.run(id, cupId, "group", f.groupNo, null, 1);
+    }
     db.exec("COMMIT");
     return true;
   } catch (err) {
@@ -307,29 +350,38 @@ export function startCup(db: Database, cupId: number, fixtures: readonly GroupFi
   }
 }
 
-/** Sıradaki grup maç gününe geçer (yalnızca beklenen günden; çift çağrıda false). */
-export function advanceMatchday(db: Database, cupId: number, from: number): boolean {
-  return db.prepare(`UPDATE cups SET current_matchday = ?, updated_at = ${NOW} WHERE id = ? AND status = 'group' AND current_matchday = ?`).run(from + 1, cupId, from).changes > 0;
-}
-
 /**
- * Bir eleme turunu açar: eşleşmeler yazılır (rövanşlıda iki maç: 1. maç `first`'ün, rövanş `second`'ın evinde).
+ * Bir eleme turunu açar: eşleşmeler maç olarak yazılır, kupanın son gününden sonraki günlere (1. maç bir gün, rövanş ertesi gün;
+ * 1. maç `first`'ün, rövanş `second`'ın evinde). Günlük paylaşım durmuşsa (grup/tur bitmiş) `nextPostAt`'ten devam eder.
  * `expectStatus` beklenen kupa durumu (gruptan ilk tura geçişte 'group'); tur zaten açıksa false.
  */
-export function openKnockoutRound(db: Database, cupId: number, stage: KnockoutStage, ties: readonly Tie[], legs: 1 | 2, expectStatus: "group" | "knockout"): boolean {
+export function openKnockoutRound(
+  db: Database,
+  cupId: number,
+  stage: KnockoutStage,
+  ties: readonly Tie[],
+  legs: 1 | 2,
+  expectStatus: "group" | "knockout",
+  nextPostAt: Date,
+): boolean {
   db.exec("BEGIN");
   try {
-    const exists = db.prepare("SELECT 1 FROM cup_matches WHERE cup_id = ? AND stage = ? LIMIT 1").get(cupId, stage);
+    const exists = db.prepare("SELECT 1 FROM cup_match_info WHERE cup_id = ? AND stage = ? LIMIT 1").get(cupId, stage);
     const r = exists ? { changes: 0 } : db.prepare(`UPDATE cups SET status = 'knockout', updated_at = ${NOW} WHERE id = ? AND status = ?`).run(cupId, expectStatus);
     if (r.changes === 0) {
       db.exec("ROLLBACK");
       return false;
     }
-    const insert = db.prepare("INSERT INTO cup_matches (cup_id, stage, tie_no, leg, home_team_id, away_team_id) VALUES (?, ?, ?, ?, ?, ?)");
+    const league = db.prepare("SELECT id FROM leagues WHERE cup_id = ? AND status = 'active'").get(cupId) as { id: number } | undefined;
+    if (!league) throw new Error(`Kupa lig satırı aktif değil: ${cupId}`);
+    const base = (db.prepare("SELECT COALESCE(MAX(round), 0) AS r FROM matches WHERE league_id = ?").get(league.id) as { r: number }).r;
+    const insert = db.prepare(INSERT_CUP_MATCH);
+    const info = db.prepare(INSERT_INFO);
     for (const t of ties) {
-      insert.run(cupId, stage, t.tieNo, 1, t.first, t.second);
-      if (legs === 2) insert.run(cupId, stage, t.tieNo, 2, t.second, t.first);
+      info.run(Number(insert.run(league.id, base + 1, 2, t.first, t.second).lastInsertRowid), cupId, stage, null, t.tieNo, 1);
+      if (legs === 2) info.run(Number(insert.run(league.id, base + 2, 2, t.second, t.first).lastInsertRowid), cupId, stage, null, t.tieNo, 2);
     }
+    db.prepare(`UPDATE leagues SET next_post_at = COALESCE(next_post_at, ?), updated_at = ${NOW} WHERE id = ?`).run(nextPostAt.toISOString(), league.id);
     db.exec("COMMIT");
     return true;
   } catch (err) {
@@ -338,25 +390,32 @@ export function openKnockoutRound(db: Database, cupId: number, stage: KnockoutSt
   }
 }
 
-/** Sonuç girer / düzeltir. Kupa bitmişse ya da maçın turu artık güncel değilse çağıran engeller. */
-export function setCupMatchResult(db: Database, matchId: number, r: { home: number; away: number; penHome: number | null; penAway: number | null; by: string }): boolean {
+/** Penaltı skorunu yazar / siler (null). Yalnızca devam eden kupada. */
+export function setCupPenalties(db: Database, matchId: number, pens: readonly [number, number] | null): boolean {
   return (
     db
-      .prepare(
-        `UPDATE cup_matches SET home_score = ?, away_score = ?, pen_home = ?, pen_away = ?, status = 'played', entered_by = ?, entered_at = ${NOW}
-         WHERE id = ? AND cup_id IN (SELECT id FROM cups WHERE status IN ('group', 'knockout'))`,
-      )
-      .run(r.home, r.away, r.penHome, r.penAway, r.by, matchId).changes > 0
+      .prepare("UPDATE cup_match_info SET pen_home = ?, pen_away = ? WHERE match_id = ? AND cup_id IN (SELECT id FROM cups WHERE status = 'knockout')")
+      .run(pens?.[0] ?? null, pens?.[1] ?? null, matchId).changes > 0
   );
 }
 
-export function setCupMatchResultMessageId(db: Database, matchId: number, messageId: string): void {
-  db.prepare("UPDATE cup_matches SET result_message_id = ? WHERE id = ?").run(messageId, matchId);
-}
-
+/** Kupayı bitirir: şampiyon yazılır, lig satırı kapanır (günlük paylaşım durur). */
 export function finishCup(db: Database, cupId: number, championTeamId: number): boolean {
-  return (
-    db.prepare(`UPDATE cups SET status = 'finished', champion_team_id = ?, finished_at = ${NOW}, updated_at = ${NOW} WHERE id = ? AND status = 'knockout'`).run(championTeamId, cupId)
-      .changes > 0
-  );
+  db.exec("BEGIN");
+  try {
+    const r = db.prepare(`UPDATE cups SET status = 'finished', champion_team_id = ?, finished_at = ${NOW}, updated_at = ${NOW} WHERE id = ? AND status = 'knockout'`).run(championTeamId, cupId);
+    if (r.changes > 0) {
+      db.prepare(`UPDATE leagues SET status = 'finished', next_post_at = NULL, finished_at = ${NOW}, updated_at = ${NOW} WHERE cup_id = ?`).run(cupId);
+    }
+    db.exec("COMMIT");
+    return r.changes > 0;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/** Lig satırı → kupa ID'si (normal ligde null). */
+export function cupIdOfLeague(db: Database, leagueId: number): number | null {
+  return (db.prepare("SELECT cup_id FROM leagues WHERE id = ?").get(leagueId) as { cup_id: number | null } | undefined)?.cup_id ?? null;
 }

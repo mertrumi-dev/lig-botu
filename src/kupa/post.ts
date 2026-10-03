@@ -1,18 +1,22 @@
-// Kupa kanalı paylaşımları. Kural (kullanıcı 2026-09-26/27): bot kanala yazı atmaz, yalnızca görsel; görselin üstüne özet yazılmaz.
-//   Canlı gruplar: tek mesaj, her grup sonucunda düzenlenir (kupa başlarken gönderilir ve sabitlenir).
-//   Canlı eleme ağacı: tek mesaj, eleme başlarken gönderilir, her eleme sonucunda düzenlenir.
-//   Maç günü / tur fikstürü, maç sonucu (düzeltmede aynı mesaj düzenlenir), şampiyon: ayrı mesajlar.
+// Kupa kanalı paylaşımları. Kural (kullanıcı 2026-09-26/27): bot kanala yazı atmaz, yalnızca görsel; görselin üstüne özet yazılmaz
+// (fikstürde yalnızca o gün oynayan takımların rol etiketi ve Maç Sonucu Bildir butonu).
+// Her kupanın kendi kanalları vardır (kupa kartı → Kanallar; lig satırının kanalları):
+//   Fikstür kanalı: her gün (02:00) o günün maçları — grup maç günü ya da eleme maçı — + sonuç bildirme butonu.
+//   Tablo kanalı: canlı grup tablosu ve canlı eleme ağacı (tek mesaj, her sonuçta düzenlenir, sabitlenir).
+//   Duyuru kanalı (yoksa tablo kanalı): şampiyon görseli.
+//   Maç sonuçları, saat ayarlama, günün maçları, sonuç onayı ligdeki akışla kendi kanallarına düşer.
 // Gönderim hatası işlemi durdurmaz; uyarı metni döner, dosya loguna yazılır.
 
-import { AttachmentBuilder, type Guild, type Message } from "discord.js";
-import { findCupById, setCupMatchResultMessageId, setLiveBracketMessageId, setLiveGroupsMessageId, type Cup, type CupMatch } from "../db/cups.ts";
+import { AttachmentBuilder, roleMention, type Guild, type Message } from "discord.js";
+import { cupLeague, findCupById, listCupMatches, setLiveBracketMessageId, setLiveGroupsMessageId, type Cup, type CupMatch } from "../db/cups.ts";
+import type { League } from "../db/leagues.ts";
 import { getSeasonById } from "../db/seasons.ts";
 import { findApplicationById, getRoster } from "../db/teams.ts";
 import { findById as findPlayerById } from "../db/players.ts";
 import type { AppContext } from "../discord/types.ts";
-import { renderMatchCardImage } from "../gorsel/mackart.ts";
 import { renderBracketImage, renderCupChampionImage, renderCupFixtureImage, renderCupGroupsImage, type BracketTie, type FixtureRowInput, type KupaTeam } from "../gorsel/kupa.ts";
 import { log } from "../logger.ts";
+import { reportButtonRow } from "../mac/view.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { CUPS, STAGE_LABEL, groupLetter, legsOf, nextStage, type KnockoutStage } from "./format.ts";
 import { cupGroupStandings, firstStageOf, knockoutRounds, totalMatchdays, type TieView } from "./state.ts";
@@ -29,30 +33,39 @@ export function kupaTeam(ctx: AppContext, id: number): KupaTeam {
   return { name: app?.name ?? `#${id}`, logoPath: app ? uploadAbsolutePath(ctx.config.dataDir, app.logoPath) : null };
 }
 
-const NO_CHANNEL = "Kupa kanalı ayarlı değil (kupa kartı → Kanal); görsel gönderilmedi.";
+type ChannelKind = "fixture" | "standings" | "announce";
+const CHANNEL_LABEL: Record<ChannelKind, string> = { fixture: "fikstür kanalı", standings: "tablo kanalı", announce: "duyuru kanalı" };
 
-async function cupChannel(guild: Guild, cup: Cup) {
-  if (!cup.channelId) return null;
-  const channel = await guild.channels.fetch(cup.channelId).catch(() => null);
-  return channel && channel.isTextBased() && channel.isSendable() ? channel : null;
+function channelIdOf(league: League, kind: ChannelKind): string | null {
+  if (kind === "fixture") return league.fixtureChannelId || null;
+  if (kind === "standings") return league.standingsChannelId || null;
+  return league.announceChannelId || league.standingsChannelId || null;
 }
 
-/** Görseli kanala gönderir; `editId` verilmişse o mesajı düzenler (bulunamazsa yenisini atar). Gönderilen mesaj ya da uyarı. */
-async function sendImage(guild: Guild, cup: Cup, png: Buffer, fileName: string, what: string, editId: string | null = null): Promise<{ message: Message | null; warning: string | null }> {
-  if (!cup.channelId) return { message: null, warning: NO_CHANNEL };
+interface SendOptions {
+  readonly editId?: string | null;
+  readonly content?: string;
+  readonly withReportButton?: boolean;
+}
+
+/** Görseli kupanın kanalına gönderir; `editId` verilmişse o mesajı düzenler (bulunamazsa yenisini atar). Gönderilen mesaj ya da uyarı. */
+async function sendImage(ctx: AppContext, guild: Guild, cup: Cup, kind: ChannelKind, png: Buffer, fileName: string, what: string, opts: SendOptions = {}): Promise<{ message: Message | null; warning: string | null }> {
+  const channelId = channelIdOf(cupLeague(ctx.db, cup), kind);
+  if (!channelId) return { message: null, warning: `Kupanın ${CHANNEL_LABEL[kind]} ayarlı değil (kupa kartı → Kanallar); ${what} gönderilmedi.` };
   try {
-    const channel = await cupChannel(guild, cup);
-    if (!channel) return { message: null, warning: `${what} gönderilemedi: kupa kanalı bulunamadı ya da bot yazamıyor (<#${cup.channelId}>).` };
+    const channel = await guild.channels.fetch(channelId).catch(() => null);
+    if (!channel || !channel.isTextBased() || !channel.isSendable()) return { message: null, warning: `${what} gönderilemedi: kanal bulunamadı ya da bot yazamıyor (<#${channelId}>).` };
     const file = new AttachmentBuilder(png, { name: fileName });
-    if (editId) {
-      const existing = await channel.messages.fetch(editId).catch(() => null);
-      if (existing) return { message: await existing.edit({ content: "", files: [file], attachments: [] }), warning: null };
-      log.warn("Kupa mesajı bulunamadı; yeniden gönderiliyor", { cupId: cup.id, what, editId });
+    const components = opts.withReportButton ? [reportButtonRow()] : [];
+    if (opts.editId) {
+      const existing = await channel.messages.fetch(opts.editId).catch(() => null);
+      if (existing) return { message: await existing.edit({ content: opts.content ?? "", files: [file], attachments: [], components }), warning: null };
+      log.warn("Kupa mesajı bulunamadı; yeniden gönderiliyor", { cupId: cup.id, what, editId: opts.editId });
     }
-    return { message: await channel.send({ files: [file] }), warning: null };
+    return { message: await channel.send({ ...(opts.content ? { content: opts.content } : {}), files: [file], components }), warning: null };
   } catch (err) {
     log.error("Kupa kanalına gönderim başarısız", { err, cupId: cup.id, what });
-    return { message: null, warning: `${what} gönderilemedi (<#${cup.channelId}>); kanal izinlerini kontrol edin.` };
+    return { message: null, warning: `${what} gönderilemedi (<#${channelId}>); kanal izinlerini kontrol edin.` };
   }
 }
 
@@ -62,7 +75,8 @@ export async function groupsImage(ctx: AppContext, cup: Cup): Promise<Buffer> {
   const f = cup.format!;
   const standings = cupGroupStandings(ctx.db, cup);
   const total = totalMatchdays(cup);
-  const chip = cup.status === "group" ? `GRUP AŞAMASI · ${cup.currentMatchday}. MAÇ GÜNÜ` : "GRUP AŞAMASI · TAMAMLANDI";
+  const day = cupLeague(ctx.db, cup).lastPostedRound;
+  const chip = cup.status === "group" ? (day > 0 ? `GRUP AŞAMASI · ${Math.min(day, total)}. MAÇ GÜNÜ` : "GRUP AŞAMASI · KURA") : "GRUP AŞAMASI · TAMAMLANDI";
   return renderCupGroupsImage({
     cupName: cupName(cup),
     seasonNumber: seasonNo(ctx, cup),
@@ -82,7 +96,7 @@ export async function refreshLiveGroups(ctx: AppContext, guild: Guild, cupId: nu
   const cup = findCupById(ctx.db, cupId);
   if (!cup || !cup.format || cup.status === "setup") return null;
   try {
-    const { message, warning } = await sendImage(guild, cup, await groupsImage(ctx, cup), `${cup.kind}-gruplar.png`, "Grup tablosu", cup.liveGroupsMessageId);
+    const { message, warning } = await sendImage(ctx, guild, cup, "standings", await groupsImage(ctx, cup), `${cup.kind}-gruplar.png`, "Grup tablosu", { editId: cup.liveGroupsMessageId });
     if (message && message.id !== cup.liveGroupsMessageId) {
       setLiveGroupsMessageId(ctx.db, cup.id, message.id);
       await message.pin().catch((err: unknown) => log.warn("Kupa grup tablosu sabitlenemedi (Mesajları Yönet izni?)", { err, cupId }));
@@ -100,55 +114,57 @@ function scoreOf(m: CupMatch): string | null {
   return m.homeScore !== null && m.awayScore !== null ? `${m.homeScore} - ${m.awayScore}` : null;
 }
 
-function penText(m: CupMatch): string | undefined {
-  return m.penHome !== null && m.penAway !== null ? `PEN ${m.penHome}-${m.penAway}` : undefined;
-}
-
-/** Grup maç gününün fikstürü (oynananlarda skor). */
-export async function postMatchday(ctx: AppContext, guild: Guild, cup: Cup, matchday: number, matches: readonly CupMatch[]): Promise<string | null> {
-  try {
-    const rows: FixtureRowInput[] = matches
-      .filter((m) => m.matchday === matchday)
-      .sort((a, b) => (a.groupNo ?? 0) - (b.groupNo ?? 0))
-      .map((m) => ({ tag: groupLetter(m.groupNo ?? 1), tagSmall: "GRUP", home: kupaTeam(ctx, m.homeTeamId), away: kupaTeam(ctx, m.awayTeamId), score: scoreOf(m) }));
-    const png = await renderCupFixtureImage({
-      cupName: cupName(cup),
-      seasonNumber: seasonNo(ctx, cup),
-      title: cupName(cup),
-      chip: `${short(cup)} · ${matchday}. MAÇ GÜNÜ`,
-      rows,
-      note: `Grup aşaması · ${matchday} / ${totalMatchdays(cup)}. maç günü`,
-    });
-    return (await sendImage(guild, cup, png, `${cup.kind}-mac-gunu-${matchday}.png`, "Maç günü fikstürü")).warning;
-  } catch (err) {
-    log.error("Kupa maç günü görseli çizilemedi", { err, cupId: cup.id, matchday });
-    return "Maç günü fikstürü çizilemedi.";
-  }
-}
-
 const legLabel = (stage: KnockoutStage, leg: number) => (legsOf(stage) === 1 ? "TEK MAÇ" : leg === 1 ? "1. MAÇ" : "RÖVANŞ");
 
-/** Eleme turunun fikstürü: her eşleşmenin maçları sırayla. */
-export async function postRound(ctx: AppContext, guild: Guild, cup: Cup, stage: KnockoutStage, ties: readonly TieView[]): Promise<string | null> {
-  try {
-    const rows: FixtureRowInput[] = ties.flatMap((t) =>
-      t.legs.map((m) => {
-        const pen = penText(m);
-        return { tag: String(t.tieNo), tagSmall: legLabel(stage, m.leg), home: kupaTeam(ctx, m.homeTeamId), away: kupaTeam(ctx, m.awayTeamId), score: scoreOf(m), ...(pen ? { sub: pen } : {}) };
-      }),
-    );
-    const png = await renderCupFixtureImage({
+/** Günün fikstür görseli: grup maç günü (grup harfiyle) ya da eleme günü (eşleşme no + ayak). */
+async function roundImage(ctx: AppContext, cup: Cup, round: number, matches: readonly CupMatch[]): Promise<Buffer> {
+  const first = matches[0]!;
+  if (first.stage === "group") {
+    const rows: FixtureRowInput[] = [...matches]
+      .sort((a, b) => (a.groupNo ?? 0) - (b.groupNo ?? 0))
+      .map((m) => ({ tag: groupLetter(m.groupNo ?? 1), tagSmall: "GRUP", home: kupaTeam(ctx, m.homeTeamId), away: kupaTeam(ctx, m.awayTeamId), score: scoreOf(m) }));
+    return renderCupFixtureImage({
       cupName: cupName(cup),
       seasonNumber: seasonNo(ctx, cup),
       title: cupName(cup),
-      chip: `${short(cup)} · ${STAGE_LABEL[stage]}`,
+      chip: `${short(cup)} · ${round}. MAÇ GÜNÜ`,
       rows,
-      note: legsOf(stage) === 2 ? `${STAGE_LABEL[stage]} · rövanşlı, toplam skor` : `${STAGE_LABEL[stage]} · tek maç`,
+      note: `Grup aşaması · ${round} / ${totalMatchdays(cup)}. maç günü`,
     });
-    return (await sendImage(guild, cup, png, `${cup.kind}-${stage}.png`, `${STAGE_LABEL[stage]} fikstürü`)).warning;
+  }
+  const stage = first.stage;
+  const rows: FixtureRowInput[] = [...matches]
+    .sort((a, b) => (a.tieNo ?? 0) - (b.tieNo ?? 0))
+    .map((m) => ({ tag: String(m.tieNo ?? ""), tagSmall: legLabel(stage, m.leg), home: kupaTeam(ctx, m.homeTeamId), away: kupaTeam(ctx, m.awayTeamId), score: scoreOf(m) }));
+  return renderCupFixtureImage({
+    cupName: cupName(cup),
+    seasonNumber: seasonNo(ctx, cup),
+    title: cupName(cup),
+    chip: `${short(cup)} · ${STAGE_LABEL[stage]}${legsOf(stage) === 2 ? ` · ${legLabel(stage, first.leg)}` : ""}`,
+    rows,
+    note: legsOf(stage) === 2 ? `${STAGE_LABEL[stage]} · rövanşlı, toplam skor; eşitse penaltı` : `${STAGE_LABEL[stage]} · tek maç; berabereyse penaltı`,
+  });
+}
+
+/**
+ * Günlük paylaşım (02:00): o günün kupa maçları fikstür kanalına görsel + o gün oynayan takımların rol etiketi + sonuç bildirme butonu.
+ * Gün maçı yoksa null; gönderim hatasında uyarı.
+ */
+export async function postCupRound(ctx: AppContext, guild: Guild, league: League, round: number): Promise<string | null> {
+  const cup = league.cupId !== null ? findCupById(ctx.db, league.cupId) : null;
+  if (!cup) return null;
+  const matches = listCupMatches(ctx.db, cup.id).filter((m) => m.round === round);
+  if (matches.length === 0) return null;
+  try {
+    const roles = matches
+      .flatMap((m) => [m.homeTeamId, m.awayTeamId])
+      .map((id) => findApplicationById(ctx.db, id)?.roleId)
+      .filter((r): r is string => Boolean(r));
+    const png = await roundImage(ctx, cup, round, matches);
+    return (await sendImage(ctx, guild, cup, "fixture", png, `${cup.kind}-gun-${round}.png`, "Kupa fikstürü", { content: roles.map(roleMention).join(" "), withReportButton: true })).warning;
   } catch (err) {
-    log.error("Kupa tur görseli çizilemedi", { err, cupId: cup.id, stage });
-    return "Tur fikstürü çizilemedi.";
+    log.error("Kupa fikstür görseli çizilemedi", { err, cupId: cup.id, round });
+    return "Kupa fikstürü çizilemedi.";
   }
 }
 
@@ -213,7 +229,7 @@ export async function refreshLiveBracket(ctx: AppContext, guild: Guild, cupId: n
       rounds,
       note: "Eleme rövanşlı, toplam skor · final tek maç",
     });
-    const { message, warning } = await sendImage(guild, cup, png, `${cup.kind}-eleme-agaci.png`, "Eleme ağacı", cup.liveBracketMessageId);
+    const { message, warning } = await sendImage(ctx, guild, cup, "standings", png, `${cup.kind}-eleme-agaci.png`, "Eleme ağacı", { editId: cup.liveBracketMessageId });
     if (message && message.id !== cup.liveBracketMessageId) {
       setLiveBracketMessageId(ctx.db, cup.id, message.id);
       await message.pin().catch((err: unknown) => log.warn("Kupa eleme ağacı sabitlenemedi (Mesajları Yönet izni?)", { err, cupId }));
@@ -225,47 +241,9 @@ export async function refreshLiveBracket(ctx: AppContext, guild: Guild, cupId: n
   }
 }
 
-// ---------------------------------------------------------------- Maç sonucu
-
-/** Maç sonucu görseli; düzeltmede aynı mesaj düzenlenir. */
-export async function postCupResult(ctx: AppContext, guild: Guild, cup: Cup, m: CupMatch, tie: TieView | null): Promise<string | null> {
-  if (m.homeScore === null || m.awayScore === null) return null;
-  try {
-    const stageText = m.stage === "group" ? `${groupLetter(m.groupNo ?? 1)} GRUBU · ${m.matchday}. MAÇ GÜNÜ` : `${STAGE_LABEL[m.stage]} · ${legLabel(m.stage, m.leg)}`;
-    let small: string | undefined;
-    let highlight: "home" | "away" | null = m.homeScore > m.awayScore ? "home" : m.awayScore > m.homeScore ? "away" : null;
-    let caption: string | undefined;
-    if (tie && m.stage !== "group") {
-      const legs2 = legsOf(m.stage) === 2;
-      const aggHome = m.homeTeamId === tie.first ? tie.outcome.aggFirst : tie.outcome.aggSecond;
-      const aggAway = m.homeTeamId === tie.first ? tie.outcome.aggSecond : tie.outcome.aggFirst;
-      const pen = penText(m);
-      if (legs2 && tie.outcome.complete) small = `TOPLAM ${aggHome}-${aggAway}${pen ? ` · ${pen}` : ""}`;
-      else if (pen) small = pen;
-      if (tie.outcome.winner !== null) {
-        highlight = tie.outcome.winner === m.homeTeamId ? "home" : "away";
-        const next = nextStage(m.stage);
-        caption = `${kupaTeam(ctx, tie.outcome.winner).name} ${next ? `${STAGE_LABEL[next]}'e yükseldi` : "şampiyon"}`.toLocaleUpperCase("tr-TR");
-      }
-    }
-    const png = await renderMatchCardImage({
-      title: "MAÇ SONUCU",
-      chip: `${short(cup)} · ${stageText}`,
-      leagueName: cupName(cup),
-      seasonNumber: seasonNo(ctx, cup),
-      home: kupaTeam(ctx, m.homeTeamId),
-      away: kupaTeam(ctx, m.awayTeamId),
-      center: { kicker: "MAÇ SONU", big: `${m.homeScore} - ${m.awayScore}`, ...(small ? { small } : {}), tone: "hot" },
-      highlight,
-      ...(caption ? { caption } : {}),
-    });
-    const { message, warning } = await sendImage(guild, cup, png, `${cup.kind}-mac-${m.id}.png`, "Maç sonucu", m.resultMessageId);
-    if (message && message.id !== m.resultMessageId) setCupMatchResultMessageId(ctx.db, m.id, message.id);
-    return warning;
-  } catch (err) {
-    log.error("Kupa maç sonucu çizilemedi", { err, cupId: cup.id, matchId: m.id });
-    return "Maç sonucu görseli çizilemedi.";
-  }
+/** Canlı grup tablosu ve (eleme başladıysa) ağaç; her sonuç onayı / geri alma / hükmen sonrası (lig/live.ts buraya yönlendirir). */
+export async function refreshCupLive(ctx: AppContext, guild: Guild, cupId: number): Promise<string[]> {
+  return [await refreshLiveGroups(ctx, guild, cupId), await refreshLiveBracket(ctx, guild, cupId)].filter((w): w is string => w !== null);
 }
 
 // ---------------------------------------------------------------- Şampiyon
@@ -292,7 +270,8 @@ export async function postChampion(ctx: AppContext, guild: Guild, cup: Cup, cham
       return { name: e.gameName, avatarPath: p?.avatarPath ? uploadAbsolutePath(ctx.config.dataDir, p.avatarPath) : null, captain: e.role !== "player" };
     });
     const png = await renderCupChampionImage({ cupName: cupName(cup), seasonNumber: seasonNo(ctx, cup), team: kupaTeam(ctx, championId), finalLine, path, roster });
-    return (await sendImage(guild, cup, png, `${cup.kind}-sampiyon.png`, "Şampiyon görseli")).warning;
+    const role = findApplicationById(ctx.db, championId)?.roleId;
+    return (await sendImage(ctx, guild, cup, "announce", png, `${cup.kind}-sampiyon.png`, "Şampiyon görseli", role ? { content: roleMention(role) } : {})).warning;
   } catch (err) {
     log.error("Kupa şampiyon görseli çizilemedi", { err, cupId: cup.id });
     return "Şampiyon görseli çizilemedi.";

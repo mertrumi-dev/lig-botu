@@ -1,7 +1,7 @@
 // Kupanın o anki durumu veritabanından hesaplanır (saklanmaz): grup tabloları, güncel eleme turu, eşleşmelerin toplam skoru
 // ve galibi, turun bitip bitmediği. Panel, görseller ve akış aynı hesabı kullanır.
 
-import { cupGroups, listCupMatches, type Cup, type CupMatch } from "../db/cups.ts";
+import { cupGroups, isDecided, listCupMatches, type Cup, type CupMatch } from "../db/cups.ts";
 import type { Database } from "../db/index.ts";
 import { findApplicationById } from "../db/teams.ts";
 import {
@@ -32,6 +32,7 @@ export function cupGroupStandings(db: Database, cup: Cup): GroupStanding[] {
     homeScore: m.homeScore,
     awayScore: m.awayScore,
     status: m.status,
+    unreported: m.unreported,
     groupNo: m.groupNo ?? 0,
   }));
   return groupStandings(groups, matches, teamNames(db, [...groups.values()].flat()));
@@ -43,7 +44,7 @@ export function totalMatchdays(cup: Cup): number {
 
 export function groupStageDone(db: Database, cup: Cup): boolean {
   const ms = listCupMatches(db, cup.id, "group");
-  return ms.length > 0 && ms.every((m) => m.status === "played");
+  return ms.length > 0 && ms.every(isDecided);
 }
 
 export function cupQualifiers(db: Database, cup: Cup): Qualifier[] {
@@ -106,15 +107,12 @@ export const firstStageOf = (cup: Cup): KnockoutStage | null => (cup.format ? fi
 export const stageAfter = (s: KnockoutStage) => nextStage(s);
 
 /**
- * Yetkilinin şu an sonuç girebileceği maçlar: grup aşamasında güncel maç gününe kadar olanlar, elemede güncel turun maçları.
- * Önce oynanmamışlar. Bir önceki tura dönülmez (sonraki tur açıldıysa o turun sonucu kilitlidir).
+ * Penaltısı yetkiliden beklenen (ya da düzeltilebilecek) maçlar: güncel turda toplamı berabere biten eşleşmelerin son maçı.
+ * Ligdeki skor formunda penaltı yok; eşleşmeyi bitiren maç berabere biterse yetkili kupa kartından girer.
  */
-export function editableMatches(db: Database, cup: Cup): CupMatch[] {
-  let ms: CupMatch[] = [];
-  if (cup.status === "group") ms = listCupMatches(db, cup.id, "group").filter((m) => (m.matchday ?? 0) <= cup.currentMatchday);
-  else if (cup.status === "knockout") {
-    const round = currentRound(db, cup);
-    ms = round ? round.ties.flatMap((t) => t.legs) : [];
-  }
-  return [...ms.filter((m) => m.status !== "played"), ...ms.filter((m) => m.status === "played").reverse()];
+export function penaltyMatches(db: Database, cup: Cup): CupMatch[] {
+  if (cup.status !== "knockout") return [];
+  const round = currentRound(db, cup);
+  if (!round) return [];
+  return round.ties.filter((t) => t.outcome.complete && t.outcome.needsPenalties).map((t) => t.legs.at(-1)!);
 }

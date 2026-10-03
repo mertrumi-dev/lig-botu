@@ -47,6 +47,7 @@ export function imagePaths(ctx: AppContext): { avatarPath: (p: PlayerTotals) => 
 
 /** Krallık kanalına günün görsellerini atar; uyarı metinlerini döner (boş → sorun yok). `late`: geç onay sonrası yeniden hesap. */
 export async function postKings(ctx: AppContext, guild: Guild, league: League, playedRound: number, opts: { late?: boolean } = {}): Promise<string[]> {
+  if (league.cupId !== null) return []; // kupalarda krallık / haftanın oyuncusu yok
   const lateNote = opts.late ? ` · 🔁 geç onay sonrası güncellendi` : "";
   if (!league.kingsChannelId) return [`${league.name} için krallık kanalı ayarlı değil (lig kartı → Kanallar); istatistik görselleri atılmadı.`];
   const totals = leagueTotals(ctx.db, league.id);
