@@ -783,7 +783,8 @@ export const migrations: readonly Migration[] = [
     `,
   },
   {
-    id: 32,
+    // 32 = live_kings_rights_messages (PR #6); id çakışmasın diye 33.
+    id: 33,
     name: "demo_messages",
     sql: `
       -- Demo sürerken botun kanallara attığı mesajlar ve açtığı konular (kullanıcı isteği 2026-10-03: "demodan sonra

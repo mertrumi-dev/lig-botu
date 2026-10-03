@@ -237,7 +237,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   Hafta sonu profil kanalına haftanın oyuncusu + takım profili; sezon sonunda otomatik arşiv. **Demo sürerken etiket yok**
   (`client.options.allowedMentions = {parse: []}`) ve demo oyuncularına DM yok. **Temizle**: demo rolleri/emojileri, kayıtlı/kaptan rolü,
   demo ligi/takımları/kayıtları ve Rush/Ranked verisi silinir; demo sürerken (hazırlandı/oynuyor/duraklatıldı) botun
-  kanallara attığı mesajlar ve açtığı konular da silinir (2026-10-03; `demo/messages.ts` REST `post`'u sarıp `demo_messages`a yazar, migration 32;
+  kanallara attığı mesajlar ve açtığı konular da silinir (2026-10-03; `demo/messages.ts` REST `post`'u sarıp `demo_messages`a yazar, migration 33;
   etkileşim cevapları, DM'ler ve sabit paneller — kural kartı, ELO kuyruğu, Ranked paneli, liderlikler — kalır). Durum DB'de; restart'ta kaldığı yerden sürer.
 - **Sezon sonu görselleri (2026-09-26, `src/gorsel/sezon.ts`):** lig kapatılınca puan kanalına şampiyon (logo, karne, kadro G/A/CS, tebrik)
   + sezon ödülleri (kürsü, krallar, sezonun takımı, en çok maçın adamı) + final tablo; duyuru kanalına şampiyon görseli ve tebrik
