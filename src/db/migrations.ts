@@ -782,4 +782,19 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE elo_matches ADD COLUMN room_password TEXT;
     `,
   },
+  {
+    id: 32,
+    name: "demo_messages",
+    sql: `
+      -- Demo sürerken botun kanallara attığı mesajlar ve açtığı konular (kullanıcı isteği 2026-10-03: "demodan sonra
+      -- demoyla ilgili mesajları silsin"). Temizle bunları Discord'dan siler; kayıtlar demo kayıtlarıyla birlikte gider.
+      CREATE TABLE demo_messages (
+        guild_id   TEXT NOT NULL,
+        channel_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        is_thread  INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (guild_id, message_id)
+      );
+    `,
+  },
 ];

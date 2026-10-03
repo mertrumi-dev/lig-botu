@@ -84,7 +84,18 @@ export function isDemoUser(db: Database, discordUserId: string): boolean {
   return db.prepare("SELECT 1 FROM demo_players WHERE discord_user_id = ?").get(discordUserId) !== undefined;
 }
 
+/** Demo sürerken botun attığı bir mesaj ya da açtığı konu (Temizle'de silinir). */
+export function addDemoMessage(db: Database, guildId: string, channelId: string, messageId: string, isThread: boolean): void {
+  db.prepare("INSERT OR IGNORE INTO demo_messages (guild_id, channel_id, message_id, is_thread) VALUES (?, ?, ?, ?)").run(guildId, channelId, messageId, isThread ? 1 : 0);
+}
+
+export function demoMessages(db: Database, guildId: string): Array<{ channelId: string; messageId: string; isThread: boolean }> {
+  const rows = db.prepare("SELECT channel_id, message_id, is_thread FROM demo_messages WHERE guild_id = ? ORDER BY message_id").all(guildId) as Array<{ channel_id: string; message_id: string; is_thread: number }>;
+  return rows.map((r) => ({ channelId: r.channel_id, messageId: r.message_id, isThread: r.is_thread === 1 }));
+}
+
 export function deleteDemoRecords(db: Database, guildId: string): void {
+  db.prepare("DELETE FROM demo_messages WHERE guild_id = ?").run(guildId);
   db.prepare("DELETE FROM demo_players WHERE guild_id = ?").run(guildId);
   db.prepare("DELETE FROM demo_teams WHERE guild_id = ?").run(guildId);
   db.prepare("DELETE FROM demo_runs WHERE guild_id = ?").run(guildId);

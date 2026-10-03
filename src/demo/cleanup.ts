@@ -1,6 +1,7 @@
 // Demo "Temizle": demonun oluşturduğu her şey geri alınır — takım rolleri ve emojileri silinir, verilen kayıtlı / kaptan rolleri
 // geri alınır, demo ligi (fikstür, sonuçlar, arşiv), demo takımları, demo oyuncu kayıtları ve onların Rush/Ranked verisi silinir.
-// Gerçek kayıtlara dokunulmaz (demo yalnızca kaydı olmayan üyeleri almıştı). Kanallara atılmış mesajlar yerinde kalır.
+// Gerçek kayıtlara dokunulmaz (demo yalnızca kaydı olmayan üyeleri almıştı). Demo sürerken botun kanallara attığı mesajlar ve
+// açtığı konular da silinir (`messages.ts`; sunucu genelindeki sabit paneller kalır).
 
 import type { Guild } from "discord.js";
 import { rmSync } from "node:fs";
@@ -11,12 +12,14 @@ import type { AppContext } from "../discord/types.ts";
 import { refreshLeaderboards, refreshRushQueue } from "../elo/flow.ts";
 import { log } from "../logger.ts";
 import { applyMentionPolicy, stopDemoLoop } from "./engine.ts";
+import { deleteDemoMessages } from "./messages.ts";
 import { deleteDemoRecords, demoPlayers, demoTeamIds } from "./state.ts";
 
 export interface CleanupResult {
   readonly players: number;
   readonly teams: number;
   readonly leagues: number;
+  readonly messagesDeleted: number;
   readonly warnings: string[];
 }
 
@@ -43,6 +46,11 @@ export async function cleanupDemo(ctx: AppContext, guild: Guild): Promise<Cleanu
     const member = await guild.members.fetch(p.discordUserId).catch(() => null);
     if (member) await member.roles.remove(remove, "Demo temizliği").catch(() => warnings.push(`${member.displayName} rolleri geri alınamadı.`));
   }
+
+  // Discord: demo boyunca atılan mesajlar ve konular. Kayıtlar veritabanı işleminde silinir; buradan önce hata olursa
+  // Temizle yeniden basıldığında kalanlar tekrar denenir.
+  const messages = await deleteDemoMessages(ctx, guild);
+  if (messages.failed > 0) warnings.push(`${messages.failed} demo mesajı ya da konusu silinemedi (izin ya da arşivli konu).`);
 
   // Veritabanı: tek işlem; sıra yabancı anahtarlara göre
   const ids = players.map((p) => p.playerId);
@@ -72,6 +80,6 @@ export async function cleanupDemo(ctx: AppContext, guild: Guild): Promise<Cleanu
   // Sabit Rush kuyruğu ve liderlik tabloları demo oyuncuları olmadan yeniden çizilsin.
   await refreshRushQueue(ctx, guild).catch(() => null);
   await refreshLeaderboards(ctx, guild).catch(() => []);
-  log.info("Demo temizlendi", { guildId: guild.id, players: ids.length, teams: teamIds.length, leagues });
-  return { players: ids.length, teams: teamIds.length, leagues, warnings };
+  log.info("Demo temizlendi", { guildId: guild.id, players: ids.length, teams: teamIds.length, leagues, messages: messages.deleted });
+  return { players: ids.length, teams: teamIds.length, leagues, messagesDeleted: messages.deleted, warnings };
 }
