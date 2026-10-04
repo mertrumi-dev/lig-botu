@@ -48,6 +48,9 @@ bot aynı anda yalnızca bir makinede çalışır.
   Mevki yetkili panelinden (Oyuncu Güncelle) de değiştirilir; eski kayıtlarda boş olabilir (haftanın takımına giremez).
   Onayda kayıtlı rolü, takma ad = **yalnızca oyun içi isim** (ID takma ada yazılmaz), ID kanalına profil resmi + isim + ID kartı.
   İsim/ID değişikliğini yalnızca yetkili yapar (panel); kart güncellenir.
+  **Manuel kayıt (2026-10-04):** formu gönderemeyen oyuncu (dosya alanını göstermeyen eski Discord uygulaması) profil ekran görüntüsünü
+  yetkiliye iletir; yetkili paneli → **Manuel Kayıt** (yetki `oyuncu-duzenle`; üye, isim, ID, mevki, ekran görüntüsü) → kayıt doğrudan onaylı
+  (rol, takma ad, ID kartı, yetkili kanalına onaylı kart). Kayıt formundaki dosya alanı Discord'da isteğe bağlı, eksikse bot reddeder.
 - Takım başvurusu: tek form (ad, logo PNG/JPG ≤256 KB, C1, C2, 2-5 oyuncu); gönderen kaptan olmalı; herkes onaylı kayıtlı; oyuncu
   sezonda tek takımda. Kapanışta toplu onay; onayda takım rolü (logo rol ikonu — sunucu Boost 2+ ise), rol kadroya, kaptan rolü C1/C2'ye.
 - Yetki: kişiye verilir. Ana yönetici = sunucu sahibi + `/ayar ana-yonetici`. **İlk ana yöneticiyi** (kullanıcı kararı 2026-09-26: lig

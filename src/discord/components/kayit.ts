@@ -1,5 +1,6 @@
 // Kayıt akışı: buton → form → yetkili kanalı → onay/red.
 // customId'ler: kayit:apply | kayit:form | kayit:approve:<id> | kayit:reject:<id> | kayit:rejectform:<id>
+//               kayit:manual | kayit:manualform (yetkili oyuncuyu doğrudan kaydeder)
 
 import {
   AttachmentBuilder,
@@ -11,7 +12,9 @@ import {
   TextInputBuilder,
   TextInputStyle,
   userMention,
+  UserSelectMenuBuilder,
   type ButtonInteraction,
+  type Guild,
   type Message,
   type ModalSubmitInteraction,
 } from "discord.js";
@@ -52,7 +55,7 @@ import { log } from "../../logger.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { audit } from "../audit.ts";
 import { setMemberNickname } from "../nickname.ts";
-import { isStaff } from "../permissions.ts";
+import { hasPermission, isStaff } from "../permissions.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
 import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
 
@@ -83,6 +86,8 @@ export const kayitHandler: ComponentHandler = {
     if (action === "rejectform" && interaction.isModalSubmit() && Number.isInteger(playerId)) {
       return handleRejectForm(interaction, ctx, playerId);
     }
+    if (action === "manual" && interaction.isButton()) return handleManualButton(interaction, ctx);
+    if (action === "manualform" && interaction.isModalSubmit()) return handleManualForm(interaction, ctx);
 
     log.warn("Geçersiz kayıt customId", { customId: interaction.customId, userId: interaction.user.id });
     await interaction.reply({ ...msg.error("Bu buton geçerli değil."), ...EPHEMERAL });
@@ -115,7 +120,7 @@ async function handleApply(interaction: ButtonInteraction<"cached">, ctx: AppCon
   await interaction.showModal(buildRegistrationModal());
 }
 
-function buildRegistrationModal(): ModalBuilder {
+export function buildRegistrationModal(): ModalBuilder {
   return new ModalBuilder()
     .setCustomId(KAYIT_IDS.form)
     .setTitle("Lige Kayıt")
@@ -231,7 +236,7 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
     throw err;
   }
 
-  const staffMessage = await postToStaffChannel(interaction, ctx, settings, player);
+  const staffMessage = await postToStaffChannel(interaction, ctx, settings, player, interaction.user.tag);
   if (!staffMessage) {
     // Yetkililere ulaşmayan başvuru "kayboldu" sanılmasın: geri al, kullanıcıya söyle.
     deletePending(ctx.db, player.id);
@@ -269,6 +274,8 @@ async function postToStaffChannel(
   ctx: AppContext,
   settings: GuildSettings,
   player: Player,
+  discordTag: string,
+  decision?: DecisionInfo,
 ): Promise<Message | null> {
   try {
     const channel = await interaction.guild.channels.fetch(settings.staffChannelId!);
@@ -280,8 +287,8 @@ async function postToStaffChannel(
       name: avatarAttachmentName(player),
     });
     return await channel.send({
-      embeds: [buildStaffEmbed(player, interaction.user.tag)],
-      components: [buildStaffButtons(player.id)],
+      embeds: [buildStaffEmbed(player, discordTag, decision)],
+      components: decision ? [] : [buildStaffButtons(player.id)],
       files: [file],
     });
   } catch (err) {
@@ -334,7 +341,7 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
     return;
   }
 
-  const warnings = await applyApprovalSideEffects(interaction, settings.registeredRoleId, player);
+  const warnings = await applyApprovalSideEffects(interaction.guild, settings.registeredRoleId, player);
   const idCardWarning = await upsertIdCard(interaction.guild, ctx, settings, player);
   if (idCardWarning) warnings.push(idCardWarning);
   const decision: DecisionInfo = { status: "approved", decidedBy: interaction.user.id, warnings };
@@ -353,14 +360,14 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
 
 /** Rol ver, takma adı oyun ismi yap, DM gönder. Hiçbiri onayı geri almaz; sorunlar uyarı olarak döner. */
 async function applyApprovalSideEffects(
-  interaction: ButtonInteraction<"cached">,
+  guild: Guild,
   registeredRoleId: string,
   player: Player,
 ): Promise<string[]> {
   const warnings: string[] = [];
   const nickname = player.gameName;
 
-  const member = await interaction.guild.members.fetch(player.discordUserId).catch(() => null);
+  const member = await guild.members.fetch(player.discordUserId).catch(() => null);
   if (!member) {
     warnings.push("Oyuncu sunucuda bulunamadı; rol ve takma ad verilemedi.");
     return warnings;
@@ -480,6 +487,159 @@ async function handleRejectForm(
     actorId: interaction.user.id,
     kind: "error",
     lines: [`**Oyuncu:** ${userMention(player.discordUserId)} — ${player.gameName}${player.gameId}`, `**Sebep:** ${reason}`],
+  });
+}
+
+// ---------------------------------------------------------------- Manuel kayıt (yetkili)
+// Formu kendisi gönderemeyen oyuncu (ör. dosya alanını göstermeyen Discord uygulaması) profil ekran görüntüsünü
+// yetkiliye iletir; yetkili oyuncuyu seçip bilgileri girer, kayıt doğrudan onaylı olur (rol, takma ad, ID kartı).
+
+const MANUAL_FAILED = "Manuel kayıt yapılamadı";
+
+async function handleManualButton(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
+  if (!hasPermission(interaction.member, ctx.db, "oyuncu-duzenle")) {
+    log.warn("Yetkisiz manuel kayıt denemesi", { userId: interaction.user.id });
+    await interaction.reply({ ...NO_PERMISSION, ...EPHEMERAL });
+    return;
+  }
+  await interaction.showModal(buildManualModal());
+}
+
+export function buildManualModal(): ModalBuilder {
+  return new ModalBuilder()
+    .setCustomId(KAYIT_IDS.manualForm)
+    .setTitle("Manuel Kayıt")
+    .addLabelComponents(
+      new LabelBuilder()
+        .setLabel("Oyuncu")
+        .setDescription("Kaydedilecek Discord üyesi.")
+        .setUserSelectMenuComponent(new UserSelectMenuBuilder().setCustomId(FORM_FIELDS.player).setMinValues(1).setMaxValues(1)),
+      new LabelBuilder()
+        .setLabel("Oyun içi isim")
+        .setTextInputComponent(
+          new TextInputBuilder()
+            .setCustomId(FORM_FIELDS.name)
+            .setStyle(TextInputStyle.Short)
+            .setMinLength(GAME_NAME_MIN)
+            .setMaxLength(GAME_NAME_MAX)
+            .setRequired(true),
+        ),
+      new LabelBuilder()
+        .setLabel("Oyun içi ID")
+        .setDescription("# ile başlayan ID. Örnek: #c48f57")
+        .setTextInputComponent(
+          new TextInputBuilder()
+            .setCustomId(FORM_FIELDS.id)
+            .setStyle(TextInputStyle.Short)
+            .setMinLength(3)
+            .setMaxLength(13)
+            .setPlaceholder("#c48f57")
+            .setRequired(true),
+        ),
+      new LabelBuilder()
+        .setLabel("Mevki")
+        .setStringSelectMenuComponent(
+          new StringSelectMenuBuilder()
+            .setCustomId(FORM_FIELDS.position)
+            .setMinValues(1)
+            .setMaxValues(1)
+            .addOptions(POSITION_KEYS.map((p) => new StringSelectMenuOptionBuilder().setValue(p).setLabel(`${POSITIONS[p].short} — ${POSITIONS[p].label}`))),
+        ),
+      new LabelBuilder()
+        .setLabel("Oyun içi profil ekran görüntüsü")
+        .setDescription("Oyuncunun size gönderdiği profil ekran görüntüsü. PNG, JPG veya WEBP; en fazla 8 MB.")
+        .setFileUploadComponent(
+          new FileUploadBuilder().setCustomId(FORM_FIELDS.image).setMinValues(0).setMaxValues(1).setRequired(false),
+        ),
+    );
+}
+
+async function handleManualForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext): Promise<void> {
+  await interaction.deferReply(EPHEMERAL);
+  const guildId = interaction.guildId;
+  const fail = (text: string) => interaction.editReply(msg.error(text, MANUAL_FAILED));
+
+  if (!hasPermission(interaction.member, ctx.db, "oyuncu-duzenle")) {
+    log.warn("Yetkisiz manuel kayıt denemesi", { userId: interaction.user.id });
+    await interaction.editReply(NO_PERMISSION);
+    return;
+  }
+  const settings = getGuildSettings(ctx.db, guildId);
+  if (!settings.registeredRoleId) {
+    return void (await fail("Önce `/ayar kayitli-rol` ile kayıtlı oyuncu rolünü ayarlayın."));
+  }
+
+  const target = interaction.fields.getSelectedUsers(FORM_FIELDS.player)?.first();
+  if (!target) return void (await fail("Oyuncu seçilmedi."));
+  if (target.bot) return void (await fail("Bot hesapları kaydedilemez."));
+  const name = validateGameName(interaction.fields.getTextInputValue(FORM_FIELDS.name));
+  if (!name.ok) return void (await fail(name.error));
+  const gameId = validateGameId(interaction.fields.getTextInputValue(FORM_FIELDS.id));
+  if (!gameId.ok) return void (await fail(gameId.error));
+  const position = parsePosition(interaction.fields.getStringSelectValues(FORM_FIELDS.position)[0]);
+  if (!position) return void (await fail("Mevki seçilmedi."));
+  const attachment = uploadedImage(interaction);
+  if (!attachment) return void (await fail("Oyuncunun oyun içi profil ekran görüntüsünü yükle."));
+  const image = validateImage(attachment.contentType, attachment.size);
+  if (!image.ok) return void (await fail(image.error));
+
+  const existing = findActiveByUser(ctx.db, guildId, target.id);
+  if (existing?.status === "approved") {
+    return void (await fail(`${userMention(target.id)} zaten kayıtlı: **${existing.gameName}${existing.gameId}**. Değişiklik için **Oyuncu İsim/ID Güncelle**.`));
+  }
+  if (existing?.status === "pending") {
+    return void (await fail(`${userMention(target.id)} için bekleyen bir başvuru var; yetkili kanalından onaylayın ya da reddedin.`));
+  }
+  if (findActiveByGameId(ctx.db, guildId, gameId.value)) {
+    return void (await fail(`**${gameId.value}** ID'si başka bir kayıtta kullanılıyor.`));
+  }
+
+  const fileName = `${target.id}-${Date.now()}.${imageExtension(attachment.contentType!)}`;
+  let saved;
+  try {
+    saved = await saveUploadFromUrl(ctx.config.dataDir, "players", fileName, attachment.url, IMAGE_MAX_BYTES);
+  } catch (err) {
+    if (err instanceof UploadError) return void (await fail(err.message));
+    throw err;
+  }
+
+  let player: Player;
+  try {
+    player = insertPending(ctx.db, {
+      guildId,
+      discordUserId: target.id,
+      gameName: name.value,
+      gameId: gameId.value,
+      avatarPath: saved.relativePath,
+      position,
+    });
+  } catch (err) {
+    await removeFile(saved.absolutePath);
+    if (err instanceof DuplicateRegistrationError) {
+      await fail(err.field === "discordUser" ? "Bu üyenin zaten aktif bir kaydı var." : `**${gameId.value}** ID'si başka bir kayıtta kullanılıyor.`);
+      return;
+    }
+    throw err;
+  }
+  approve(ctx.db, player.id, interaction.user.id);
+
+  const warnings = await applyApprovalSideEffects(interaction.guild, settings.registeredRoleId, player);
+  const idCardWarning = await upsertIdCard(interaction.guild, ctx, settings, player);
+  if (idCardWarning) warnings.push(idCardWarning);
+  const decision: DecisionInfo = { status: "approved", decidedBy: interaction.user.id, warnings };
+  // Yetkili kanalına onaylı kart: başvurularla aynı yerde kaydın izi kalsın.
+  const staffMessage = settings.staffChannelId ? await postToStaffChannel(interaction, ctx, settings, player, target.tag, decision) : null;
+  if (staffMessage) setStaffMessageId(ctx.db, player.id, staffMessage.id);
+  else warnings.push("Kayıt kartı yetkili kanalına atılamadı (kayıt yine de tamam).");
+
+  log.info("Manuel kayıt yapıldı", { playerId: player.id, userId: target.id, by: interaction.user.id, warnings });
+  const done = ui.success("Oyuncu kaydedildi", `${userMention(target.id)} artık kayıtlı: **${player.gameName}${player.gameId}** · ${POSITIONS[position].label}.`);
+  await interaction.editReply({ embeds: [withWarnings(done, warnings)] });
+  await audit(ctx, interaction.guild, {
+    action: "Manuel kayıt",
+    actorId: interaction.user.id,
+    kind: "success",
+    lines: [`**Oyuncu:** ${userMention(player.discordUserId)} — ${player.gameName}${player.gameId}`, ...warnings.map((w) => `⚠️ ${w}`)],
   });
 }
 

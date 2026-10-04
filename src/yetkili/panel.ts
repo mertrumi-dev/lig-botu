@@ -23,6 +23,7 @@ import type { GuildSettings } from "../db/settings.ts";
 import { UI_COLORS } from "../discord/ui.ts";
 import type { RosterEntry, TeamApplication, TeamStatus } from "../db/teams.ts";
 import { POSITIONS, POSITION_KEYS } from "../kayit/positions.ts";
+import { KAYIT_IDS } from "../kayit/staffMessage.ts";
 import { GAME_NAME_MAX } from "../kayit/validation.ts";
 import { LOGO_MAX_BYTES, PLAYERS_MAX, PLAYERS_MIN, TEAM_NAME_MAX, TEAM_NAME_MIN } from "../takim/validation.ts";
 import { LIG_IDS } from "../lig/panel.ts";
@@ -77,6 +78,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
       [
         "Bot üzerindeki yetkili işlemleri buradan yapılır. Her işlem log kanalına kaydedilir.",
         "",
+        `📝 **Manuel Kayıt** — formu gönderemeyen oyuncuyu (profil ekran görüntüsünü size iletir) doğrudan onaylı kaydeder; rol, takma ad ve ID kartı verilir *(yetki: ${PERMISSIONS["oyuncu-duzenle"].label})*`,
         `🪪 **Oyuncu İsim/ID Güncelle** — onaylı oyuncunun oyun içi ismini/ID'sini/mevkisini ve takma adını değiştirir *(yetki: ${PERMISSIONS["oyuncu-duzenle"].label})*`,
         `👥 **Takım Kadrosu Düzenle** — mevcut sezondaki bir takımın C1/C2/oyuncularını değiştirir *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         `🏷️ **Takım Adı / Logo** — takımın adını ve/veya logosunu değiştirir; rol adı/ikonu güncellenir, onaylı takımda duyuru kanalına duyurulur *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
@@ -109,6 +111,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
     new ButtonBuilder().setCustomId(YETKILI_IDS.rules).setLabel("Kural Kartı").setEmoji("📜").setStyle(ButtonStyle.Secondary),
   );
   const transfer = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(KAYIT_IDS.manual).setLabel("Manuel Kayıt").setEmoji("📝").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(TRANSFER_IDS.forced).setLabel("Zorunlu Transfer").setEmoji("🛠️").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(TRANSFER_IDS.forcedRelease).setLabel("Zorunlu Fesih").setEmoji("📤").setStyle(ButtonStyle.Secondary),
   );
