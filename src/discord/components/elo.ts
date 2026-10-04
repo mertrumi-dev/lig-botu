@@ -27,7 +27,7 @@ import {
   voteEloMatch,
 } from "../../db/elo.ts";
 import { findActiveByUser, findById, type Player } from "../../db/players.ts";
-import { getGuildSettings, setGuildSetting } from "../../db/settings.ts";
+import { getGuildSettings } from "../../db/settings.ts";
 import { MODES, SYSTEMS, isEloMode, isEloSystem, systemOf, type EloMode, type EloSystem, type Position, type Team } from "../../elo/rating.ts";
 import {
   cancelAndAnnounce,
@@ -39,13 +39,14 @@ import {
   refreshLeaderboards,
   refreshLobbyCard,
   refreshReportCard,
+  refreshRankedPanel,
   refreshRushQueue,
   shouldAutoFinalize,
   systemChannels,
   tryMatchParties,
   tryStartRush,
 } from "../../elo/flow.ts";
-import { penaltyPayload, rankedPanelPayload } from "../../elo/images.ts";
+import { penaltyPayload } from "../../elo/images.ts";
 import { BAN_OPTIONS, ELO_FIELDS, ELO_IDS, buildLobbyModal, buildPenaltyModal, buildReportModal, buildResetConfirm, buildRushQueueMessage } from "../../elo/view.ts";
 import { log } from "../../logger.ts";
 import { MEDIA_MAX_BYTES, isImageType, mediaExtension } from "../../mac/validation.ts";
@@ -401,20 +402,10 @@ async function handleSetup(interaction: ButtonInteraction<"cached">, ctx: AppCon
   if (system === "elo") {
     const q = await refreshRushQueue(ctx, interaction.guild);
     if (q) warnings.push(q);
-  } else if (settings.rankedChannelId) {
-    const ch = await interaction.guild.channels.fetch(settings.rankedChannelId).catch(() => null);
-    if (ch && ch.isTextBased() && ch.isSendable()) {
-      const existing = settings.rankedMessageId ? await ch.messages.fetch(settings.rankedMessageId).catch(() => null) : null;
-      if (existing) await existing.edit(await rankedPanelPayload()).catch(() => warnings.push("Ranked paneli düzenlenemedi."));
-      else {
-        const sent = await ch.send(await rankedPanelPayload()).catch(() => null);
-        if (sent) {
-          setGuildSetting(ctx.db, interaction.guildId, "rankedMessageId", sent.id);
-          await sent.pin().catch(() => null);
-        } else warnings.push("Ranked paneli gönderilemedi.");
-      }
-    } else warnings.push("Ranked lobi kanalı bulunamadı ya da bot yazamıyor.");
-  } else warnings.push("Ranked lobi kanalı ayarlı değil (Kanal Ayarla → Ranked kanalları).");
+  } else {
+    const r = await refreshRankedPanel(ctx, interaction.guild);
+    if (r) warnings.push(r);
+  }
   const label = SYSTEMS[system].label;
   if (!systemChannels(settings, system).leaderboard) warnings.push(`${label} liderlik kanalı ayarlı değil (Kanal Ayarla → ${label} kanalları); tablo atılmadı.`);
   const lb = await refreshLeaderboard(ctx, interaction.guild, system);

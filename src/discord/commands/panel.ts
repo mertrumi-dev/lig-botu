@@ -27,6 +27,48 @@ import { audit } from "../audit.ts";
 import type { SlashCommand } from "../types.ts";
 import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
 
+/** "Takım Başvurusu Yap" / "Başvurumu Düzenle" paneli (/panel takim ve /kurulum). */
+export function buildTakimPanel(seasonNumber: number | null) {
+  const embed = ui
+    .info(seasonNumber !== null ? `🏆 Sezon ${seasonNumber} — Takım Başvurusu` : "🏆 Takım Başvurusu")
+    .setDescription(
+      [
+        "**Takım Başvurusu Yap** butonuna bas; takım adını, logonu ve kadronu tek formda gir.",
+        "",
+        `👥 **Kadro:** C1 kaptan + C2 kaptan + ${TEAM_SIZE_MIN - 2}-${TEAM_SIZE_MAX - 2} oyuncu (toplam ${TEAM_SIZE_MIN}-${TEAM_SIZE_MAX} kişi)`,
+        "🪪 Herkes lige **kayıtlı** olmalı; bir oyuncu yalnızca **bir** takımda olabilir",
+        "✏️ Başvuruyu C1 veya C2 kaptan gönderir; kapanışa kadar **Başvurumu Düzenle** ile değiştirebilir",
+        "🔒 Başvurular kapandığında hepsi yetkili onayına gider",
+      ].join("\n"),
+    );
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(TAKIM_IDS.apply).setLabel("Takım Başvurusu Yap").setEmoji("🏆").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(TAKIM_IDS.edit).setLabel("Başvurumu Düzenle").setEmoji("✏️").setStyle(ButtonStyle.Secondary),
+  );
+  return { embeds: [embed], components: [row] };
+}
+
+/** "Lige Kayıt Ol" / "İsim/ID Değişikliği İste" paneli (/panel kayit ve /kurulum). */
+export function buildKayitPanel() {
+  const embed = ui
+    .info("🪪 Lige Kayıt")
+    .setDescription(
+      [
+        "Ligde oynayabilmek için önce kayıt olmalısın.",
+        "",
+        "**Lige Kayıt Ol** butonuna bas; oyun içi ismini, `#` ile başlayan oyun içi ID'ni gir ve oyundaki profil sayfanın ekran görüntüsünü yükle.",
+        "Kaydın yetkililer tarafından onaylandığında haber verilir.",
+        "",
+        "⚠️ İsim/ID sezonda yalnızca **1 kez**, yetkili onayıyla değiştirilebilir (**İsim/ID Değişikliği İste**); doğru girdiğinden emin ol.",
+      ].join("\n"),
+    );
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(KAYIT_IDS.apply).setLabel("Lige Kayıt Ol").setEmoji("🪪").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(KIMLIK_IDS.request).setLabel("İsim/ID Değişikliği İste").setEmoji("✏️").setStyle(ButtonStyle.Secondary),
+  );
+  return { embeds: [embed], components: [row] };
+}
+
 export const panel: SlashCommand = {
   data: new SlashCommandBuilder()
     .setName("panel")
@@ -83,23 +125,7 @@ export const panel: SlashCommand = {
 
     if (sub === "takim") {
       const season = getCurrentSeason(ctx.db, interaction.guildId);
-      const embed = ui
-        .info(season ? `🏆 Sezon ${season.number} — Takım Başvurusu` : "🏆 Takım Başvurusu")
-        .setDescription(
-          [
-            "**Takım Başvurusu Yap** butonuna bas; takım adını, logonu ve kadronu tek formda gir.",
-            "",
-            `👥 **Kadro:** C1 kaptan + C2 kaptan + ${TEAM_SIZE_MIN - 2}-${TEAM_SIZE_MAX - 2} oyuncu (toplam ${TEAM_SIZE_MIN}-${TEAM_SIZE_MAX} kişi)`,
-            "🪪 Herkes lige **kayıtlı** olmalı; bir oyuncu yalnızca **bir** takımda olabilir",
-            "✏️ Başvuruyu C1 veya C2 kaptan gönderir; kapanışa kadar **Başvurumu Düzenle** ile değiştirebilir",
-            "🔒 Başvurular kapandığında hepsi yetkili onayına gider",
-          ].join("\n"),
-        );
-      const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(TAKIM_IDS.apply).setLabel("Takım Başvurusu Yap").setEmoji("🏆").setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId(TAKIM_IDS.edit).setLabel("Başvurumu Düzenle").setEmoji("✏️").setStyle(ButtonStyle.Secondary),
-      );
-      await channel.send({ embeds: [embed], components: [row] });
+      await channel.send(buildTakimPanel(season?.number ?? null));
       log.info("Takım paneli gönderildi", { channelId: channel.id, by: interaction.user.id });
 
       const confirm = ui.success("Takım paneli gönderildi");
@@ -113,23 +139,7 @@ export const panel: SlashCommand = {
       return;
     }
 
-    const embed = ui
-      .info("🪪 Lige Kayıt")
-      .setDescription(
-        [
-          "Ligde oynayabilmek için önce kayıt olmalısın.",
-          "",
-          "**Lige Kayıt Ol** butonuna bas; oyun içi ismini, `#` ile başlayan oyun içi ID'ni gir ve oyundaki profil sayfanın ekran görüntüsünü yükle.",
-          "Kaydın yetkililer tarafından onaylandığında haber verilir.",
-          "",
-          "⚠️ İsim/ID sezonda yalnızca **1 kez**, yetkili onayıyla değiştirilebilir (**İsim/ID Değişikliği İste**); doğru girdiğinden emin ol.",
-        ].join("\n"),
-      );
-    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(KAYIT_IDS.apply).setLabel("Lige Kayıt Ol").setEmoji("🪪").setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(KIMLIK_IDS.request).setLabel("İsim/ID Değişikliği İste").setEmoji("✏️").setStyle(ButtonStyle.Secondary),
-    );
-    await channel.send({ embeds: [embed], components: [row] });
+    await channel.send(buildKayitPanel());
     log.info("Kayıt paneli gönderildi", { channelId: channel.id, by: interaction.user.id });
 
     const settings = getGuildSettings(ctx.db, interaction.guildId);
