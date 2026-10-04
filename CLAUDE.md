@@ -239,6 +239,23 @@ bot aynı anda yalnızca bir makinede çalışır.
   demo ligi/takımları/kayıtları ve Rush/Ranked verisi silinir; demo sürerken (hazırlandı/oynuyor/duraklatıldı) botun
   kanallara attığı mesajlar ve açtığı konular da silinir (2026-10-03; `demo/messages.ts` REST `post`'u sarıp `demo_messages`a yazar, migration 33;
   etkileşim cevapları, DM'ler ve sabit paneller — kural kartı, ELO kuyruğu, Ranked paneli, liderlikler — kalır). Durum DB'de; restart'ta kaldığı yerden sürer.
+- **Kupalar (kullanıcı isteği 2026-10-03; migration 34; `src/kupa/`, `src/gorsel/kupa.ts`, `components/kupa.ts`):** sezon başına
+  UCL / UEL / UKL (`cups` UNIQUE season+kind), ligler bitince oynanır. Yetkili paneli → **Kupa Ayarla**: takımlar lig lig seçilir
+  (`cup_teams.source_league_id` — ileride lig seviyeleri buna dayanacak; takım sezonda tek kupada), format (grup sayısı × boyu, grup tek
+  maç / rövanşlı, her gruptan ilk K + en iyi (K+1).'lerden E; toplam 2/4/8/16), kanallar, kura, başlat. **Maçlar lig motorunda**
+  (kullanıcı kararı 2026-10-03 "kaptan bildirir"): her kupanın arkasında bir `leagues` satırı (`leagues.cup_id`; lig listelerinde
+  görünmez, `league_teams`'e takım yazılmaz → takım aynı anda ligde ve kupada olabilir; `activeCompetitionsForTeam`), maçlar `matches`
+  (hafta = kupa günü), kupaya özel bilgi `cup_match_info` (aşama, grup, eşleşme, ayak, yetkili seçimi). Böylece 02:00 döngüsü, saat ayarlama,
+  maç konuları, kaptan bildirimi, rakip teyidi, yetkili onayı, sonuç kanalı, hükmen/itiraz aynen çalışır; kupada krallık ve hükmen
+  birikimi kartı yok, elemede erteleme yok, görsel çipleri "N. HAFTA" yerine aşama (`kupa/label.ts`). **Kanallar kupaya özel**
+  (kullanıcı 2026-10-03 "her kupa için ayrı kanal"): fikstür, tablo (canlı gruplar + eleme ağacı, tek mesaj), isteğe bağlı duyuru
+  (şampiyon), sonuç onay, sonuçlar, saat ayarlama, günün maçları. Grup sıralaması lig tablosuyla aynı; gruplar arası puan → averaj → gol.
+  Eleme kurası: üst torba alt torbayla, aynı gruptan eşleşme yok, rövanş üst torbadakinin evinde; sonraki turlar ağaçtan. Eleme rövanşlı
+  (1. maç bir gün, rövanş ertesi gün; toplam), final tek maç. **Penaltı yok** (kullanıcı 2026-10-03: "altın gol"): eşleşmeyi
+  bitiren maçta toplamı eşitleyen skor bildirilemez/düzeltilemez/onaylanamaz (`cupGoldenGoalProblem`); yalnızca o maç bildirilmeyip (0-0)
+  ya da hükmenle eşitlik kalırsa yetkili kupa kartından **Turu Geçeni Seç** (`cup_match_info.winner_team_id`). Tur geçişleri butonla
+  (Eleme Kurasını Çek / Sonraki Turu Başlat / Kupayı Bitir); tur bitince günlük paylaşım durur, yeni tur açılınca sıradaki 02:00'de sürer.
+  Kupa maç istatistikleri profil/değer hesabına da girer (bilinen yan etki; kullanıcıya bildirildi).
 - **Sezon sonu görselleri (2026-09-26, `src/gorsel/sezon.ts`):** lig kapatılınca puan kanalına şampiyon (logo, karne, kadro G/A/CS, tebrik)
   + sezon ödülleri (kürsü, krallar, sezonun takımı, en çok maçın adamı) + final tablo; duyuru kanalına şampiyon görseli ve tebrik
   (takım rolü + kaptanlar etiketli). Çizilemezse eski yazılı özet.

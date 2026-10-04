@@ -39,13 +39,18 @@ export interface League {
   readonly releaseChannelId: string | null;
   readonly transferOpen: boolean;
   readonly transferMessageId: string | null;
+  /** Kupanın maç motoru olan lig satırıysa kupa ID'si (kupa/…); normal ligde null. Lig listelerinde görünmez. */
+  readonly cupId: number | null;
 }
 
 export type LeagueChannelKey =
+  | "fixtureChannelId" | "standingsChannelId"
   | "resultReviewChannelId" | "resultsChannelId" | "scheduleChannelId" | "dailyMatchesChannelId"
   | "kingsChannelId" | "potwChannelId" | "totwChannelId" | "announceChannelId" | "transferChannelId" | "releaseChannelId";
 
 const CHANNEL_COLUMN: Record<LeagueChannelKey, string> = {
+  fixtureChannelId: "fixture_channel_id",
+  standingsChannelId: "standings_channel_id",
   resultReviewChannelId: "result_review_channel_id",
   resultsChannelId: "results_channel_id",
   scheduleChannelId: "schedule_channel_id",
@@ -86,12 +91,13 @@ interface Row {
   release_channel_id: string | null;
   transfer_open: number;
   transfer_message_id: string | null;
+  cup_id: number | null;
 }
 
 const COLUMNS =
   "id, guild_id, season_id, name, team_count, fixture_channel_id, standings_channel_id, status, created_by, started_at, next_post_at, last_posted_round, live_standings_message_id, finished_at, created_at, " +
   "result_review_channel_id, results_channel_id, schedule_channel_id, daily_matches_channel_id, kings_channel_id, potw_channel_id, totw_channel_id, announce_channel_id, " +
-  "transfer_channel_id, release_channel_id, transfer_open, transfer_message_id";
+  "transfer_channel_id, release_channel_id, transfer_open, transfer_message_id, cup_id";
 
 function toLeague(row: Row): League {
   return {
@@ -122,6 +128,7 @@ function toLeague(row: Row): League {
     releaseChannelId: row.release_channel_id,
     transferOpen: row.transfer_open === 1,
     transferMessageId: row.transfer_message_id,
+    cupId: row.cup_id,
   };
 }
 
@@ -147,9 +154,9 @@ export function setLeagueChannels(db: Database, id: number, patch: Partial<Recor
   return r.changes > 0;
 }
 
-/** Sunucudaki bitmemiş ligler (bekleyen + aktif); kurulum kontrolü ve panel uyarıları için. */
+/** Sunucudaki bitmemiş ligler (bekleyen + aktif; kupa satırları hariç); kurulum kontrolü ve panel uyarıları için. */
 export function listOpenLeagues(db: Database, guildId: string): League[] {
-  const rows = db.prepare(`SELECT ${COLUMNS} FROM leagues WHERE guild_id = ? AND status != 'finished' ORDER BY id`).all(guildId) as unknown as Row[];
+  const rows = db.prepare(`SELECT ${COLUMNS} FROM leagues WHERE guild_id = ? AND status != 'finished' AND cup_id IS NULL ORDER BY id`).all(guildId) as unknown as Row[];
   return rows.map(toLeague);
 }
 
@@ -171,8 +178,9 @@ export function findLeagueById(db: Database, id: number): League | null {
   return row ? toLeague(row) : null;
 }
 
+/** Sezonun ligleri (kupaların maç motoru satırları hariç). */
 export function listLeagues(db: Database, seasonId: number): League[] {
-  const rows = db.prepare(`SELECT ${COLUMNS} FROM leagues WHERE season_id = ? ORDER BY id`).all(seasonId) as unknown as Row[];
+  const rows = db.prepare(`SELECT ${COLUMNS} FROM leagues WHERE season_id = ? AND cup_id IS NULL ORDER BY id`).all(seasonId) as unknown as Row[];
   return rows.map(toLeague);
 }
 
@@ -556,4 +564,23 @@ export function findActiveLeagueForTeam(db: Database, seasonId: number, teamId: 
     )
     .get(seasonId, teamId) as Row | undefined;
   return row ? toLeague(row) : null;
+}
+
+/**
+ * Takımın bu sezon maç oynadığı devam eden yarışmalar: aktif slot sahibi olduğu aktif lig + aktif kupalar (kupa takımı).
+ * Kaptan sonuç bildirimi ve saat ayarlama bunlara bakar (takım aynı anda lig ve kupada olabilir).
+ */
+export function activeCompetitionsForTeam(db: Database, seasonId: number, teamId: number): League[] {
+  const cols = COLUMNS.split(", ").map((c) => `l.${c}`).join(", ");
+  const rows = db
+    .prepare(
+      `SELECT ${cols} FROM leagues l JOIN league_teams t ON t.league_id = l.id
+       WHERE t.season_id = ? AND t.team_application_id = ? AND t.status = 'active' AND l.status = 'active'
+       UNION
+       SELECT ${cols} FROM leagues l JOIN cup_teams c ON c.cup_id = l.cup_id
+       WHERE c.season_id = ? AND c.team_id = ? AND l.status = 'active'
+       ORDER BY 1`,
+    )
+    .all(seasonId, teamId, seasonId, teamId) as unknown as Row[];
+  return rows.map(toLeague);
 }

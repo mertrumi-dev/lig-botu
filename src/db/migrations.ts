@@ -798,4 +798,69 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    // 32 = live_kings_rights_messages (PR #6), 33 = demo_messages; kupa sistemi 34.
+    id: 34,
+    name: "cups",
+    sql: `
+      -- Kupalar (kullanıcı isteği 2026-10-03): sezon başına UCL / UEL / UKL, ligler bitince oynanır. Takımları ve formatı yetkili
+      -- ayarlar: grup sayısı × grup başına takım, grup maçları tek maç / rövanşlı, her gruptan çıkan takım sayısı ve en iyi
+      -- (çıkan+1). sıradakilerden kaç takım; toplam 2/4/8/16 → eleme turu (final / yarı / çeyrek / son 16). Eleme rövanşlı, final tek maç.
+      -- Maçlar ligdeki gibi oynanır (kaptan bildirimi, saat ayarlama, yetkili onayı): her kupanın arkasında bir leagues satırı
+      -- (leagues.cup_id) vardır; kupa maçları matches tablosundadır, kupaya özel bilgi (aşama, grup, eşleşme, ayak, yetkili seçimi)
+      -- cup_match_info'da. Kupanın kanalları o lig satırının kanallarıdır (her kupanın kendi kanalları; kullanıcı 2026-10-03).
+      CREATE TABLE cups (
+        id                      INTEGER PRIMARY KEY,
+        guild_id                TEXT NOT NULL,
+        season_id               INTEGER NOT NULL REFERENCES seasons (id),
+        kind                    TEXT NOT NULL CHECK (kind IN ('ucl', 'uel', 'ukl')),
+        status                  TEXT NOT NULL DEFAULT 'setup' CHECK (status IN ('setup', 'group', 'knockout', 'finished')),
+        group_count             INTEGER,
+        group_size              INTEGER,
+        group_legs              INTEGER NOT NULL DEFAULT 1 CHECK (group_legs IN (1, 2)),
+        advance_per_group       INTEGER,
+        best_extra              INTEGER NOT NULL DEFAULT 0,
+        live_groups_message_id  TEXT,                         -- tablo kanalında tek mesaj: tüm grupların tablosu (her sonuçta düzenlenir)
+        live_bracket_message_id TEXT,                         -- tablo kanalında tek mesaj: eleme ağacı
+        champion_team_id        INTEGER REFERENCES team_applications (id) ON DELETE SET NULL,
+        created_by              TEXT NOT NULL,
+        started_at              TEXT,
+        finished_at             TEXT,
+        created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        UNIQUE (season_id, kind)
+      );
+
+      -- Kupanın maç motoru olan lig satırı (normal liglerde NULL). Lig listelerinde görünmez; takımlar league_teams'e yazılmaz
+      -- (takım aynı sezonda hem ligde hem kupada olabilir), kupa takımları cup_teams'de.
+      ALTER TABLE leagues ADD COLUMN cup_id INTEGER REFERENCES cups (id) ON DELETE CASCADE;
+      CREATE UNIQUE INDEX leagues_cup ON leagues (cup_id) WHERE cup_id IS NOT NULL;
+
+      -- Kupa takımları. Takım sezonda tek kupada. source_league_id: takımın geldiği lig (ileride lig seviyeleri için);
+      -- group_no: kura sonrası grup (1 = A); kura çekilmeden boş.
+      CREATE TABLE cup_teams (
+        cup_id           INTEGER NOT NULL REFERENCES cups (id) ON DELETE CASCADE,
+        season_id        INTEGER NOT NULL REFERENCES seasons (id),
+        team_id          INTEGER NOT NULL REFERENCES team_applications (id) ON DELETE CASCADE,
+        source_league_id INTEGER REFERENCES leagues (id) ON DELETE SET NULL,
+        group_no         INTEGER,
+        PRIMARY KEY (cup_id, team_id),
+        UNIQUE (season_id, team_id)
+      );
+
+      -- Kupa maçının kupaya özel bilgisi. stage: group | r16 | qf | sf | final. Grup maçında group_no (maç günü = matches.round);
+      -- elemede tie_no (turdaki eşleşme) + leg. Elemede penaltı yok: eşleşmeyi bitiren maç altın golle biter (berabere bildirilemez).
+      -- winner_team_id yalnızca o maç bildirilmeden (0-0) ya da hükmenle eşitlik kalırsa yetkilinin seçtiği turu geçen takım.
+      CREATE TABLE cup_match_info (
+        match_id INTEGER PRIMARY KEY REFERENCES matches (id) ON DELETE CASCADE,
+        cup_id   INTEGER NOT NULL REFERENCES cups (id) ON DELETE CASCADE,
+        stage    TEXT NOT NULL CHECK (stage IN ('group', 'r16', 'qf', 'sf', 'final')),
+        group_no INTEGER,
+        tie_no   INTEGER,
+        leg      INTEGER NOT NULL DEFAULT 1 CHECK (leg IN (1, 2)),
+        winner_team_id INTEGER REFERENCES team_applications (id)
+      );
+      CREATE INDEX cup_match_info_cup ON cup_match_info (cup_id, stage);
+    `,
+  },
 ];

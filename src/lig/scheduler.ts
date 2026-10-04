@@ -18,6 +18,7 @@ import { runEloTicks } from "../elo/flow.ts";
 import { archiveRoundThreads, openMatchThreads } from "../saat/thread.ts";
 import { scheduleDeadline } from "../saat/time.ts";
 import { postResultMessage } from "../mac/post.ts";
+import { postCupRound } from "../kupa/post.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { postStandings, postWeek } from "./post.ts";
@@ -128,6 +129,14 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
     }
   }
 
+  if (plan.round === null && league.cupId !== null) {
+    // Kupa: grup aşaması ya da tur bitti; yetkili sonraki turu açınca (kupa kartı) paylaşım kaldığı yerden sürer.
+    markPosted(ctx.db, league.id, league.lastPostedRound, null);
+    await refreshLiveStandings(ctx, guild, league.id);
+    log.info("Kupa günleri bitti; sıradaki tur yetkili tarafından açılınca devam eder", { leagueId: league.id, cupId: league.cupId });
+    return;
+  }
+
   if (plan.round === null) {
     const w = await postStandings(guild, ctx, league, plan.playedRounds);
     if (w) {
@@ -149,9 +158,11 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
     await announceDecided(ctx, guild, league.id, plan.round, beforeForfeit, "Hükmen");
   }
 
-  const w1 = await postWeek(guild, ctx, league, plan.round, scheduled);
-  const w2 = await postStandings(guild, ctx, league, plan.playedRounds);
-  if (w1 && w2) {
+  // Kupa: günün maçları fikstür kanalına; tablo/ağaç canlı mesajda (refreshLiveStandings → kupa).
+  const isCup = league.cupId !== null;
+  const w1 = isCup ? await postCupRound(ctx, guild, league, plan.round) : await postWeek(guild, ctx, league, plan.round, scheduled);
+  const w2 = isCup ? null : await postStandings(guild, ctx, league, plan.playedRounds);
+  if (w1 && (w2 || isCup)) {
     log.warn("Paylaşım gönderilemedi, 1 saat sonra tekrar", { leagueId: league.id, round: plan.round, w1, w2 });
     markPosted(ctx.db, league.id, league.lastPostedRound, new Date(now.getTime() + RETRY_MS));
     return;
