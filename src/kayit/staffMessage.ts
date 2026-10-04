@@ -20,9 +20,12 @@ export const KAYIT_IDS = {
   approve: (playerId: number) => `kayit:approve:${playerId}`,
   reject: (playerId: number) => `kayit:reject:${playerId}`,
   rejectForm: (playerId: number) => `kayit:rejectform:${playerId}`,
+  /** Yetkili paneli: oyuncuyu yetkili kaydeder (formu kendisi gönderemeyenler için). */
+  manual: "kayit:manual",
+  manualForm: "kayit:manualform",
 } as const;
 
-export const FORM_FIELDS = { name: "isim", id: "id", image: "resim", position: "mevki", reason: "sebep" } as const;
+export const FORM_FIELDS = { name: "isim", id: "id", image: "resim", position: "mevki", reason: "sebep", player: "oyuncu" } as const;
 
 // Renkler ortak paletten: bekleyen sarı, onaylı yeşil, reddedilen kırmızı (kimlik talebi kartıyla aynı).
 const COLOR_PENDING = UI_COLORS.warning;

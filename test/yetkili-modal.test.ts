@@ -26,7 +26,7 @@ describe("yetkili paneli", () => {
   it("panel butonları doğru customId ile üretilir", () => {
     const panel = buildYetkiliPanel();
     const ids = panel.components.flatMap((row) => row.toJSON().components.map((c) => (c as { custom_id: string }).custom_id));
-    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.team, YETKILI_IDS.teamIdentity, "lig:panel", "kupa:panel", YETKILI_IDS.manage, YETKILI_IDS.list, YETKILI_IDS.channels, YETKILI_IDS.rules, "transfer:zorunlu", "transfer:zfesih", "elo:kur:elo", "elo:ceza:elo", "elo:sifirla:elo", "elo:kur:ranked", "elo:ceza:ranked", "elo:sifirla:ranked"]);
+    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.team, YETKILI_IDS.teamIdentity, "lig:panel", "kupa:panel", YETKILI_IDS.manage, YETKILI_IDS.list, YETKILI_IDS.channels, YETKILI_IDS.rules, "kayit:manual", "transfer:zorunlu", "transfer:zfesih", "elo:kur:elo", "elo:ceza:elo", "elo:sifirla:elo", "elo:kur:ranked", "elo:ceza:ranked", "elo:sifirla:ranked"]);
     assert.equal(panel.embeds.length, 1);
   });
 
