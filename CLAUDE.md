@@ -229,12 +229,13 @@ bot aynı anda yalnızca bir makinede çalışır.
   G-M, en yüksek); `/takim` kadro bölümünde "⚡ Rush (ELO)" özeti (kadro ortalaması, en yüksek oyuncu).
 
 - **Sunucu kurulumu (kullanıcı isteği 2026-10-04; `src/kurulum/`, `/kurulum [lig]`):** sunucu sahibi / Yönetici. Önce önizleme
-  (➕ açılacak · 🔗 bağlanacak · ✔️ zaten ayarlı · 🖼️ panel), **Onayla** ile: roller (🛡️ Yetkili, ©️ Kaptan, ✅ Kayıtlı Oyuncu), emojili
-  kategoriler/kanallar (📌 TYL BİLGİ, 🛡️ TYL YÖNETİM gizli, ⚡ ELO, 🎯 RANKED, her bitmemiş lig ve kupa için 🏆 kategori), bot ayarları,
-  paneller (kural kartı, kayıt/takım/maç bildir afişi + paneli, yetkili paneli, ELO kuyruğu, Ranked paneli, liderlikler). Hiçbir şey
-  silinmez/değiştirilmez; ayarda olmayan ama aynı adlı (emoji/ayraç yok sayılır) kanal/rol varsa ona bağlanır; tekrar çalıştırılabilir.
-  Lig kanalları yalnızca o ligin kategorisinde aranır; lig kanal kataloğuna eklenen yeni kanallar (ör. hak kanalları) da açılır.
-  `lig:` henüz oluşturulmamış ligin kanallarını açar (bağlamaz); lig oluşturulunca `/kurulum` tekrar → bağlanır. Kanal adları `kurulum/plan.ts`.
+  (➕ açılacak · 🔗 bağlanacak · ✔️ zaten ayarlı · 🖼️ panel), **Onayla** ile: roller (🛡️ Yetkili, ©️ Kaptan, ✅ Kayıtlı Oyuncu), kanallar,
+  bot ayarları, paneller (kural kartı, kayıt/takım afişi + paneli, yetkili paneli, ELO kuyruğu, Ranked paneli, liderlikler). Adlar TYL
+  sunucusunun düzeninde (kategori "⚛ | Ad", kanal "emoji・kelime・kelime"; kullanıcının kanal listesi): ⚛ | Önemli, Başvuru, Üst Yetkili
+  (gizli), ELO, Ranked; her bitmemiş lig/kupa "⚛ | <ad>". Hiçbir şey silinmez/değiştirilmez; ayarda olmayan ama aynı adlı (emoji/ayraç
+  yok sayılır, `aliases`) kanal/rol varsa ona bağlanır; tekrar çalıştırılabilir. Lig kanalı önce ligin kategorisinde (ad sonu yeter:
+  "yl-fikstür"), yoksa sunucuda tek aynı adlı kanal (ör. transfer/fesh) aranır. Lig kataloğuna eklenen yeni kanallar (hak kanalları) da
+  açılır. `lig:` henüz oluşturulmamış ligin kanallarını açar (bağlamaz). Kanal adları `kurulum/plan.ts`.
 - **Demo lig (kullanıcı isteği 2026-09-26; migration 30; `src/demo/`, `/demo`):** ana yönetici `/demo` → rol seç (ör. player) → rolün
   kaydı OLMAYAN üyelerinden 48 kişi kayıtlı sayılır (kayıtlı rolü, profil resmi, mevki), koddan çizilmiş armalarla 8 takım BEKLEYEN başvuru
   olur (`demo/art.ts`). Sonra olağan akış: `/basvuru kapat` → Onayla → Lig Ayarla → başlat. **Oynat** (hız 3/6/12 sn adım, isteğe bağlı

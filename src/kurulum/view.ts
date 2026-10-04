@@ -74,7 +74,7 @@ export function buildPreview(plan: Plan, ligName: string | null, notes: PreviewN
 
   const info: string[] = [
     "🛡️ **Yetkili** rolünü yetkililere sen verirsin; **Kayıtlı Oyuncu** ve **Kaptan** rollerini bot onaylarda kendisi verir.",
-    "🔒 Bilgi, ELO ve Ranked kanallarına yalnızca bot ve yetkililer yazar; maç kanallarındaki konularda (thread) herkes yazar. Yönetim kategorisini yalnızca yetkililer görür.",
+    "🔒 Yeni açılan kanallara yalnızca bot ve yetkililer yazar; saat ayarlama, sonuç onay ve ELO/Ranked maç kanallarındaki konularda (thread) herkes yazar. Üst Yetkili kanallarını yalnızca yetkililer görür.",
   ];
   if (notes.pendingLeague)
     info.push(`🏆 **${notes.pendingLeague}** henüz oluşturulmadı: kanalları açılır ama lige bağlanmaz. Lig Ayarla'da fikstür ve puan kanallarını seçip ligi oluşturduktan sonra \`/kurulum\`'u tekrar çalıştır; kalan kanallar lige bağlanır.`);

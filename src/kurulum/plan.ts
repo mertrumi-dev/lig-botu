@@ -20,7 +20,7 @@ export type GuildChannelKey = Extract<
 export type Access = "readonly" | "threads" | "staff";
 
 /** Kanala atılacak panel / sabit görsel. */
-export type PanelKind = "kurallar" | "kayit" | "takim" | "mac" | "yetkili" | "eloKuyruk" | "eloLiderlik" | "rankedPanel" | "rankedLiderlik";
+export type PanelKind = "kurallar" | "kayit" | "takim" | "yetkili" | "eloKuyruk" | "eloLiderlik" | "rankedPanel" | "rankedLiderlik";
 
 /** Kanalın botta hangi ayara yazılacağı. none: ayarı yok (yalnızca panel kanalı ya da henüz oluşturulmamış ligin kanalı). */
 export type Binding =
@@ -32,6 +32,8 @@ export type Action = { readonly type: "keep"; readonly id: string } | { readonly
 
 export interface ChannelSpec {
   readonly name: string;
+  /** Aynı kanal sayılan başka adlar */
+  readonly aliases?: readonly string[];
   readonly topic: string;
   readonly access: Access;
   readonly binding: Binding;
@@ -40,6 +42,8 @@ export interface ChannelSpec {
 
 export interface CategorySpec {
   readonly name: string;
+  /** Kategori adında bunlardan biri geçiyorsa aynı kategori sayılır (ör. lig adı "Yüce Lig" → "⚛ | Yüce Lig") */
+  readonly matchWords?: readonly string[];
   readonly staffOnly: boolean;
   readonly channels: readonly ChannelSpec[];
 }
@@ -90,73 +94,82 @@ export const ROLE_SPECS: readonly RoleSpec[] = [
 const guild = (key: GuildChannelKey): Binding => ({ kind: "guild", key });
 const NONE: Binding = { kind: "none" };
 
-/** Sunucu geneli kategoriler: bilgi/paneller, yönetim (gizli), ELO, Ranked. */
+/**
+ * Sunucu geneli kategoriler. Adlar TYL sunucusunun düzenine uyar (kullanıcının kanal listesi, 2026-10-04): kategori "⚛ | Ad",
+ * kanal "emoji・kelime・kelime". `aliases`: bu adlarla var olan kanal/kategori de aynı şey sayılır (ör. "♛ · bot · log").
+ */
 export const GUILD_CATEGORIES: readonly CategorySpec[] = [
   {
-    name: "📌 TYL BİLGİ",
+    name: "⚛ | Önemli",
     staffOnly: false,
     channels: [
-      { name: "📜・kurallar", topic: "TYL kuralları (bot tarafından güncellenen kural kartı).", access: "readonly", binding: guild("rulesChannelId"), panel: "kurallar" },
-      { name: "🪪・kayıt", topic: "Lige kayıt ol: oyun içi isim, #ID, mevki ve profil ekran görüntüsü.", access: "readonly", binding: NONE, panel: "kayit" },
-      { name: "🆔・oyuncu-id", topic: "Onaylanan oyuncuların isim + ID kartları.", access: "readonly", binding: guild("idChannelId") },
-      { name: "🏆・takım-başvuru", topic: "Sezonun takım başvuruları (yalnızca C1/C2 kaptan).", access: "readonly", binding: NONE, panel: "takim" },
-      { name: "📝・maç-bildir", topic: "Kaptanlar maç sonucunu buradan bildirir.", access: "readonly", binding: NONE, panel: "mac" },
+      { name: "⚛・lig・kuralları", aliases: ["kurallar"], topic: "TYL kuralları (bot tarafından güncellenen kural kartı).", access: "readonly", binding: guild("rulesChannelId"), panel: "kurallar" },
     ],
   },
   {
-    name: "🛡️ TYL YÖNETİM",
+    name: "⚛ | Başvuru",
+    staffOnly: false,
+    channels: [
+      { name: "⚛・takım・başvuruları", aliases: ["takım başvuru"], topic: "Sezonun takım başvuruları (yalnızca C1/C2 kaptan).", access: "readonly", binding: NONE, panel: "takim" },
+      { name: "⚛・lige・kayıt・ol", aliases: ["kayıt"], topic: "Lige kayıt ol: oyun içi isim, #ID, mevki ve profil ekran görüntüsü.", access: "readonly", binding: NONE, panel: "kayit" },
+    ],
+  },
+  {
+    name: "⚛ | Üst Yetkili",
     staffOnly: true,
     channels: [
-      { name: "🛡️・yetkili", topic: "Yetkili paneli; kayıt ve takım başvuruları onaya buraya düşer.", access: "staff", binding: guild("staffChannelId"), panel: "yetkili" },
-      { name: "📋・bot-log", topic: "Yetkililerin bot üzerindeki her işleminin kaydı.", access: "staff", binding: guild("logChannelId") },
+      { name: "♛・bot・paneli", aliases: ["yetkili paneli"], topic: "Yetkili paneli (butonlar).", access: "staff", binding: NONE, panel: "yetkili" },
+      { name: "♛・bot・yetkili", aliases: ["yetkili"], topic: "Kayıt ve takım başvuruları onaya buraya düşer; hükmen birikimi kartları.", access: "staff", binding: guild("staffChannelId") },
+      { name: "♛・bot・log", topic: "Yetkililerin bot üzerindeki her işleminin kaydı.", access: "staff", binding: guild("logChannelId") },
+      { name: "♛・bot・id", aliases: ["oyuncu id"], topic: "Onaylanan oyuncuların isim + ID kartları.", access: "staff", binding: guild("idChannelId") },
     ],
   },
   {
-    name: "⚡ ELO",
+    name: "⚛ | ELO",
     staffOnly: false,
     channels: [
-      { name: "🎮・elo-kuyruk", topic: "ELO kuyruğu: Kaleci / Hücum olarak gir, 8 kişi dolunca maç kurulur.", access: "readonly", binding: guild("eloQueueChannelId"), panel: "eloKuyruk" },
-      { name: "⚔️・elo-maçlar", topic: "Her ELO maçı için konu: takımlar, oda bilgisi, sonuç bildirimi.", access: "threads", binding: guild("eloMatchChannelId") },
-      { name: "📊・elo-sonuçlar", topic: "Kesinleşen ELO sonuçları ve ELO cezaları.", access: "readonly", binding: guild("eloResultsChannelId") },
-      { name: "🏅・elo-liderlik", topic: "ELO liderlik tablosu (her maçtan sonra güncellenir).", access: "readonly", binding: guild("eloLeaderboardChannelId"), panel: "eloLiderlik" },
+      { name: "🎮・elo・kuyruk", topic: "ELO kuyruğu: Kaleci / Hücum olarak gir, 8 kişi dolunca maç kurulur.", access: "readonly", binding: guild("eloQueueChannelId"), panel: "eloKuyruk" },
+      { name: "⚔️・elo・maçlar", topic: "Her ELO maçı için konu: takımlar, oda bilgisi, sonuç bildirimi.", access: "threads", binding: guild("eloMatchChannelId") },
+      { name: "🥅・elo・sonuçlar", topic: "Kesinleşen ELO sonuçları ve ELO cezaları.", access: "readonly", binding: guild("eloResultsChannelId") },
+      { name: "📊・elo・liderlik", topic: "ELO liderlik tablosu (her maçtan sonra güncellenir).", access: "readonly", binding: guild("eloLeaderboardChannelId"), panel: "eloLiderlik" },
     ],
   },
   {
-    name: "🎯 RANKED",
+    name: "⚛ | Ranked",
     staffOnly: false,
     channels: [
-      { name: "🎯・ranked-lobi", topic: "Ranked lobileri: 1v1, 2v2, 3v3 ve 4v4 hazırlık maçı.", access: "readonly", binding: guild("rankedChannelId"), panel: "rankedPanel" },
-      { name: "⚔️・ranked-maçlar", topic: "Her Ranked maçı için konu: takımlar, oda bilgisi, sonuç bildirimi.", access: "threads", binding: guild("rankedMatchChannelId") },
-      { name: "📊・ranked-sonuçlar", topic: "Kesinleşen Ranked sonuçları ve Ranked cezaları.", access: "readonly", binding: guild("rankedResultsChannelId") },
-      { name: "🏅・ranked-liderlik", topic: "Ranked liderlik tablosu (mod başına).", access: "readonly", binding: guild("rankedLeaderboardChannelId"), panel: "rankedLiderlik" },
+      { name: "🎯・ranked・lobi", topic: "Ranked lobileri: 1v1, 2v2, 3v3 ve 4v4 hazırlık maçı.", access: "readonly", binding: guild("rankedChannelId"), panel: "rankedPanel" },
+      { name: "⚔️・ranked・maçlar", topic: "Her Ranked maçı için konu: takımlar, oda bilgisi, sonuç bildirimi.", access: "threads", binding: guild("rankedMatchChannelId") },
+      { name: "🥅・ranked・sonuçlar", topic: "Kesinleşen Ranked sonuçları ve Ranked cezaları.", access: "readonly", binding: guild("rankedResultsChannelId") },
+      { name: "📊・ranked・liderlik", topic: "Ranked liderlik tablosu (mod başına).", access: "readonly", binding: guild("rankedLeaderboardChannelId"), panel: "rankedLiderlik" },
     ],
   },
 ];
 
 /**
- * Lig / kupa kanallarının adları ve erişimi (anahtar → kanal). Lig kanal kataloğuna (`LEAGUE_CHANNEL_SETTINGS`) yeni anahtar
- * eklenirse burada adı yoksa etiketinden üretilir; yani yeni lig kanalları da kurulumla açılır.
+ * Lig / kupa kanallarının adları (TYL sunucusundaki "Yüce Lig" kategorisiyle aynı) ve erişimi. Lig kanal kataloğuna
+ * (`LEAGUE_CHANNEL_SETTINGS`) yeni anahtar eklenirse burada adı yoksa etiketinden üretilir; yani yeni lig kanalları da açılır.
  */
-export const LEAGUE_CHANNEL_NAMES: Readonly<Record<string, { readonly name: string; readonly access: Access }>> = {
-  fixtureChannelId: { name: "📅・fikstür", access: "readonly" },
-  standingsChannelId: { name: "📊・puan-durumu", access: "readonly" },
-  resultReviewChannelId: { name: "✅・sonuç-onay", access: "threads" },
-  resultsChannelId: { name: "📰・maç-sonuçları", access: "readonly" },
-  scheduleChannelId: { name: "⏰・saat-ayarlama", access: "threads" },
-  dailyMatchesChannelId: { name: "🗓️・günün-maçları", access: "readonly" },
-  announceChannelId: { name: "📢・duyurular", access: "readonly" },
+export const LEAGUE_CHANNEL_NAMES: Readonly<Record<string, { readonly name: string; readonly aliases?: readonly string[]; readonly access: Access }>> = {
+  fixtureChannelId: { name: "🗓️・fikstür", access: "readonly" },
+  standingsChannelId: { name: "📊・liderlik・tablosu", aliases: ["puan durumu"], access: "readonly" },
+  resultReviewChannelId: { name: "✪・maç・sonuç・onay", aliases: ["sonuç onay"], access: "threads" },
+  resultsChannelId: { name: "🥅・maç・sonuçları", access: "readonly" },
+  scheduleChannelId: { name: "⏰・saat・ayarlama", access: "threads" },
+  dailyMatchesChannelId: { name: "🏟️・günün・maçları", access: "readonly" },
+  announceChannelId: { name: "⚛・lig・duyuru", aliases: ["duyuru"], access: "readonly" },
   kingsChannelId: { name: "👑・krallık", access: "readonly" },
-  potwChannelId: { name: "⭐・haftanın-oyuncusu", access: "readonly" },
-  totwChannelId: { name: "🧩・haftanın-takımı", access: "readonly" },
-  transferChannelId: { name: "🔁・transferler", access: "readonly" },
-  releaseChannelId: { name: "✂️・fesihler", access: "readonly" },
-  forfeitRightsChannelId: { name: "⚖️・hükmen-hakları", access: "readonly" },
-  postponeRightsChannelId: { name: "⏳・erteleme-hakları", access: "readonly" },
+  potwChannelId: { name: "🗽・haftanın・oyuncusu", access: "readonly" },
+  totwChannelId: { name: "🎗️・haftanın・takımı", access: "readonly" },
+  transferChannelId: { name: "☆・transfer", aliases: ["transferler"], access: "readonly" },
+  releaseChannelId: { name: "☆・fesih", aliases: ["fesh", "fesihler"], access: "readonly" },
+  forfeitRightsChannelId: { name: "🗓️・hükmen・hakları", access: "readonly" },
+  postponeRightsChannelId: { name: "🗓️・erteleme・hakları", access: "readonly" },
 };
 
 /** Kupada tablo kanalı grup tablosu + eleme ağacıdır. */
-export const CUP_CHANNEL_NAME_OVERRIDES: Readonly<Record<string, string>> = {
-  standingsChannelId: "📊・grup-tablosu",
+export const CUP_CHANNEL_NAME_OVERRIDES: Readonly<Record<string, { readonly name: string; readonly aliases: readonly string[] }>> = {
+  standingsChannelId: { name: "📌・gruplar", aliases: ["grup tablosu"] },
 };
 
 /** "Haftanın oyuncusu kanalı (isteğe bağlı)" → "haftanın-oyuncusu" (kanal adı biçimi). (saf) */
@@ -181,8 +194,10 @@ export interface LeagueChannelInput {
 export interface LeagueInput {
   /** null: henüz oluşturulmamış lig (yalnızca kanallar açılır; lig formunda seçilir) */
   readonly leagueId: number | null;
-  /** Kategori adı (ör. "🏆 1. LİG") */
+  /** Kategori adı (ör. "⚛ | Yüce Lig") */
   readonly categoryName: string;
+  /** Var olan kategoriyi tanımak için: adında bunlardan biri geçen kategori (lig adı; kupada "ucl") */
+  readonly categoryWords: readonly string[];
   readonly isCup: boolean;
   readonly channels: readonly LeagueChannelInput[];
 }
@@ -192,11 +207,12 @@ export function leagueCategorySpec(input: LeagueInput): CategorySpec {
   return {
     name: input.categoryName,
     staffOnly: false,
+    matchWords: input.categoryWords,
     channels: input.channels.map((c) => {
-      const known = LEAGUE_CHANNEL_NAMES[c.key];
-      const name = (input.isCup ? CUP_CHANNEL_NAME_OVERRIDES[c.key] : undefined) ?? known?.name ?? `📌・${slugFromLabel(c.label)}`;
+      const known = (input.isCup ? CUP_CHANNEL_NAME_OVERRIDES[c.key] : undefined) ?? LEAGUE_CHANNEL_NAMES[c.key];
+      const name = known?.name ?? `📌・${slugFromLabel(c.label).replace(/-/g, "・")}`;
       const binding: Binding = input.leagueId === null ? NONE : { kind: "league", leagueId: input.leagueId, key: c.key };
-      return { name, topic: c.description, access: known?.access ?? "readonly", binding };
+      return { name, aliases: known?.aliases ?? [], topic: c.description, access: LEAGUE_CHANNEL_NAMES[c.key]?.access ?? "readonly", binding };
     }),
   };
 }
@@ -222,6 +238,17 @@ export interface PlanInput {
 
 /** Kaydı ayrı tutulan paneller: mesaj ID'si saklandığı için kanal eskiyse de (atılmamışsa) atılır. Diğerleri yalnızca yeni kanala. */
 const STORED_PANELS: ReadonlySet<PanelKind> = new Set(["kurallar", "eloKuyruk", "eloLiderlik", "rankedPanel", "rankedLiderlik"]);
+
+/** Var olan kategori: adı aynı ya da adında `matchWords`'ten biri geçen ilk kategori. (saf) */
+function findCategory(snapshot: GuildSnapshot, cat: CategorySpec): GuildSnapshot["channels"][number] | null {
+  const cats = snapshot.channels.filter((c) => c.type === "category");
+  const words = (cat.matchWords ?? []).map(normalizeName).filter((w) => w.length > 0);
+  return (
+    cats.find((c) => normalizeName(c.name) === normalizeName(cat.name)) ??
+    cats.find((c) => words.some((w) => normalizeName(c.name).includes(w))) ??
+    null
+  );
+}
 
 export function buildPlan(input: PlanInput): Plan {
   const { snapshot } = input;
@@ -264,17 +291,28 @@ export function buildPlan(input: PlanInput): Plan {
   }
 
   const categories: PlannedCategory[] = allSpecs.map(({ cat, scoped, leagueCurrent }) => {
-    const category = snapshot.channels.find((c) => c.type === "category" && normalizeName(c.name) === normalizeName(cat.name)) ?? null;
+    const category = findCategory(snapshot, cat);
     const channels: PlannedChannel[] = cat.channels.map((ch) => {
       const current = currentOf(ch.binding, leagueCurrent);
       let action: Action;
       if (current && textById.has(current)) action = { type: "keep", id: current };
       else {
-        // Ada göre bağlama: sunucu geneli kanal her yerde (önce kendi kategorisinde), lig kanalı yalnızca kendi kategorisinde aranır.
-        const candidates = snapshot.channels.filter(
-          (c) => c.type === "text" && !usedChannels.has(c.id) && normalizeName(c.name) === normalizeName(ch.name) && (!scoped || (category !== null && c.parentId === category.id)),
-        );
-        const match = candidates.find((c) => category !== null && c.parentId === category.id) ?? candidates[0];
+        const keys = [ch.name, ...(ch.aliases ?? [])].map(normalizeName);
+        const free = snapshot.channels.filter((c) => c.type === "text" && !usedChannels.has(c.id));
+        const exact = free.filter((c) => keys.includes(normalizeName(c.name)));
+        const inCategory = category === null ? [] : free.filter((c) => c.parentId === category.id);
+        let match: (typeof free)[number] | undefined;
+        if (!scoped) {
+          // Sunucu geneli: aynı ad her yerde aranır, önce kendi kategorisinde.
+          match = exact.find((c) => category !== null && c.parentId === category.id) ?? exact[0];
+        } else {
+          // Lig kanalı: önce kendi kategorisinde (ad sonu da yeter: "yl-fikstür" = fikstür); yoksa sunucuda TEK aynı adlı kanal
+          // varsa o (ör. "Transfer İşlemleri" altındaki "transfer"); birden çok ligde aynı ad varsa hiçbiri alınmaz.
+          match =
+            inCategory.find((c) => keys.includes(normalizeName(c.name))) ??
+            inCategory.find((c) => keys.some((k) => normalizeName(c.name).endsWith(k))) ??
+            (exact.length === 1 ? exact[0] : undefined);
+        }
         if (match) {
           usedChannels.add(match.id);
           // Ayarı olmayan kanal (panel kanalı, henüz oluşturulmamış ligin kanalı) zaten var demektir: yazılacak bir şey yok.

@@ -16,7 +16,6 @@ import { CUP_CHANNEL_GROUPS } from "../kupa/panel.ts";
 import { upsertRulesCard } from "../kurallar/card.ts";
 import { LEAGUE_CHANNEL_SETTINGS } from "../lig/channels.ts";
 import { log } from "../logger.ts";
-import { buildMatchPanel } from "../mac/view.ts";
 import { TEAM_SIZE_MAX, TEAM_SIZE_MIN } from "../takim/validation.ts";
 import { buildYetkiliPanel } from "../yetkili/panel.ts";
 import {
@@ -61,7 +60,6 @@ export async function takeSnapshot(guild: Guild): Promise<GuildSnapshot> {
   };
 }
 
-const up = (s: string) => s.toLocaleUpperCase("tr-TR");
 const FIXTURE = { key: "fixtureChannelId", label: "Fikstür kanalı", description: "Haftalık fikstür görseli (her gün 02:00)." } as const;
 const STANDINGS = { key: "standingsChannelId", label: "Puan durumu kanalı", description: "Canlı puan durumu (her sonuçta güncellenir)." } as const;
 
@@ -72,7 +70,8 @@ export function leagueInputs(ctx: AppContext, guildId: string, ligName: string |
   for (const l of leagues) {
     out.push({
       leagueId: l.id,
-      categoryName: `🏆 ${up(l.name)}`,
+      categoryName: `⚛ | ${l.name}`,
+      categoryWords: [l.name],
       isCup: false,
       channels: [
         { ...FIXTURE, current: l.fixtureChannelId || null },
@@ -87,7 +86,8 @@ export function leagueInputs(ctx: AppContext, guildId: string, ligName: string |
     const settings = [...CUP_CHANNEL_GROUPS.tablo.settings, ...CUP_CHANNEL_GROUPS.mac.settings];
     out.push({
       leagueId: league.id,
-      categoryName: `🏆 ${CUPS[cup.kind].short} · ${up(CUPS[cup.kind].name)}`,
+      categoryName: `⚛ | ${CUPS[cup.kind].short}`,
+      categoryWords: [CUPS[cup.kind].short],
       isCup: true,
       channels: settings.map((s) => ({ key: s.key, label: s.label, description: s.description, current: (league[s.key] as string | null) || null })),
     });
@@ -95,7 +95,8 @@ export function leagueInputs(ctx: AppContext, guildId: string, ligName: string |
   if (ligName && !leagues.some((l) => normalizeName(l.name) === normalizeName(ligName))) {
     out.push({
       leagueId: null,
-      categoryName: `🏆 ${up(ligName)}`,
+      categoryName: `⚛ | ${ligName}`,
+      categoryWords: [ligName],
       isCup: false,
       channels: [
         { ...FIXTURE, current: null },
@@ -158,13 +159,12 @@ function overwrites(access: Access, guild: Guild, me: GuildMember, staffRoleId: 
   return list;
 }
 
-const PANEL_ORDER: readonly PanelKind[] = ["yetkili", "kurallar", "kayit", "takim", "mac", "eloKuyruk", "eloLiderlik", "rankedPanel", "rankedLiderlik"];
+const PANEL_ORDER: readonly PanelKind[] = ["yetkili", "kurallar", "kayit", "takim", "eloKuyruk", "eloLiderlik", "rankedPanel", "rankedLiderlik"];
 
 export const PANEL_LABEL: Record<PanelKind, string> = {
   kurallar: "kural kartı",
   kayit: "kayıt afişi + paneli",
   takim: "takım başvurusu afişi + paneli",
-  mac: "maç bildir afişi + paneli",
   yetkili: "yetkili paneli",
   eloKuyruk: "ELO kuyruğu",
   eloLiderlik: "ELO liderlik tablosu",
@@ -172,7 +172,7 @@ export const PANEL_LABEL: Record<PanelKind, string> = {
   rankedLiderlik: "Ranked liderlik tablosu",
 };
 
-/** Panel kanallarının afiş metinleri (kural kitabıyla aynı sayılar). */
+/** Panel kanallarının (kayıt, takım başvurusu) afiş metinleri; sayılar kural kitabıyla aynı. */
 function bannerFor(kind: PanelKind, seasonNumber: number | null): { title: string; chip?: string; lines: string[] } | null {
   if (kind === "kayit")
     return {
@@ -197,18 +197,6 @@ function bannerFor(kind: PanelKind, seasonNumber: number | null): { title: strin
         "Başvurular kapanınca yetkililer onaylar, takım rolü verilir",
       ],
     };
-  if (kind === "mac")
-    return {
-      title: "MAÇ SONUCU",
-      chip: "KAPTAN BİLDİRİMİ",
-      lines: [
-        "Sonucu yalnızca kaptanlar (C1 / C2) bildirir",
-        "Skor + iki yarının ekran görüntüsü zorunlu",
-        "Rakip kaptan skoru teyit eder, yetkili onaylar",
-        "Bildirim süresi 01:59'da biter, bildirilmeyen maç 0-0 sayılır",
-        "Onaylanan sonuca hafta kapanana kadar itiraz edilebilir",
-      ],
-    };
   return null;
 }
 
@@ -231,8 +219,6 @@ async function postPanel(ctx: AppContext, guild: Guild, kind: PanelKind, channel
       return (await sendIn(guild, channelId, buildKayitPanel())) ? null : failed;
     case "takim":
       return (await sendIn(guild, channelId, buildTakimPanel(seasonNumber))) ? null : failed;
-    case "mac":
-      return (await sendIn(guild, channelId, buildMatchPanel())) ? null : failed;
     case "yetkili":
       return (await sendIn(guild, channelId, buildYetkiliPanel())) ? null : failed;
     case "kurallar":

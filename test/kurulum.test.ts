@@ -26,7 +26,8 @@ const emptyRoleIds = () => Object.fromEntries(ROLE_SPECS.map((r) => [r.key, null
 
 const league = (id: number | null, current: Partial<Record<string, string>> = {}): LeagueInput => ({
   leagueId: id,
-  categoryName: "🏆 1. LİG",
+  categoryName: "⚛ | 1. Lig",
+  categoryWords: ["1. Lig"],
   isCup: false,
   channels: ["fixtureChannelId", "standingsChannelId", "resultReviewChannelId", "kingsChannelId"].map((key) => ({ key, label: key, description: "d", current: current[key] ?? null })),
 });
@@ -87,7 +88,7 @@ describe("kurulum planı", () => {
     assert.equal(n.createChannels, GUILD_CATEGORIES.flatMap((c) => c.channels).length);
     assert.equal(n.createCategories, GUILD_CATEGORIES.length);
     const panels = plan.categories.flatMap((c) => c.channels).filter((c) => c.postPanel).map((c) => c.panel);
-    assert.deepEqual(new Set(panels), new Set<PanelKind>(["kurallar", "kayit", "takim", "mac", "yetkili", "eloKuyruk", "eloLiderlik", "rankedPanel", "rankedLiderlik"]));
+    assert.deepEqual(new Set(panels), new Set<PanelKind>(["kurallar", "kayit", "takim", "yetkili", "eloKuyruk", "eloLiderlik", "rankedPanel", "rankedLiderlik"]));
   });
 
   it("tekrar çalıştırılabilir: uygulandıktan sonra yapılacak bir şey kalmaz", () => {
@@ -131,18 +132,19 @@ describe("kurulum planı", () => {
     assert.deepEqual(plan.roles.find((r) => r.key === "staffRoleId")!.action, { type: "adopt", id: "R9" });
   });
 
-  it("lig kanalı yalnızca kendi kategorisinde ada göre aranır (başka ligin kanalı alınmaz)", () => {
+  it("lig kanalı kendi kategorisinde aranır; sunucuda aynı adlı birden çok kanal varsa hiçbiri alınmaz", () => {
     const snap: GuildSnapshot = {
       roles: [],
       channels: [
-        { id: "C2", name: "🏆 2. LİG", type: "category", parentId: null },
+        { id: "C2", name: "⚛ | 2. Lig", type: "category", parentId: null },
         { id: "K2", name: "👑・krallık", type: "text", parentId: "C2" },
-        { id: "C1", name: "🏆 1. Lig", type: "category", parentId: null },
+        { id: "K3", name: "👑・krallık", type: "text", parentId: null },
+        { id: "C1", name: "⚛ | 1. Lig", type: "category", parentId: null },
         { id: "S1", name: "sonuç-onay", type: "text", parentId: "C1" },
       ],
     };
     const plan = buildPlan(input({ snapshot: snap, leagues: [league(7, { fixtureChannelId: "F", standingsChannelId: "P" })] }));
-    const cat = plan.categories.find((c) => c.name === "🏆 1. LİG")!;
+    const cat = plan.categories.find((c) => c.name === "⚛ | 1. Lig")!;
     assert.equal(cat.categoryId, "C1");
     const by = (key: string) => cat.channels.find((c) => c.binding.kind === "league" && c.binding.key === key)!;
     assert.deepEqual(by("resultReviewChannelId").action, { type: "adopt", id: "S1" });
@@ -152,7 +154,7 @@ describe("kurulum planı", () => {
   });
 
   it("stored paneller (kural kartı, ELO, Ranked) yalnızca daha önce atılmamışsa atılır; diğer paneller yalnızca yeni kanala", () => {
-    const snap: GuildSnapshot = { roles: [], channels: [{ id: "Q", name: "elo-kuyruk", type: "text", parentId: null }, { id: "Y", name: "yetkili", type: "text", parentId: null }] };
+    const snap: GuildSnapshot = { roles: [], channels: [{ id: "Q", name: "elo-kuyruk", type: "text", parentId: null }, { id: "Y", name: "yetkili", type: "text", parentId: null }, { id: "P", name: "bot-paneli", type: "text", parentId: null }] };
     const ids = emptyGuildIds();
     ids.eloQueueChannelId = "Q";
     ids.staffChannelId = "Y";
@@ -167,19 +169,20 @@ describe("kurulum planı", () => {
     assert.equal(slugFromLabel("Haftanın oyuncusu kanalı (isteğe bağlı)"), "haftanın-oyuncusu");
     const spec = leagueCategorySpec({
       leagueId: 1,
-      categoryName: "🏆 1. LİG",
+      categoryName: "⚛ | 1. Lig",
+      categoryWords: ["1. Lig"],
       isCup: false,
       channels: [
         { key: "forfeitRightsChannelId", label: "Hükmen hakları kanalı (isteğe bağlı)", description: "d", current: null },
         { key: "yeniKanalId", label: "Yeni Özellik kanalı", description: "d", current: null },
       ],
     });
-    assert.deepEqual(spec.channels.map((c) => c.name), ["⚖️・hükmen-hakları", "📌・yeni-özellik"]);
+    assert.deepEqual(spec.channels.map((c) => c.name), ["🗓️・hükmen・hakları", "📌・yeni・özellik"]);
   });
 
   it("henüz oluşturulmamış ligin kanalları açılır ama ayara bağlanmaz", () => {
     const plan = buildPlan(input({ leagues: [league(null)] }));
-    const cat = plan.categories.find((c) => c.name === "🏆 1. LİG")!;
+    const cat = plan.categories.find((c) => c.name === "⚛ | 1. Lig")!;
     assert.ok(cat.channels.every((c) => c.binding.kind === "none" && c.action.type === "create"));
   });
 
@@ -189,9 +192,63 @@ describe("kurulum planı", () => {
   });
 });
 
+describe("TYL sunucusunun gerçek düzeni (kullanıcının kanal listesi, 2026-10-04)", () => {
+  let n = 0;
+  const cat = (name: string) => ({ id: `cat${++n}`, name, type: "category" as const, parentId: null });
+  const text = (parent: { id: string } | null, name: string) => ({ id: `ch${++n}`, name, type: "text" as const, parentId: parent?.id ?? null });
+  const onemli = cat("⚛ | Önemli"), ust = cat("⚛ | Üst Yetkili"), destek = cat("⚛ | Destek"), tr = cat("⚛ | Transfer İşlemleri");
+  const basvuru = cat("⚛ | Başvuru"), kayitCat = cat("⚛ · Kayıt"), yuce = cat("⚛ | Yüce Lig"), ucl = cat("⚛ | Ucl & Uel"), onur = cat("⚛ | Onur Kupası"), loglar = cat("📜⚛ | Loglar");
+  const chans = [
+    onemli, ust, destek, tr, basvuru, kayitCat, yuce, ucl, onur, loglar,
+    text(ust, "♛ · bot · paneli"), text(ust, "♛ · bot · yetkili"), text(ust, "♛ · bot · log"), text(ust, "♛ · bot · id"),
+    text(kayitCat, "✧ · kayıt ·"), text(kayitCat, "kayıt-kural"),
+    text(onemli, "⚛ · duyurular"), text(onemli, "⚛ · sunucu · kuralları"), text(onemli, "⚛ · lig · kuralları"),
+    text(destek, "✪ · ticket"), text(destek, "✪ · maç-sonuç-onay"),
+    text(tr, "☆ · transfer"), text(tr, "☆ · fesh"),
+    text(basvuru, "⚛ · takım · başvuruları"), text(basvuru, "⚛ · lige · kayıt · ol"),
+    ...["⚛ · lig · duyuru", "🗓️ · yl-fikstür", "🏟️ · günün · maçları", "⏰ · saat · ayarlama", "📊 · liderlik · tablosu", "🥅 · maç · sonuçları",
+      "🗽 · haftanın · oyuncusu", "🎗️ · haftanın · takımı", "👑 · krallık", "🗓️ · erteleme · hakları", "🗓️ · hükmen · hakları"].map((x) => text(yuce, x)),
+    ...["📌 · gruplar", "🗓️ · fikstür", "🏟️ · günün · maçları", "⏰ · saat · ayarlama", "🥅 · maç · sonuçları", "👑 · krallık"].map((x) => text(ucl, x)),
+    ...["🗓️ · fikstür", "🏟️ · günün · maçları", "⏰ · saat · ayarlama"].map((x) => text(onur, x)),
+    text(loglar, "⚛ · kayıt · log"),
+  ];
+  const byName = (name: string) => chans.find((c) => c.name === name)!.id;
+  const keys = ["fixtureChannelId", "standingsChannelId", "resultReviewChannelId", "resultsChannelId", "scheduleChannelId", "dailyMatchesChannelId", "announceChannelId", "kingsChannelId", "potwChannelId", "totwChannelId", "transferChannelId", "releaseChannelId"];
+  const yuceLig: LeagueInput = { leagueId: 1, categoryName: "⚛ | Yüce Lig", categoryWords: ["Yüce Lig"], isCup: false, channels: keys.map((key) => ({ key, label: key, description: "d", current: null })) };
+  const plan = buildPlan(input({ snapshot: { roles: [], channels: chans }, leagues: [yuceLig] }));
+  const all = plan.categories.flatMap((c) => c.channels);
+  const g = (key: string) => all.find((c) => c.binding.kind === "guild" && c.binding.key === key)!.action;
+  const l = (key: string) => all.find((c) => c.binding.kind === "league" && c.binding.key === key)!.action;
+
+  it("ayarlar boş olsa bile mevcut kanalları tanır", () => {
+    assert.deepEqual(g("rulesChannelId"), { type: "adopt", id: byName("⚛ · lig · kuralları") });
+    assert.deepEqual(g("staffChannelId"), { type: "adopt", id: byName("♛ · bot · yetkili") });
+    assert.deepEqual(g("logChannelId"), { type: "adopt", id: byName("♛ · bot · log") });
+    assert.deepEqual(g("idChannelId"), { type: "adopt", id: byName("♛ · bot · id") });
+    assert.deepEqual(all.find((c) => c.panel === "kayit")!.action, { type: "keep", id: byName("⚛ · lige · kayıt · ol") });
+    assert.deepEqual(all.find((c) => c.panel === "takim")!.action, { type: "keep", id: byName("⚛ · takım · başvuruları") });
+    assert.deepEqual(all.find((c) => c.panel === "yetkili")!.action, { type: "keep", id: byName("♛ · bot · paneli") });
+  });
+
+  it("Yüce Lig kanallarının hepsi bulunur (yl-fikstür, liderlik tablosu, transfer/fesh ve sonuç onay başka kategoride)", () => {
+    assert.deepEqual(l("fixtureChannelId"), { type: "adopt", id: byName("🗓️ · yl-fikstür") });
+    assert.deepEqual(l("standingsChannelId"), { type: "adopt", id: byName("📊 · liderlik · tablosu") });
+    assert.deepEqual(l("announceChannelId"), { type: "adopt", id: byName("⚛ · lig · duyuru") });
+    assert.deepEqual(l("resultReviewChannelId"), { type: "adopt", id: byName("✪ · maç-sonuç-onay") });
+    assert.deepEqual(l("transferChannelId"), { type: "adopt", id: byName("☆ · transfer") });
+    assert.deepEqual(l("releaseChannelId"), { type: "adopt", id: byName("☆ · fesh") });
+    assert.ok(keys.every((k) => l(k).type === "adopt"), "Yüce Lig'de yeni kanal açılmaz");
+  });
+
+  it("yalnızca ELO ve Ranked kanalları yeni açılır", () => {
+    const created = plan.categories.filter((c) => c.channels.some((ch) => ch.action.type === "create")).map((c) => c.name);
+    assert.deepEqual(created, ["⚛ | ELO", "⚛ | Ranked"]);
+  });
+});
+
 describe("kurulum önizlemesi", () => {
   it("embed Discord sınırlarına sığar (çok ligli sunucu) ve onay butonu lig adını taşır", () => {
-    const leagues = Array.from({ length: 8 }, (_, i) => ({ ...league(i + 1), categoryName: `🏆 ${i + 1}. LİG` }));
+    const leagues = Array.from({ length: 8 }, (_, i) => ({ ...league(i + 1), categoryName: `⚛ | ${i + 1}. Lig`, categoryWords: [`${i + 1}. Lig`] }));
     const plan = buildPlan(input({ leagues }));
     const preview = buildPreview(plan, "1. Lig", { pendingLeague: "1. Lig", noLeague: false });
     const e = preview.embeds[0]!.toJSON();
