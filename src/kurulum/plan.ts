@@ -50,10 +50,14 @@ export interface CategorySpec {
 
 export interface RoleSpec {
   readonly key: RoleKey;
+  /** Ayar boşsa bu adla (emoji/harf farkı yok sayılır) var olan rol aranır */
   readonly name: string;
-  readonly color: number;
-  readonly hoist: boolean;
+  /** Bulunamazsa hangi /ayar komutuyla seçileceği */
+  readonly ayar: string;
 }
+
+/** Roller açılmaz (kullanıcı 2026-10-04: "rolleri var, bir düzen hakim"): ya ayarlı, ya aynı adlı role bağlanır, ya eksik kalır. */
+export type RoleAction = { readonly type: "keep"; readonly id: string } | { readonly type: "adopt"; readonly id: string } | { readonly type: "missing" };
 
 export interface PlannedChannel extends ChannelSpec {
   readonly action: Action;
@@ -70,7 +74,7 @@ export interface PlannedCategory {
 }
 
 export interface PlannedRole extends RoleSpec {
-  readonly action: Action;
+  readonly action: RoleAction;
 }
 
 export interface Plan {
@@ -86,9 +90,9 @@ export interface GuildSnapshot {
 // ---------------------------------------------------------------- Katalog
 
 export const ROLE_SPECS: readonly RoleSpec[] = [
-  { key: "staffRoleId", name: "🛡️ Yetkili", color: 0xe10600, hoist: true },
-  { key: "captainRoleId", name: "©️ Kaptan", color: 0xf1c40f, hoist: false },
-  { key: "registeredRoleId", name: "✅ Kayıtlı Oyuncu", color: 0xb9bbbe, hoist: false },
+  { key: "staffRoleId", name: "Yetkili", ayar: "/ayar yetkili-rol" },
+  { key: "captainRoleId", name: "Kaptan", ayar: "/ayar kaptan-rol" },
+  { key: "registeredRoleId", name: "Kayıtlı Oyuncu", ayar: "/ayar kayitli-rol" },
 ];
 
 const guild = (key: GuildChannelKey): Binding => ({ kind: "guild", key });
@@ -268,7 +272,7 @@ export function buildPlan(input: PlanInput): Plan {
       usedRoles.add(match.id);
       return { ...spec, action: { type: "adopt", id: match.id } };
     }
-    return { ...spec, action: { type: "create" } };
+    return { ...spec, action: { type: "missing" } };
   });
 
   const currentOf = (b: Binding, leagueCurrent: ReadonlyMap<string, string | null>): string | null => {
@@ -329,7 +333,7 @@ export function buildPlan(input: PlanInput): Plan {
 }
 
 export interface PlanCounts {
-  readonly createRoles: number;
+  readonly missingRoles: number;
   readonly adoptRoles: number;
   readonly createChannels: number;
   readonly adoptChannels: number;
@@ -341,7 +345,7 @@ export interface PlanCounts {
 export function countPlan(plan: Plan): PlanCounts {
   const chans = plan.categories.flatMap((c) => c.channels);
   return {
-    createRoles: plan.roles.filter((r) => r.action.type === "create").length,
+    missingRoles: plan.roles.filter((r) => r.action.type === "missing").length,
     adoptRoles: plan.roles.filter((r) => r.action.type === "adopt").length,
     createChannels: chans.filter((c) => c.action.type === "create").length,
     adoptChannels: chans.filter((c) => c.action.type === "adopt").length,
@@ -354,5 +358,5 @@ export function countPlan(plan: Plan): PlanCounts {
 /** Yapılacak bir şey var mı (yeni rol/kanal, bağlanacak ayar ya da atılacak panel). */
 export function hasWork(plan: Plan): boolean {
   const n = countPlan(plan);
-  return n.createRoles + n.adoptRoles + n.createChannels + n.adoptChannels + n.panels > 0;
+  return n.adoptRoles + n.createChannels + n.adoptChannels + n.panels > 0;
 }

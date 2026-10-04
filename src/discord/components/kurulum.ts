@@ -30,7 +30,7 @@ export const kurulumHandler: ComponentHandler = {
     }
     running.add(guild.id);
     try {
-      await interaction.update({ embeds: [ui.info("⏳ Kurulum sürüyor", "Roller ve kanallar açılıyor, paneller atılıyor. Bu birkaç dakika sürebilir.")], components: [] });
+      await interaction.update({ embeds: [ui.info("⏳ Kurulum sürüyor", "Kanallar açılıyor, paneller atılıyor. Bu birkaç dakika sürebilir.")], components: [] });
       const missing = missingBotPermissions(guild.members.me ?? (await guild.members.fetchMe().catch(() => null)));
       if (missing.length > 0) {
         await interaction.editReply(msg.error(`Botun sunucuda şu izinleri yok: **${missing.join(", ")}**.`, "Kurulum yapılamıyor"));
@@ -48,7 +48,7 @@ export const kurulumHandler: ComponentHandler = {
         actorId: interaction.user.id,
         kind: result.warnings.length > 0 ? "warning" : "success",
         lines: [
-          `**Rol:** ${result.createdRoles} açıldı, ${result.adoptedRoles} bağlandı`,
+          `**Rol:** ${result.adoptedRoles} bağlandı`,
           `**Kanal:** ${result.createdCategories} kategori, ${result.createdChannels} kanal açıldı, ${result.adoptedChannels} bağlandı`,
           `**Panel:** ${result.panels}`,
           ...result.warnings.slice(0, 10).map((w) => `⚠️ ${w}`),

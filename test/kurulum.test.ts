@@ -53,9 +53,7 @@ function simulate(prev: PlanInput, plan: Plan): PlanInput {
   const leagueCurrent = new Map<string, string>();
   const posted = new Set(prev.postedPanels);
   for (const r of plan.roles) {
-    const id = r.action.type === "create" ? `r${++n}` : r.action.id;
-    if (r.action.type === "create") roles.push({ id, name: r.name });
-    roleIds[r.key] = id;
+    if (r.action.type !== "missing") roleIds[r.key] = r.action.id;
   }
   for (const cat of plan.categories) {
     let parentId = cat.categoryId;
@@ -81,10 +79,10 @@ function simulate(prev: PlanInput, plan: Plan): PlanInput {
 }
 
 describe("kurulum planı", () => {
-  it("boş sunucuda her rol ve kanal açılır, panellerin hepsi atılır", () => {
+  it("boş sunucuda her kanal açılır, panellerin hepsi atılır; rol açılmaz, eksik gösterilir", () => {
     const plan = buildPlan(input());
     const n = countPlan(plan);
-    assert.equal(n.createRoles, ROLE_SPECS.length);
+    assert.equal(n.missingRoles, ROLE_SPECS.length);
     assert.equal(n.createChannels, GUILD_CATEGORIES.flatMap((c) => c.channels).length);
     assert.equal(n.createCategories, GUILD_CATEGORIES.length);
     const panels = plan.categories.flatMap((c) => c.channels).filter((c) => c.postPanel).map((c) => c.panel);
@@ -116,7 +114,7 @@ describe("kurulum planı", () => {
 
   it("aynı adlı kanal/rol varsa (emoji, ayraç, harf farkı yok sayılır) ona bağlanır", () => {
     const snap: GuildSnapshot = {
-      roles: [{ id: "R9", name: "Yetkili" }],
+      roles: [{ id: "R9", name: "🛡️ | YETKİLİ" }],
       channels: [
         { id: "X", name: "📕┃KURALLAR", type: "text", parentId: null },
         { id: "Y", name: "kayıt", type: "text", parentId: null },

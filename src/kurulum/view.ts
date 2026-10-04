@@ -44,15 +44,15 @@ export function buildPreview(plan: Plan, ligName: string | null, notes: PreviewN
   const embed = ui.info(
     "🧰 Sunucu Kurulumu",
     [
-      "Aşağıdakiler yapılacak. **Hiçbir kanal ya da rol silinmez veya değiştirilmez**; botun ayarında olmayan bir kanal/rol aynı adla zaten varsa ona bağlanılır.",
+      "Aşağıdakiler yapılacak. **Hiçbir kanal ya da rol silinmez veya değiştirilmez, yeni rol açılmaz**; botun ayarında olmayan bir kanal/rol aynı adla zaten varsa ona bağlanılır.",
       "",
       "➕ yeni açılacak · 🔗 var olana bağlanacak · ✔️ zaten ayarlı · 🖼️ panel / görsel atılacak",
       "",
-      `**Özet:** ${n.createRoles} yeni rol, ${n.adoptRoles} role bağlanma · ${n.createCategories} yeni kategori · ${n.createChannels} yeni kanal, ${n.adoptChannels} kanala bağlanma · ${n.panels} panel`,
+      `**Özet:** ${n.adoptRoles} role bağlanma · ${n.createCategories} yeni kategori · ${n.createChannels} yeni kanal, ${n.adoptChannels} kanala bağlanma · ${n.panels} panel`,
     ].join("\n"),
   );
 
-  embed.addFields({ name: "Roller", value: clip(plan.roles.map((r) => `${ICON[r.action.type]} ${r.name}`)) });
+  embed.addFields({ name: "Roller (yeni rol açılmaz)", value: clip(plan.roles.map((r) => (r.action.type === "missing" ? `⚠️ ${r.name}: bulunamadı, \`${r.ayar}\` ile seç` : `${ICON[r.action.type]} ${r.name}`))) });
   let budget = (embed.data.description?.length ?? 0) + 400;
   let hidden = 0;
   for (const cat of plan.categories) {
@@ -73,8 +73,7 @@ export function buildPreview(plan: Plan, ligName: string | null, notes: PreviewN
   }
 
   const info: string[] = [
-    "🛡️ **Yetkili** rolünü yetkililere sen verirsin; **Kayıtlı Oyuncu** ve **Kaptan** rollerini bot onaylarda kendisi verir.",
-    "🔒 Yeni açılan kanallara yalnızca bot ve yetkililer yazar; saat ayarlama, sonuç onay ve ELO/Ranked maç kanallarındaki konularda (thread) herkes yazar. Üst Yetkili kanallarını yalnızca yetkililer görür.",
+        "🔒 Yeni açılan kanallara yalnızca bot ve yetkililer yazar; saat ayarlama, sonuç onay ve ELO/Ranked maç kanallarındaki konularda (thread) herkes yazar. Üst Yetkili kanallarını yalnızca yetkililer görür.",
   ];
   if (notes.pendingLeague)
     info.push(`🏆 **${notes.pendingLeague}** henüz oluşturulmadı: kanalları açılır ama lige bağlanmaz. Lig Ayarla'da fikstür ve puan kanallarını seçip ligi oluşturduktan sonra \`/kurulum\`'u tekrar çalıştır; kalan kanallar lige bağlanır.`);
@@ -97,7 +96,7 @@ export function buildResult(r: ApplyResult): { embeds: EmbedBuilder[]; component
   const embed = ui.success(
     "Sunucu kuruldu",
     [
-      `➕ **${r.createdRoles}** rol açıldı · 🔗 **${r.adoptedRoles}** var olan role bağlandı`,
+      `🔗 **${r.adoptedRoles}** var olan role bağlandı`,
       `➕ **${r.createdCategories}** kategori, **${r.createdChannels}** kanal açıldı · 🔗 **${r.adoptedChannels}** var olan kanala bağlandı`,
       `🖼️ **${r.panels}** panel / görsel atıldı`,
       "",

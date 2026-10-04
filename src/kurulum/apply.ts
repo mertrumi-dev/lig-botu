@@ -1,5 +1,5 @@
 // Sunucu kurulumunun Discord tarafı: anlık görüntü alma, plan girdisini veritabanından kurma ve planı uygulama
-// (roller → kategoriler → kanallar + bot ayarları → paneller). Planın kendisi saf: `plan.ts`.
+// (rol bağlama → kategoriler → kanallar + bot ayarları → paneller). Planın kendisi saf: `plan.ts`.
 // Hata yolu: bir rol/kanal açılamazsa uyarı yazılır, kalanlar sürer; tekrar çalıştırmak eksiği tamamlar (ada göre bağlanır).
 
 import { ChannelType, OverwriteType, PermissionFlagsBits, type Guild, type GuildMember, type OverwriteResolvable } from "discord.js";
@@ -33,7 +33,7 @@ import {
   type RoleKey,
 } from "./plan.ts";
 
-/** Kurulum için botun sunucu genelinde ihtiyaç duyduğu izinler (kanal/rol açmak, kanal izinlerini yazmak). */
+/** Kurulum için botun sunucu genelinde ihtiyaç duyduğu izinler (kanal açmak, kanal izinlerini yazmak). */
 export const REQUIRED_BOT_PERMISSIONS: ReadonlyArray<readonly [bigint, string]> = [
   [PermissionFlagsBits.ManageChannels, "Kanalları Yönet"],
   [PermissionFlagsBits.ManageRoles, "Rolleri Yönet"],
@@ -235,7 +235,6 @@ async function postPanel(ctx: AppContext, guild: Guild, kind: PanelKind, channel
 }
 
 export interface ApplyResult {
-  readonly createdRoles: number;
   readonly adoptedRoles: number;
   readonly createdCategories: number;
   readonly createdChannels: number;
@@ -248,24 +247,14 @@ export async function applyPlan(ctx: AppContext, guild: Guild, plan: Plan, actor
   const me = guild.members.me ?? (await guild.members.fetchMe());
   const reason = `TYL kurulum (/kurulum · ${actorTag})`;
   const warnings: string[] = [];
-  const r = { createdRoles: 0, adoptedRoles: 0, createdCategories: 0, createdChannels: 0, adoptedChannels: 0, panels: 0 };
+  const r = { adoptedRoles: 0, createdCategories: 0, createdChannels: 0, adoptedChannels: 0, panels: 0 };
 
-  // 1) Roller: yeni roller en alta açılır (botun rolünün altında kalır; bot verebilir).
+  // 1) Roller: açılmaz; ayarı boş ama aynı adlı rol varsa ona bağlanılır, yoksa uyarılır.
   for (const role of plan.roles) {
-    if (role.action.type === "keep") continue;
     if (role.action.type === "adopt") {
       setGuildSetting(ctx.db, guild.id, role.key, role.action.id);
       r.adoptedRoles++;
-      continue;
-    }
-    try {
-      const created = await guild.roles.create({ name: role.name, colors: { primaryColor: role.color }, hoist: role.hoist, mentionable: false, reason });
-      setGuildSetting(ctx.db, guild.id, role.key, created.id);
-      r.createdRoles++;
-    } catch (err) {
-      log.error("Kurulum: rol açılamadı", { err, role: role.name });
-      warnings.push(`${role.name} rolü açılamadı.`);
-    }
+    } else if (role.action.type === "missing") warnings.push(`${role.name} rolü bulunamadı; \`${role.ayar}\` ile seçin.`);
   }
   const staffRoleId = getGuildSettings(ctx.db, guild.id).staffRoleId;
 
