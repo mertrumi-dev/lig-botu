@@ -119,7 +119,7 @@ export const panel: SlashCommand = {
         [
           "Ligde oynayabilmek için önce kayıt olmalısın.",
           "",
-          "**Lige Kayıt Ol** butonuna bas; oyun içi ismini, `#` ile başlayan oyun içi ID'ni ve profil resmini gir.",
+          "**Lige Kayıt Ol** butonuna bas; oyun içi ismini, `#` ile başlayan oyun içi ID'ni gir ve oyundaki profil sayfanın ekran görüntüsünü yükle.",
           "Kaydın yetkililer tarafından onaylandığında haber verilir.",
           "",
           "⚠️ İsim/ID sezonda yalnızca **1 kez**, yetkili onayıyla değiştirilebilir (**İsim/ID Değişikliği İste**); doğru girdiğinden emin ol.",

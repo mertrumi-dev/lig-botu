@@ -154,8 +154,8 @@ function buildRegistrationModal(): ModalBuilder {
             .addOptions(POSITION_KEYS.map((p) => new StringSelectMenuOptionBuilder().setValue(p).setLabel(`${POSITIONS[p].short} — ${POSITIONS[p].label}`))),
         ),
       new LabelBuilder()
-        .setLabel("Profil resmi")
-        .setDescription("PNG, JPG veya WEBP; en fazla 8 MB.")
+        .setLabel("Oyun içi profil ekran görüntüsü")
+        .setDescription("Oyundaki profil sayfanın ekran görüntüsü. PNG, JPG veya WEBP; en fazla 8 MB.")
         .setFileUploadComponent(
           new FileUploadBuilder().setCustomId(FORM_FIELDS.image).setMinValues(1).setMaxValues(1).setRequired(true),
         ),
@@ -184,7 +184,7 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
   if (!position) return void (await fail("Mevki seçilmedi."));
 
   const attachment = interaction.fields.getUploadedFiles(FORM_FIELDS.image)?.first();
-  if (!attachment) return void (await fail("Profil resmi yüklenmemiş."));
+  if (!attachment) return void (await fail("Oyun içi profil ekran görüntüsü yüklenmemiş."));
   const image = validateImage(attachment.contentType, attachment.size);
   if (!image.ok) return void (await fail(image.error));
 

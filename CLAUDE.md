@@ -44,7 +44,7 @@ bot aynı anda yalnızca bir makinede çalışır.
 
 ## Ürün kararları (verildi, tekrar sorma)
 
-- Oyuncu kaydı kalıcı; takım başvuruları sezona bağlı. Kayıt: buton → form (isim, `#id`, **mevki** GK/DEF/OS/FW, profil resmi) → yetkili onay/red.
+- Oyuncu kaydı kalıcı; takım başvuruları sezona bağlı. Kayıt: buton → form (isim, `#id`, **mevki** GK/DEF/OS/FW, **oyun içi profil ekran görüntüsü** — 2026-10-03: profil resmi değil; görsellerde fotoğraf olarak çizilmez, yalnızca yetkili kartı ve ID kartında görünür) → yetkili onay/red.
   Mevki yetkili panelinden (Oyuncu Güncelle) de değiştirilir; eski kayıtlarda boş olabilir (haftanın takımına giremez).
   Onayda kayıtlı rolü, takma ad = **yalnızca oyun içi isim** (ID takma ada yazılmaz), ID kanalına profil resmi + isim + ID kartı.
   İsim/ID değişikliğini yalnızca yetkili yapar (panel); kart güncellenir.
