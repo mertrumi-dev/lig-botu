@@ -157,7 +157,9 @@ function buildRegistrationModal(): ModalBuilder {
         .setLabel("Oyun içi profil ekran görüntüsü")
         .setDescription("Oyundaki profil sayfanın ekran görüntüsü. PNG, JPG veya WEBP; en fazla 8 MB.")
         .setFileUploadComponent(
-          new FileUploadBuilder().setCustomId(FORM_FIELDS.image).setMinValues(1).setMaxValues(1).setRequired(true),
+          // Zorunlu değil: dosya alanını göstermeyen eski Discord uygulamalarında form Discord'da "Bir hata oluştu"
+          // diye takılıyordu. Eksikse aşağıda bot anlaşılır bir mesajla reddeder.
+          new FileUploadBuilder().setCustomId(FORM_FIELDS.image).setMinValues(0).setMaxValues(1).setRequired(false),
         ),
     );
 }
@@ -183,8 +185,8 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
   const position = parsePosition(interaction.fields.getStringSelectValues(FORM_FIELDS.position)[0]);
   if (!position) return void (await fail("Mevki seçilmedi."));
 
-  const attachment = interaction.fields.getUploadedFiles(FORM_FIELDS.image)?.first();
-  if (!attachment) return void (await fail("Oyun içi profil ekran görüntüsü yüklenmemiş."));
+  const attachment = uploadedImage(interaction);
+  if (!attachment) return void (await fail(MISSING_IMAGE));
   const image = validateImage(attachment.contentType, attachment.size);
   if (!image.ok) return void (await fail(image.error));
 
@@ -247,6 +249,19 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
       { name: "Oyun ID", value: player.gameId, inline: true },
     );
   await interaction.editReply({ embeds: [done] });
+}
+
+const MISSING_IMAGE =
+  "Oyun içi profil ekran görüntüsü yüklenmemiş. Formda ekran görüntüsü alanını görmüyorsan Discord uygulamanı güncelle " +
+  "ya da bilgisayardan / tarayıcıdan kayıt ol.";
+
+/** Formdaki ekran görüntüsü; alan hiç gelmediyse (eski uygulama) ya da boşsa null. */
+function uploadedImage(interaction: ModalSubmitInteraction<"cached">) {
+  try {
+    return interaction.fields.getUploadedFiles(FORM_FIELDS.image)?.first() ?? null;
+  } catch {
+    return null;
+  }
 }
 
 async function postToStaffChannel(
