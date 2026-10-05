@@ -87,3 +87,13 @@ export function decideIdentityRequest(db: Database, id: number, by: string, stat
     .run(status, by, id);
   return r.changes === 1;
 }
+
+/** Sahiplenilen ama uygulanamayan karar geri alınır: talep yeniden bekler, karttaki butonlar çalışmaya devam eder. */
+export function reopenIdentityRequest(db: Database, id: number): void {
+  db.prepare("UPDATE identity_requests SET status = 'pending', decided_by = NULL, decided_at = NULL WHERE id = ?").run(id);
+}
+
+/** Yetkili kanalına ulaşamayan talep silinir; açık kalsa oyuncu bir daha talep açamazdı. */
+export function deletePendingIdentityRequest(db: Database, id: number): void {
+  db.prepare("DELETE FROM identity_requests WHERE id = ? AND status = 'pending'").run(id);
+}

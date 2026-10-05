@@ -564,7 +564,7 @@ async function handleCloseConfirm(interaction: ButtonInteraction<"cached">, ctx:
     lines: [
       `**Lig:** ${league.name} (#${league.id}) · **Takım:** ${app.name} (#${app.id})`,
       `**Hemen hükmen:** ${result.forfeited} maç · sonraki haftalar sırası geldikçe hükmen`,
-      `**Kaptanlık yasağı (${seasonNumber + 1}. sezona kadar):** ${banned.map((m) => m.gameName).join(", ") || "—"}`,
+      `**Kaptanlık yasağı (${seasonNumber + 1}. sezon dahil):** ${banned.map((m) => m.gameName).join(", ") || "—"}`,
     ],
   });
 }

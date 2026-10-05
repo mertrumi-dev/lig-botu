@@ -3,7 +3,7 @@
 // customId'ler: saat:ayarla:<lig> | saat:teklif:<maç> | saat:teklifform:<maç> | saat:kabul:<maç>:<teklif>
 //               saat:hukmen:<maç> | saat:hukmenonay:<maç> | saat:ertele:<maç> | saat:erteleonay:<maç>
 // Yalnızca iki takımın C1/C2 kaptanları işlem yapar; süre dolunca (20:00 / 20:30) butonlar kapanır, karar scheduler'da verilir.
-// Ek akışlar (2026-09-20): karşılıklı erteleme (rakibe sor; kabul → hak düşmez, red/1 saat → tek taraflı), rakip gelmedi (kesin saat + bekleme süresi,
+// Ek akışlar (2026-09-20): karşılıklı erteleme (rakibe sor; kabul / red / 1 saat → ertelenir, hak her durumda talebi açandan düşer), rakip gelmedi (kesin saat + bekleme süresi,
 // oda ekran görüntüsü, yetkili onayı → hükmen, gelmeyenin hükmen hakkı düşer), yetkili hükmen/erteleme geri alma. Mesajlar maçın konusuna (thread) düşer.
 // Yetkili "Saat Ata" (TYL kural 2.1): taraflar anlaşamazsa saat yönetim tarafından belirlenir; bu haftanın açık/anlaşılmış/teklifsiz maçında.
 
@@ -274,7 +274,7 @@ async function handlePostpone(interaction: ButtonInteraction<"cached">, ctx: App
   if (rightsOf(acting.view, acting.cap.teamId).postponeUsed >= POSTPONE_RIGHTS_PER_HALF) {
     return void (await interaction.editReply(msg.error(`Bu devrede ${POSTPONE_RIGHTS_PER_HALF} erteleme hakkını kullandın.`, "Erteleme hakkın bitti")));
   }
-  // Karşılıklı erteleme: önce rakibe sorulur; kabul → hak düşmez; red / 1 saat cevapsız → tek taraflı (hak düşer).
+  // Karşılıklı erteleme: önce rakibe sorulur; kabul / red / 1 saat cevapsız → ertelenir; hak her durumda talebi açandan düşer.
   const now = new Date();
   if (!requestPostpone(ctx.db, matchId, acting.cap.teamId, interaction.user.id, now)) {
     return void (await interaction.editReply(msg.info("Bu maç az önce değişti", statusLine(loadMatchView(ctx, matchId) ?? acting.view))));
@@ -284,7 +284,7 @@ async function handlePostpone(interaction: ButtonInteraction<"cached">, ctx: App
   const until = new Date(now.getTime() + POSTPONE_REQUEST_TTL_MS);
   log.info("Erteleme talebi açıldı", { matchId, teamId: me.id, by: interaction.user.id });
   const r = await sendToMatch(ctx, interaction.guild, view, await postponeRequestPayload(ctx, view, me.id, until));
-  const done = ui.success("Erteleme talebi gönderildi", `**${opponentOf(view, me.id).name}** kaptanları ${time(until, TimestampStyles.ShortTime)}'e kadar Kabul/Red der. Kabul ederse kimsenin hakkı düşmez; red ya da cevapsızlıkta maç senin tarafından ertelenmiş sayılır (hakkın düşer).`);
+  const done = ui.success("Erteleme talebi gönderildi", `**${opponentOf(view, me.id).name}** kaptanları ${time(until, TimestampStyles.ShortTime)}'e kadar Kabul/Red der. Kabul, red ya da cevapsızlık: her durumda maç sıradaki haftaya kayar ve erteleme hakkı senin takımından düşer.`);
   await interaction.editReply({ embeds: [withWarnings(done, r.warning ? [r.warning] : [])] });
 }
 

@@ -42,6 +42,14 @@ const BOT: readonly PermName[] = [
   "CreatePublicThreads", "SendMessagesInThreads", "ManageThreads",
 ];
 
+/**
+ * Var olan kanala yazma sırası: @everyone en sonda. Botta Yönetici izni yoksa önce "@everyone görmesin" yazılınca bot kanalı
+ * göremez hale gelir; kendi izni ve rol izinleri yazılamaz (Missing Access), kanal herkesten ve bottan gizli kalırdı. (saf)
+ */
+export function everyoneLast(changes: readonly OverwriteSpec[], everyoneId: string): OverwriteSpec[] {
+  return [...changes].sort((a, b) => Number(a.id === everyoneId) - Number(b.id === everyoneId));
+}
+
 /** Kanalın olması gereken izinleri. (saf) */
 export function desiredOverwrites(audience: Audience, access: Access, t: PermTargets): OverwriteSpec[] {
   const threads: readonly PermName[] = access === "threads" ? ["SendMessagesInThreads"] : [];

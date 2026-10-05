@@ -29,10 +29,10 @@ describe("takım formu (modal)", () => {
     assert.equal(comps[4]!.component.max_values, 5);
   });
 
-  it("yeni başvuruda logo zorunlu, C1 varsayılan olarak gönderen", () => {
+  it("yeni başvuruda logo alanı Discord'da isteğe bağlı (eski uygulamalar; zorunluluğu bot denetler), C1 varsayılan olarak gönderen", () => {
     const comps = labels("takim:form", { c1: ["u1"] });
-    assert.equal(comps[1]!.component.required, true);
-    assert.equal(comps[1]!.component.min_values, 1);
+    assert.equal(comps[1]!.component.required, false);
+    assert.equal(comps[1]!.component.min_values, 0);
     assert.deepEqual(comps[2]!.component.default_values?.map((v) => v.id), ["u1"]);
     assert.equal(comps[3]!.component.default_values, undefined);
   });
