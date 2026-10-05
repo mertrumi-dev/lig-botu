@@ -161,7 +161,7 @@ export function statusLine(v: MatchView): string {
 
 function rightsLine(v: MatchView, teamId: number): string {
   const r = rightsOf(v, teamId);
-  return `Kalan hak — teklif **${PROPOSALS_PER_TEAM - r.proposalsUsed}**/${PROPOSALS_PER_TEAM} · hükmen **${FORFEIT_RIGHTS_PER_HALF - r.forfeitUsed}**/${FORFEIT_RIGHTS_PER_HALF} · erteleme **${POSTPONE_RIGHTS_PER_HALF - r.postponeUsed}**/${POSTPONE_RIGHTS_PER_HALF} (bu devre)`;
+  return `Kalan hak — teklif **${PROPOSALS_PER_TEAM - r.proposalsUsed}**/${PROPOSALS_PER_TEAM} · hükmen **${Math.max(0, FORFEIT_RIGHTS_PER_HALF - r.forfeitUsed)}**/${FORFEIT_RIGHTS_PER_HALF} · erteleme **${Math.max(0, POSTPONE_RIGHTS_PER_HALF - r.postponeUsed)}**/${POSTPONE_RIGHTS_PER_HALF} (bu devre)`;
 }
 
 // ---------------------------------------------------------------- Haftalık başlangıç mesajı
