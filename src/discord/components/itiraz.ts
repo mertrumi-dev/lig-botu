@@ -192,6 +192,8 @@ async function handleDecision(interaction: ButtonInteraction<"cached">, ctx: App
   if (!report || !league) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
 
   await interaction.deferUpdate();
+  // Cevap beklenirken başka yetkili karar vermiş olabilir: onay geri alınmadan önce yeniden bak (buradan karara kadar araya iş girmez).
+  if (findDisputeById(ctx.db, disputeId)?.status !== "open") return void (await interaction.followUp({ ...msg.info("Bu itiraz az önce karara bağlandı"), ...EPHEMERAL }));
   let decision: string;
   if (status === "resolved") {
     const match = findMatchById(ctx.db, report.matchId);
