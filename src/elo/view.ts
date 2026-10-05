@@ -32,12 +32,15 @@ import {
   SHOW_UP_MIN,
   QUEUE_IDLE_MS,
   RANKED_MODES,
+  SCRIM_MODE,
   REPORT_AUTO_FINAL_MS,
   RUSH_GOALKEEPERS,
   RUSH_SIZE,
   START_RATING,
   SYSTEMS,
   durationText,
+  groupLabel,
+  isRated,
   levelBadge,
   roomName,
   systemOf,
@@ -77,6 +80,11 @@ export function roomOf(m: EloMatch): { name: string; password: string } {
 }
 
 /** Altbilgi sisteme göre: "TYL Lig Botu · ELO" / "TYL Lig Botu · Ranked". */
+/** Maça göre altbilgi: "TYL Lig Botu · Hazırlık Maçı" ya da sistemin altbilgisi. */
+export function footerOfMode(mode: EloMode): string {
+  return `TYL Lig Botu · ${groupLabel(mode)}`;
+}
+
 export function footerOf(system: EloSystem): string {
   return `TYL Lig Botu · ${SYSTEMS[system].label}`;
 }
@@ -153,11 +161,11 @@ export function buildMatchCard(v: MatchView) {
         "",
         `🏠 **Oda kurucu:** ${v.host ? userMention(v.host.discordUserId) : "—"} → odayı **${HOST_SETUP_MIN} dk** içinde **${roomOf(m).name}** adıyla, şifre **${roomOf(m).password}** ile kurmak zorunda; kurmazsa ceza alır. Başka ad/şifre koyan da ceza alır.`,
         `⏱️ ${durationText(m.mode)} · beraberlikte **altın gol** · lobide en fazla **${LOBBY_WAIT_MIN} dk** beklenir`,
-        `⚠️ **${SHOW_UP_MIN} dk içinde odaya gelmeyen** ya da maçı yarıda bırakan ceza alır: puan ve/veya ${systemOf(m.mode) === "elo" ? "kuyruğa girme" : "eşleşme arama"} yasağı. Gelmeyeni ekran görüntüsüyle bu konuda yetkiliye bildirin.`,
+        `⚠️ **${SHOW_UP_MIN} dk içinde odaya gelmeyen** ya da maçı yarıda bırakan ceza alır: ${isRated(m.mode) ? "puan ve/veya " : ""}${systemOf(m.mode) === "elo" ? "kuyruğa girme" : "eşleşme arama"} yasağı. Gelmeyeni ekran görüntüsüyle bu konuda yetkiliye bildirin.`,
         `📸 Maç bitince **Sonuç Bildir** (skor + ekran görüntüsü zorunlu); rakip takımdan ${CONFIRMS_TO_FINAL} onay ya da ${Math.round(REPORT_AUTO_FINAL_MS / 60_000)} dk itirazsız → kesinleşir.`,
       ].join("\n"),
     )
-    .setFooter({ text: footerOf(system) })
+    .setFooter({ text: footerOfMode(m.mode) })
     .setTimestamp();
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(ELO_IDS.report(m.id)).setLabel("Sonuç Bildir").setEmoji("📸").setStyle(ButtonStyle.Success),
@@ -209,7 +217,7 @@ export function buildReportCard(v: ReportView) {
       ].join("\n"),
     )
     .setImage(`attachment://${screenshotName(m)}`)
-    .setFooter({ text: footerOf(systemOf(m.mode)) })
+    .setFooter({ text: footerOfMode(m.mode) })
     .setTimestamp();
   const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(ELO_IDS.confirm(m.id)).setLabel("Onayla").setEmoji("✅").setStyle(ButtonStyle.Success),
@@ -233,6 +241,7 @@ export function buildResultMessage(v: MatchView, players: readonly MatchPlayer[]
   const m = v.match;
   const delta = (p: PlayerLite) => {
     const mp = players.find((x) => x.playerId === p.playerId);
+    if (!isRated(m.mode)) return userMention(p.discordUserId);
     const d = mp && mp.ratingAfter !== null ? mp.ratingAfter - mp.ratingBefore : 0;
     return `${userMention(p.discordUserId)} ${mp?.ratingBefore ?? p.rating} → **${mp?.ratingAfter ?? p.rating}** (${d >= 0 ? "+" : ""}${d})`;
   };
@@ -241,7 +250,7 @@ export function buildResultMessage(v: MatchView, players: readonly MatchPlayer[]
     .setTitle(`🏁 ${matchTitle(m)} — ${TEAM_LABEL.red} ${m.redScore ?? "?"} – ${m.blueScore ?? "?"} ${TEAM_LABEL.blue}`)
     .setDescription(
       [
-        `Kazanan: **${m.winner ? TEAM_LABEL[m.winner] : "—"}**${auto ? " · otomatik kesinleşti" : decidedBy ? ` · kesinleştiren ${userMention(decidedBy)}` : ""}`,
+        `Kazanan: **${m.winner ? TEAM_LABEL[m.winner] : "—"}**${auto ? " · otomatik kesinleşti" : decidedBy ? ` · kesinleştiren ${userMention(decidedBy)}` : ""}${isRated(m.mode) ? "" : " · puansız hazırlık maçı"}`,
         "",
         `**${TEAM_LABEL.red}**`,
         ...v.red.map(delta),
@@ -250,14 +259,14 @@ export function buildResultMessage(v: MatchView, players: readonly MatchPlayer[]
         ...v.blue.map(delta),
       ].join("\n"),
     )
-    .setFooter({ text: footerOf(systemOf(m.mode)) })
+    .setFooter({ text: footerOfMode(m.mode) })
     .setTimestamp();
   if (m.screenshotPath) embed.setImage(`attachment://${screenshotName(m)}`);
   return { embeds: [embed] };
 }
 
 export function buildCancelledMessage(m: EloMatch, by: string) {
-  return { embeds: [new EmbedBuilder().setColor(UI_COLORS.neutral).setTitle(`🛑 ${matchTitle(m)} iptal edildi`).setDescription(`Puan işlenmedi. İptal eden: ${userMention(by)}`).setFooter({ text: footerOf(systemOf(m.mode)) }).setTimestamp()] };
+  return { embeds: [new EmbedBuilder().setColor(UI_COLORS.neutral).setTitle(`🛑 ${matchTitle(m)} iptal edildi`).setDescription(`Puan işlenmedi. İptal eden: ${userMention(by)}`).setFooter({ text: footerOfMode(m.mode) }).setTimestamp()] };
 }
 
 // ---------------------------------------------------------------- Liderlik tabloları (sistem başına ayrı sabit mesaj)
@@ -294,7 +303,7 @@ export function buildRankedPanel() {
     .setDescription(
       [
         "Lobini kur, arkadaşlarını davet et, herkes kabul edince **Eşleşme Ara**. Bot aynı moddaki en yakın puanlı lobiyle eşleştirir ve maç konusu açar.",
-        "**1v1 · 2v2 · 3v3** rekabetçi eşleşmedir. **4v4**, takımların birbirini denemesi için **Hazırlık Maçı** adıyla yapılır; sonucu yine Ranked puanına işler.",
+        "**1v1 · 2v2 · 3v3** rekabetçi eşleşmedir. **4v4 Hazırlık Maçı** puansızdır ve kendi kanalından yürür.",
         "Puan ELO ile **ortaktır**: Ranked ve ELO maçlarının hepsi aynı puanı ve seviyeyi (Lv1–Lv10) değiştirir (`/rank`).",
         `Süreler: ${RANKED_MODES.map((mode) => `${MODES[mode].short} ${durationText(mode)}`).join(" · ")} · beraberlikte altın gol.`,
         `⚠️ **Eşleşme bulununca ${SHOW_UP_MIN} dk içinde odaya gel.** Gelmeyen ya da maçı yarıda bırakan oyuncuya yetkili **puan cezası** ve/veya **eşleşme arama yasağı** verir.`,
@@ -306,10 +315,31 @@ export function buildRankedPanel() {
     ...RANKED_MODES.map((mode) =>
       new ButtonBuilder()
         .setCustomId(ELO_IDS.lobby(mode))
-        .setLabel(MODES[mode].scrim ? "4v4 Hazırlık Maçı" : `${MODES[mode].teamSize}v${MODES[mode].teamSize} Lobi Kur`)
-        .setEmoji(MODES[mode].scrim ? "🤝" : "🎯")
+        .setLabel(`${MODES[mode].teamSize}v${MODES[mode].teamSize} Lobi Kur`)
+        .setEmoji("🎯")
         .setStyle(ButtonStyle.Primary),
     ),
+  );
+  return { embeds: [embed], components: [row] };
+}
+
+/** Hazırlık maçı kanalındaki sabit panel (yazılı yedek): puansız 4v4 lobi. */
+export function buildScrimPanel() {
+  const embed = new EmbedBuilder()
+    .setColor(UI_COLORS.info)
+    .setTitle("🤝 Hazırlık Maçı (4v4)")
+    .setDescription(
+      [
+        "Takımını kur: 3 arkadaşını davet et, herkes kabul edince **Eşleşme Ara**. Bot arayan başka bir 4v4 takımla eşleştirir; maç konusu bu kanalda açılır.",
+        "**Puansızdır:** sonuç ELO / Ranked puanını değiştirmez.",
+        `Süre ${durationText(SCRIM_MODE)} · beraberlikte altın gol.`,
+        `⚠️ **Eşleşme bulununca ${SHOW_UP_MIN} dk içinde odaya gel.** Gelmeyen ya da maçı yarıda bırakan oyuncuya yetkili **eşleşme arama yasağı** verir.`,
+        "-# Kayıtlı oyuncular · yasaklı giremez.",
+      ].join("\n"),
+    )
+    .setFooter({ text: footerOfMode(SCRIM_MODE) });
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(ELO_IDS.lobby(SCRIM_MODE)).setLabel("4v4 Hazırlık Maçı Lobisi Kur").setEmoji("🤝").setStyle(ButtonStyle.Primary),
   );
   return { embeds: [embed], components: [row] };
 }
@@ -357,7 +387,7 @@ export function buildLobbyCard(v: PartyView) {
     .setColor(p.status === "searching" ? UI_COLORS.warning : p.status === "closed" ? UI_COLORS.neutral : UI_COLORS.info)
     .setTitle(`🎯 Lobi #${p.id} — ${MODES[p.mode].label}`)
     .setDescription([`Lider: ${userMention(v.members.find((m) => m.playerId === p.leaderPlayerId)?.discordUserId ?? "0")}`, ...v.members.map((m) => `${m.accepted ? "✅" : "⏳"} ${line(m)}`), "", status].join("\n"))
-    .setFooter({ text: footerOf("ranked") })
+    .setFooter({ text: footerOfMode(p.mode) })
     .setTimestamp();
   const components: ActionRowBuilder<ButtonBuilder>[] = [];
   if (p.status === "open" || p.status === "searching") {

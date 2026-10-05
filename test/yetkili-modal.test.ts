@@ -133,7 +133,7 @@ describe("kanal ayarları formu (sunucu geneli: genel + ELO + Ranked)", () => {
     rulesChannelId: null,
     rulesMessageId: null,
     rulesMessageIds: null,
-    eloQueueChannelId: null, rankedChannelId: null, eloMatchChannelId: null, eloResultsChannelId: null, eloLeaderboardChannelId: null, eloQueueMessageId: null, rankedMessageId: null, eloLeaderboardMessageId: null, rankedMatchChannelId: null, rankedResultsChannelId: null, rankedLeaderboardChannelId: null, rankedLeaderboardMessageId: null,
+    eloQueueChannelId: null, rankedChannelId: null, eloMatchChannelId: null, eloResultsChannelId: null, eloLeaderboardChannelId: null, eloQueueMessageId: null, rankedMessageId: null, eloLeaderboardMessageId: null, rankedMatchChannelId: null, rankedResultsChannelId: null, rankedLeaderboardChannelId: null, rankedLeaderboardMessageId: null, scrimChannelId: null, scrimMessageId: null,
   };
   type Comp = { component: { type: number; custom_id: string; required?: boolean; default_values?: Array<{ id: string }> } };
 
@@ -157,7 +157,7 @@ describe("kanal ayarları formu (sunucu geneli: genel + ELO + Ranked)", () => {
     ]);
     const ranked = buildChannelsModal(settings, "ranked").toJSON().components as unknown as Comp[];
     assert.deepEqual(ranked.map((c) => [c.component.custom_id, c.component.required === false]), [
-      ["rankedChannelId", true], ["rankedMatchChannelId", true], ["rankedResultsChannelId", true], ["rankedLeaderboardChannelId", true],
+      ["rankedChannelId", true], ["rankedMatchChannelId", true], ["rankedResultsChannelId", true], ["rankedLeaderboardChannelId", true], ["scrimChannelId", true],
     ]);
     assert.ok(elo.length <= 5 && ranked.length <= 5, "Discord form sınırı");
     const row = buildChannelGroupChooser().components[0]!.toJSON();

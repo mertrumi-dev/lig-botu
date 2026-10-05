@@ -32,8 +32,10 @@ export const MATCH_RANGE_STEP = 100;
 export const MATCH_RANGE_MAX = 1000;
 
 /**
- * Modlar. `scrim` = "Hazırlık Maçı" (kullanıcı kararı 2026-09-26): 4v4 eşleşmesi hazırlık maçı adıyla yapılır, puanı yine
- * Ranked puanıdır. Buton ve başlıklarda `label`, kısa yerlerde `short` kullanılır.
+ * Modlar. `scrim` = "Hazırlık Maçı" (kullanıcı kararı 2026-10-05: "4v4 ranked puan vermesin, hazırlık maçı olacak, kanalı ayrı"):
+ * 4v4 lobi eşleşmesi PUANSIZDIR (ortak puanı değiştirmez), Ranked paneli/liderliğinde yer almaz ve tek kanaldan (Hazırlık Maçı
+ * kanalı: panel, lobi kartları, maç konuları, sonuçlar) yürür. Lobi/eşleşme/ceza/yasak akışı Ranked ile ortak. Buton ve başlıklarda
+ * `label`, kısa yerlerde `short` kullanılır.
  */
 /**
  * Maç süresi (kullanıcı kararı 2026-09-26): ELO 7 dk tek yarı; Ranked 1v1 2×3, 2v2 2×4, 3v3 2×5, 4v4 2×7 dk. Hepsinde beraberlikte
@@ -44,7 +46,7 @@ export const MODES: Record<EloMode, { readonly label: string; readonly short: st
   r1v1: { label: "Ranked 1v1", short: "1v1", teamSize: 1, ranked: true, halves: 2, halfMin: 3 },
   r2v2: { label: "Ranked 2v2", short: "2v2", teamSize: 2, ranked: true, halves: 2, halfMin: 4 },
   r3v3: { label: "Ranked 3v3", short: "3v3", teamSize: 3, ranked: true, halves: 2, halfMin: 5 },
-  r4v4: { label: "Hazırlık Maçı (4v4)", short: "Hazırlık 4v4", teamSize: 4, ranked: true, halves: 2, halfMin: 7, scrim: true },
+  r4v4: { label: "Hazırlık Maçı (4v4)", short: "Hazırlık Maçı", teamSize: 4, ranked: true, halves: 2, halfMin: 7, scrim: true },
 };
 
 /** "7 dk tek yarı" / "2 yarı × 4 dk". */
@@ -62,8 +64,23 @@ export function roomName(matchId: number): string {
 export const HOST_SETUP_MIN = 5;
 /** Eşleşme bulunduktan sonra odaya gelmek için tanınan süre; sonrasında yetkili ceza verebilir. */
 export const SHOW_UP_MIN = 10;
-export const RANKED_MODES: readonly EloMode[] = ["r1v1", "r2v2", "r3v3", "r4v4"];
-export const ALL_MODES: readonly EloMode[] = ["rush", ...RANKED_MODES];
+/** Puanlı Ranked modları (Ranked paneli, liderlik, /rank). */
+export const RANKED_MODES: readonly EloMode[] = ["r1v1", "r2v2", "r3v3"];
+/** Hazırlık Maçı: puansız 4v4 lobi eşleşmesi, kendi kanalı. */
+export const SCRIM_MODE = "r4v4" satisfies EloMode;
+/** Lobi kurulan (eşleşme aranan) tüm modlar. */
+export const LOBBY_MODES: readonly EloMode[] = [...RANKED_MODES, SCRIM_MODE];
+export const ALL_MODES: readonly EloMode[] = ["rush", ...LOBBY_MODES];
+
+/** Görsel/altbilgi etiketi: "ELO", "Ranked" ya da "Hazırlık Maçı". */
+export function groupLabel(mode: EloMode): string {
+  return MODES[mode].scrim ? "Hazırlık Maçı" : SYSTEMS[systemOf(mode)].label;
+}
+
+/** Maç ortak puanı değiştirir mi (Hazırlık Maçı değiştirmez). */
+export function isRated(mode: EloMode): boolean {
+  return MODES[mode].scrim !== true;
+}
 
 export function isEloMode(raw: string | undefined): raw is EloMode {
   return raw !== undefined && raw in MODES;

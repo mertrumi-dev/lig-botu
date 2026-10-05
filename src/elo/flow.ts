@@ -2,7 +2,7 @@
 // ranked eşleşme. İki sistem ayrı kanallara yazar (maç / sonuç / liderlik sisteme göre seçilir).
 // Veritabanı kararı her zaman önce yazılır; gönderim hataları uyarı olarak döner / loga yazılır.
 
-import { AttachmentBuilder, ChannelType, ThreadAutoArchiveDuration, type Guild, type Message, type MessageCreateOptions, type MessageEditOptions } from "discord.js";
+import { AttachmentBuilder, ChannelType, DiscordAPIError, ThreadAutoArchiveDuration, type Guild, type Message, type MessageCreateOptions, type MessageEditOptions } from "discord.js";
 import { existsSync } from "node:fs";
 import {
   banUntil,
@@ -35,8 +35,8 @@ import { getGuildSettings, setGuildSetting, type GuildSettings } from "../db/set
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
-import { CONFIRMS_TO_FINAL, MODES, roomName, QUEUE_IDLE_MS, RANKED_MODES, REPORT_AUTO_FINAL_MS, RUSH_GOALKEEPERS, RUSH_SIZE, SYSTEMS, SYSTEM_KEYS, balancedTeams, matchRange, systemOf, type EloMode, type EloSystem, type Team } from "./rating.ts";
-import { cancelledPayload, leaderboardPayload, lobbyPayload, matchCardPayload, rankedPanelPayload, resultPayload, rushQueuePayload } from "./images.ts";
+import { CONFIRMS_TO_FINAL, LOBBY_MODES, MODES, roomName, QUEUE_IDLE_MS, isRated, REPORT_AUTO_FINAL_MS, RUSH_GOALKEEPERS, RUSH_SIZE, SYSTEMS, SYSTEM_KEYS, balancedTeams, matchRange, systemOf, type EloMode, type EloSystem, type Team } from "./rating.ts";
+import { cancelledPayload, leaderboardPayload, lobbyPayload, matchCardPayload, rankedPanelPayload, resultPayload, rushQueuePayload, scrimPanelPayload } from "./images.ts";
 import {
   buildReportCard,
   screenshotName,
@@ -53,6 +53,18 @@ export function systemChannels(settings: GuildSettings, system: EloSystem): { ma
   return system === "elo"
     ? { match: settings.eloMatchChannelId, results: settings.eloResultsChannelId, leaderboard: settings.eloLeaderboardChannelId, leaderboardKey: "eloLeaderboardMessageId" }
     : { match: settings.rankedMatchChannelId, results: settings.rankedResultsChannelId, leaderboard: settings.rankedLeaderboardChannelId, leaderboardKey: "rankedLeaderboardMessageId" };
+}
+
+/** Maçın kanalları: Hazırlık Maçı tek kanaldan yürür (maç konusu + sonuç; liderlik yok), diğerleri sistemin kanalları. */
+export function modeChannels(settings: GuildSettings, mode: EloMode): { match: string | null; results: string | null; label: string } {
+  if (!isRated(mode)) return { match: settings.scrimChannelId, results: settings.scrimChannelId, label: "Hazırlık maçı" };
+  const c = systemChannels(settings, systemOf(mode));
+  return { match: c.match, results: c.results, label: SYSTEMS[systemOf(mode)].label };
+}
+
+/** Lobi kartlarının kanalı: Hazırlık Maçı → Hazırlık maçı kanalı, Ranked → Ranked lobi kanalı. */
+export function lobbyChannelOf(settings: GuildSettings, mode: EloMode): string | null {
+  return isRated(mode) ? settings.rankedChannelId : settings.scrimChannelId;
 }
 
 /** `/elo` ve `/rank` kartının verisi: ortak puan (tek satır), sıra, sistemin son maçları, yasak ve bugünkü maç sayısı (bilgi). */
@@ -85,6 +97,13 @@ export function matchView(ctx: AppContext, m: EloMatch): MatchView & { players: 
   };
 }
 
+/** Discord'un hata kodu ve kısa açıklaması; uyarıda gösterilir ki sebep log'a bakmadan görülsün. (saf) */
+export function errorReason(err: unknown): string {
+  if (err instanceof DiscordAPIError) return `Discord ${err.code}: ${err.message}`.slice(0, 200);
+  if (err instanceof Error) return err.message.slice(0, 200);
+  return String(err).slice(0, 200);
+}
+
 async function sendTo(guild: Guild, channelId: string | null, what: string, payload: MessageCreateOptions): Promise<{ message: Message | null; warning: string | null }> {
   if (!channelId) return { message: null, warning: `${what} kanalı ayarlı değil (yetkili paneli → Kanal Ayarla).` };
   try {
@@ -93,7 +112,7 @@ async function sendTo(guild: Guild, channelId: string | null, what: string, payl
     return { message: await channel.send(payload), warning: null };
   } catch (err) {
     log.error("ELO mesajı gönderilemedi", { err, channelId, what });
-    return { message: null, warning: `${what} kanalına yazılamadı (<#${channelId}>).` };
+    return { message: null, warning: `${what} kanalına yazılamadı (<#${channelId}>): ${errorReason(err)}` };
   }
 }
 
@@ -112,7 +131,7 @@ async function editIn(guild: Guild, channelId: string | null, messageId: string 
 }
 
 /** Sabit mesaj: varsa düzenle, yoksa at ve ID'yi ayara yaz. */
-async function upsertPinned(ctx: AppContext, guild: Guild, channelId: string | null, messageKey: "eloQueueMessageId" | "rankedMessageId" | "eloLeaderboardMessageId" | "rankedLeaderboardMessageId", payload: MessageCreateOptions & MessageEditOptions, what: string): Promise<string | null> {
+async function upsertPinned(ctx: AppContext, guild: Guild, channelId: string | null, messageKey: "eloQueueMessageId" | "rankedMessageId" | "scrimMessageId" | "eloLeaderboardMessageId" | "rankedLeaderboardMessageId", payload: MessageCreateOptions & MessageEditOptions, what: string): Promise<string | null> {
   const settings = getGuildSettings(ctx.db, guild.id);
   if (await editIn(guild, channelId, settings[messageKey], payload)) return null;
   const r = await sendTo(guild, channelId, what, payload);
@@ -140,6 +159,13 @@ export async function refreshRankedPanel(ctx: AppContext, guild: Guild): Promise
   return upsertPinned(ctx, guild, settings.rankedChannelId, "rankedMessageId", await rankedPanelPayload(), "Ranked paneli");
 }
 
+/** Hazırlık maçı kanalındaki sabit panel (4v4 lobi kur). Kanal ayarlı değilse uyarı. */
+export async function refreshScrimPanel(ctx: AppContext, guild: Guild): Promise<string | null> {
+  const settings = getGuildSettings(ctx.db, guild.id);
+  if (!settings.scrimChannelId) return "Hazırlık maçı kanalı ayarlı değil (Kanal Ayarla → Ranked kanalları).";
+  return upsertPinned(ctx, guild, settings.scrimChannelId, "scrimMessageId", await scrimPanelPayload(), "Hazırlık maçı paneli");
+}
+
 /** Kuyruk dolduysa (8 kişi, 2 kaleci) maçı kurar; kurulduysa maç döner. */
 export async function tryStartRush(ctx: AppContext, guild: Guild): Promise<EloMatch | null> {
   const queue = listQueue(ctx.db, "rush");
@@ -165,12 +191,12 @@ export async function tryStartRush(ctx: AppContext, guild: Guild): Promise<EloMa
 
 export async function openMatchThread(ctx: AppContext, guild: Guild, m: EloMatch): Promise<string | null> {
   const system = systemOf(m.mode);
-  const chans = systemChannels(getGuildSettings(ctx.db, guild.id), system);
-  if (!chans.match) return `${SYSTEMS[system].label} maç kanalı ayarlı değil; maç kartı atılamadı.`;
+  const chans = modeChannels(getGuildSettings(ctx.db, guild.id), m.mode);
+  if (!chans.match) return `${chans.label} kanalı ayarlı değil; maç kartı atılamadı.`;
   const payload = await matchCardPayload(matchView(ctx, m));
   try {
     const channel = await guild.channels.fetch(chans.match);
-    if (!channel || channel.type !== ChannelType.GuildText) return `${SYSTEMS[system].label} maç kanalı metin kanalı değil.`;
+    if (!channel || channel.type !== ChannelType.GuildText) return `${chans.label} kanalı metin kanalı değil.`;
     try {
       const thread = await channel.threads.create({ name: `${m.mode === "rush" ? "ELO" : MODES[m.mode].label} · ${roomName(m.id)}`.slice(0, 100), autoArchiveDuration: ThreadAutoArchiveDuration.OneDay, reason: `ELO maçı #${m.id}` });
       const card = await thread.send(payload);
@@ -190,7 +216,7 @@ export async function openMatchThread(ctx: AppContext, guild: Guild, m: EloMatch
 
 /** Maçın konuşma yeri: konu, yoksa sistemin maç kanalı. */
 async function matchChannel(ctx: AppContext, guild: Guild, m: EloMatch) {
-  const chans = systemChannels(getGuildSettings(ctx.db, guild.id), systemOf(m.mode));
+  const chans = modeChannels(getGuildSettings(ctx.db, guild.id), m.mode);
   if (m.threadId) {
     const thread = await guild.channels.fetch(m.threadId).catch(() => null);
     if (thread?.isThread()) {
@@ -250,7 +276,7 @@ export function shouldAutoFinalize(m: EloMatch, players: readonly MatchPlayer[],
   return m.reportedAt !== null && now.getTime() - new Date(m.reportedAt).getTime() >= REPORT_AUTO_FINAL_MS;
 }
 
-/** Kesinleştir: puanlar yazılır, konuya ve SİSTEMİN sonuç kanalına sonuç, sistemin liderlik tablosu yenilenir. */
+/** Kesinleştir: puanlar yazılır, konuya ve SİSTEMİN sonuç kanalına sonuç, sistemin liderlik tablosu yenilenir (Hazırlık Maçı: puansız, kendi kanalına). */
 export async function finalizeAndAnnounce(ctx: AppContext, guild: Guild, matchId: number, decidedBy: string | null, winner?: Team): Promise<{ ok: boolean; warning: string | null }> {
   const r = finalizeEloMatch(ctx.db, matchId, decidedBy ?? "auto", winner);
   if (!r) return { ok: false, warning: null };
@@ -265,12 +291,14 @@ export async function finalizeAndAnnounce(ctx: AppContext, guild: Guild, matchId
     await ch.send(payload).catch((err: unknown) => log.warn("Sonuç konuya yazılamadı", { err, matchId }));
     if (ch.isThread()) await ch.setArchived(true).catch(() => null);
   }
-  const chans = systemChannels(getGuildSettings(ctx.db, guild.id), system);
-  const res = await sendTo(guild, chans.results, `${SYSTEMS[system].label} sonuç`, payload);
+  const chans = modeChannels(getGuildSettings(ctx.db, guild.id), r.match.mode);
+  const res = await sendTo(guild, chans.results, `${chans.label} sonuç`, payload);
   if (res.message) setResultMessage(ctx.db, matchId, res.message.id);
   else if (res.warning) warnings.push(res.warning);
-  const lb = await refreshLeaderboard(ctx, guild, system);
-  if (lb) warnings.push(lb);
+  if (isRated(r.match.mode)) {
+    const lb = await refreshLeaderboard(ctx, guild, system);
+    if (lb) warnings.push(lb);
+  }
   // Ranked: eşleşen lobilerin kartları "kapandı" durumuna geçsin (iptaldeki gibi).
   for (const pid of [r.match.redPartyId, r.match.bluePartyId]) if (pid) await refreshLobbyCard(ctx, guild, pid);
   return { ok: true, warning: warnings.join(" · ") || null };
@@ -301,7 +329,7 @@ export async function runEloTicks(ctx: AppContext, guild: Guild, now = new Date(
     log.info("ELO kuyruğu: hareketsiz oyuncular düştü", { dropped });
     await refreshRushQueue(ctx, guild);
   }
-  for (const mode of RANKED_MODES) await tryMatchParties(ctx, guild, mode, now);
+  for (const mode of LOBBY_MODES) await tryMatchParties(ctx, guild, mode, now);
 }
 
 // ---------------------------------------------------------------- Liderlik tablosu
@@ -326,7 +354,7 @@ export async function refreshLeaderboards(ctx: AppContext, guild: Guild): Promis
 
 export async function postLobbyCard(ctx: AppContext, guild: Guild, party: Party): Promise<{ messageId: string | null; warning: string | null }> {
   const settings = getGuildSettings(ctx.db, guild.id);
-  const r = await sendTo(guild, settings.rankedChannelId, "Ranked lobi", await lobbyPayload(lobbyView(ctx, party)));
+  const r = await sendTo(guild, lobbyChannelOf(settings, party.mode), isRated(party.mode) ? "Ranked lobi" : "Hazırlık maçı", await lobbyPayload(lobbyView(ctx, party)));
   return { messageId: r.message?.id ?? null, warning: r.warning };
 }
 
@@ -340,7 +368,7 @@ export async function refreshLobbyCard(ctx: AppContext, guild: Guild, partyId: n
   const party = findParty(ctx.db, partyId);
   const settings = getGuildSettings(ctx.db, guild.id);
   if (!party || !party.messageId) return;
-  await editIn(guild, settings.rankedChannelId, party.messageId, await lobbyPayload(lobbyView(ctx, party)));
+  await editIn(guild, lobbyChannelOf(settings, party.mode), party.messageId, await lobbyPayload(lobbyView(ctx, party)));
 }
 
 /** Aynı moddaki arayan lobilerden puanı en yakın çifti eşleştirir (aralık bekledikçe genişler). */

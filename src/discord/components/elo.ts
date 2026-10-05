@@ -40,6 +40,7 @@ import {
   refreshLobbyCard,
   refreshReportCard,
   refreshRankedPanel,
+  refreshScrimPanel,
   refreshRushQueue,
   shouldAutoFinalize,
   systemChannels,
@@ -249,6 +250,8 @@ async function handleLobbyButton(interaction: ButtonInteraction<"cached">, ctx: 
   if (!p) return;
   const existing = activePartyOf(ctx.db, p.id);
   if (existing) return void (await respond(interaction, msg.error(`Zaten #${existing.id} lobisindesin (${MODES[existing.mode].label}); önce ondan ayrıl.`, "Lobi kurulamadı")));
+  if (MODES[mode].scrim && !getGuildSettings(ctx.db, interaction.guildId).scrimChannelId)
+    return void (await respond(interaction, msg.error("Hazırlık maçı kanalı henüz ayarlanmadı; bir yetkiliye haber ver.", "Lobi kurulamadı")));
   await interaction.showModal(buildLobbyModal(mode));
 }
 
@@ -405,12 +408,14 @@ async function handleSetup(interaction: ButtonInteraction<"cached">, ctx: AppCon
   } else {
     const r = await refreshRankedPanel(ctx, interaction.guild);
     if (r) warnings.push(r);
+    const sc = await refreshScrimPanel(ctx, interaction.guild);
+    if (sc) warnings.push(sc);
   }
   const label = SYSTEMS[system].label;
   if (!systemChannels(settings, system).leaderboard) warnings.push(`${label} liderlik kanalı ayarlı değil (Kanal Ayarla → ${label} kanalları); tablo atılmadı.`);
   const lb = await refreshLeaderboard(ctx, interaction.guild, system);
   if (lb) warnings.push(lb);
-  await interaction.editReply({ embeds: [withWarnings(ui.success(`${label} panelleri kuruldu`, system === "elo" ? "ELO kuyruk mesajı ve ELO liderlik tablosu ayarlı kanallara atıldı/yenilendi." : "Ranked lobi paneli ve Ranked liderlik tablosu ayarlı kanallara atıldı/yenilendi."), warnings)] });
+  await interaction.editReply({ embeds: [withWarnings(ui.success(`${label} panelleri kuruldu`, system === "elo" ? "ELO kuyruk mesajı ve ELO liderlik tablosu ayarlı kanallara atıldı/yenilendi." : "Ranked lobi paneli, Hazırlık Maçı paneli ve Ranked liderlik tablosu ayarlı kanallara atıldı/yenilendi."), warnings)] });
   await audit(ctx, interaction.guild, { action: `${label} panelleri kuruldu`, actorId: interaction.user.id, lines: warnings.map((w) => `⚠️ ${w}`) });
 }
 

@@ -14,14 +14,14 @@ export type GuildChannelKey = Extract<
   SettingKey,
   | "staffChannelId" | "logChannelId" | "idChannelId" | "rulesChannelId"
   | "eloQueueChannelId" | "eloMatchChannelId" | "eloResultsChannelId" | "eloLeaderboardChannelId"
-  | "rankedChannelId" | "rankedMatchChannelId" | "rankedResultsChannelId" | "rankedLeaderboardChannelId"
+  | "rankedChannelId" | "rankedMatchChannelId" | "rankedResultsChannelId" | "rankedLeaderboardChannelId" | "scrimChannelId"
 >;
 
 /** Kanal erişimi: readonly = herkes görür, yalnızca bot/yetkili yazar; threads = konularda herkes yazar; staff = yalnızca yetkililer görür. */
 export type Access = "readonly" | "threads" | "staff";
 
 /** Kanala atılacak panel / sabit görsel. */
-export type PanelKind = "kurallar" | "kayit" | "takim" | "yetkili" | "eloKuyruk" | "eloLiderlik" | "rankedPanel" | "rankedLiderlik";
+export type PanelKind = "kurallar" | "kayit" | "takim" | "yetkili" | "eloKuyruk" | "eloLiderlik" | "rankedPanel" | "rankedLiderlik" | "hazirlikPanel";
 
 /** Kanalın botta hangi ayara yazılacağı. none: ayarı yok (yalnızca panel kanalı ya da henüz oluşturulmamış ligin kanalı). */
 export type Binding =
@@ -190,10 +190,11 @@ export const GUILD_CATEGORIES: readonly CategorySpec[] = [
     audience: "registered",
     staffOnly: false,
     channels: [
-      { name: "🎯・ranked・lobi", topic: "Ranked lobileri: 1v1, 2v2, 3v3 ve 4v4 hazırlık maçı.", access: "readonly", binding: guild("rankedChannelId"), panel: "rankedPanel" },
+      { name: "🎯・ranked・lobi", topic: "Ranked lobileri: 1v1, 2v2, 3v3.", access: "readonly", binding: guild("rankedChannelId"), panel: "rankedPanel" },
       { name: "⚔️・ranked・maçlar", topic: "Her Ranked maçı için konu: takımlar, oda bilgisi, sonuç bildirimi.", access: "threads", binding: guild("rankedMatchChannelId") },
       { name: "🥅・ranked・sonuçlar", topic: "Kesinleşen Ranked sonuçları ve Ranked cezaları.", access: "readonly", binding: guild("rankedResultsChannelId") },
       { name: "📊・ranked・liderlik", topic: "Ranked liderlik tablosu (mod başına).", access: "readonly", binding: guild("rankedLeaderboardChannelId"), panel: "rankedLiderlik" },
+      { name: "🤝・hazırlık・maçı", aliases: ["hazırlık maçları", "hazırlık"], topic: "Puansız 4v4 Hazırlık Maçı: lobi kur, eşleş, maç konusu ve sonuç bu kanalda.", access: "threads", binding: guild("scrimChannelId"), panel: "hazirlikPanel" },
     ],
   },
 ];
@@ -292,7 +293,7 @@ export interface PlanInput {
 }
 
 /** Kaydı ayrı tutulan paneller: mesaj ID'si saklandığı için kanal eskiyse de (atılmamışsa) atılır. Diğerleri yalnızca yeni kanala. */
-const STORED_PANELS: ReadonlySet<PanelKind> = new Set(["kurallar", "eloKuyruk", "eloLiderlik", "rankedPanel", "rankedLiderlik"]);
+const STORED_PANELS: ReadonlySet<PanelKind> = new Set(["kurallar", "eloKuyruk", "eloLiderlik", "rankedPanel", "rankedLiderlik", "hazirlikPanel"]);
 
 /** Var olan kategori: adı aynı ya da adında `matchWords`'ten biri geçen ilk kategori. (saf) */
 function findCategory(snapshot: GuildSnapshot, cat: CategorySpec): GuildSnapshot["channels"][number] | null {

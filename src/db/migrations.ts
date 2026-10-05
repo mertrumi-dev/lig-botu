@@ -863,4 +863,14 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX cup_match_info_cup ON cup_match_info (cup_id, stage);
     `,
   },
+  {
+    id: 35,
+    name: "scrim_channel",
+    sql: `
+      -- Hazırlık Maçı (kullanıcı isteği 2026-10-05): 4v4 lobi eşleşmesi puansız ve tek kanalda (panel, lobi kartları, maç konuları,
+      -- sonuçlar). scrim_message_id: kanaldaki sabit panel mesajı.
+      ALTER TABLE guild_settings ADD COLUMN scrim_channel_id TEXT;
+      ALTER TABLE guild_settings ADD COLUMN scrim_message_id TEXT;
+    `,
+  },
 ];

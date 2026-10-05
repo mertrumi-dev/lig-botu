@@ -11,7 +11,7 @@ export type ChannelGroup = "genel" | "elo" | "ranked";
 export const CHANNEL_GROUPS: Record<ChannelGroup, { readonly label: string; readonly description: string }> = {
   genel: { label: "Genel kanallar", description: "Yetkili, log, ID ve kurallar kanalları" },
   elo: { label: "ELO kanalları", description: "ELO kuyruğu, ELO maç konuları, ELO sonuçları ve cezaları, ELO liderlik tablosu" },
-  ranked: { label: "Ranked kanalları", description: "Ranked lobileri, Ranked maç konuları, Ranked sonuçları ve cezaları, Ranked liderlik tablosu" },
+  ranked: { label: "Ranked kanalları", description: "Ranked lobileri, maç konuları, sonuçlar ve cezalar, liderlik; Hazırlık Maçı kanalı" },
 };
 
 export interface ChannelSetting {
@@ -19,7 +19,7 @@ export interface ChannelSetting {
     SettingKey,
     | "staffChannelId" | "logChannelId" | "idChannelId" | "rulesChannelId"
     | "eloQueueChannelId" | "eloMatchChannelId" | "eloResultsChannelId" | "eloLeaderboardChannelId"
-    | "rankedChannelId" | "rankedMatchChannelId" | "rankedResultsChannelId" | "rankedLeaderboardChannelId"
+    | "rankedChannelId" | "rankedMatchChannelId" | "rankedResultsChannelId" | "rankedLeaderboardChannelId" | "scrimChannelId"
   >;
   readonly group: ChannelGroup;
   readonly label: string;
@@ -43,10 +43,11 @@ export const CHANNEL_SETTINGS: readonly ChannelSetting[] = [
   { key: "eloMatchChannelId", group: "elo", label: "ELO maç kanalı", description: "Her ELO maçı için konu: takımlar, oda bilgisi, sonuç bildirimi ve onay.", needs: WITH_THREADS, optional: true },
   { key: "eloResultsChannelId", group: "elo", label: "ELO sonuç kanalı", description: "Kesinleşen ELO sonuçları (SS ile) ve ELO cezaları.", needs: WITH_FILES, optional: true },
   { key: "eloLeaderboardChannelId", group: "elo", label: "ELO liderlik kanalı", description: "Sabit ELO liderlik tablosu (görsel, ortak puan).", needs: WITH_FILES, optional: true },
-  { key: "rankedChannelId", group: "ranked", label: "Ranked lobi kanalı", description: "1v1–4v4 lobi paneli ve lobi kartları (görsel; kabul, eşleşme ara).", needs: WITH_FILES, optional: true },
+  { key: "rankedChannelId", group: "ranked", label: "Ranked lobi kanalı", description: "1v1–3v3 lobi paneli ve lobi kartları (görsel; kabul, eşleşme ara).", needs: WITH_FILES, optional: true },
   { key: "rankedMatchChannelId", group: "ranked", label: "Ranked maç kanalı", description: "Her Ranked maçı için konu: takımlar, oda bilgisi, sonuç bildirimi ve onay.", needs: WITH_THREADS, optional: true },
   { key: "rankedResultsChannelId", group: "ranked", label: "Ranked sonuç kanalı", description: "Kesinleşen Ranked sonuçları (SS ile) ve Ranked cezaları.", needs: WITH_FILES, optional: true },
-  { key: "rankedLeaderboardChannelId", group: "ranked", label: "Ranked liderlik kanalı", description: "Sabit Ranked liderlik tablosu (görsel; 1v1, 2v2, 3v3, 4v4).", needs: WITH_FILES, optional: true },
+  { key: "rankedLeaderboardChannelId", group: "ranked", label: "Ranked liderlik kanalı", description: "Sabit Ranked liderlik tablosu (görsel; 1v1, 2v2, 3v3).", needs: WITH_FILES, optional: true },
+  { key: "scrimChannelId", group: "ranked", label: "Hazırlık maçı kanalı", description: "Puansız 4v4 Hazırlık Maçı: panel, lobi kartları, maç konuları ve sonuçlar tek kanalda.", needs: WITH_THREADS, optional: true },
 ];
 
 export function channelSettingsOf(group: ChannelGroup): ChannelSetting[] {

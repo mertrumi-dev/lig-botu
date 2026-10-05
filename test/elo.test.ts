@@ -38,9 +38,10 @@ import {
 } from "../src/db/elo.ts";
 import { openDatabase, type Database } from "../src/db/index.ts";
 import { approve, insertPending } from "../src/db/players.ts";
-import { shouldAutoFinalize } from "../src/elo/flow.ts";
-import { K_FACTOR, K_PLACEMENT, balancedTeams, expectedScore, levelFor, matchRange, ratingDeltas } from "../src/elo/rating.ts";
-import { buildLeaderboardMessage, buildLobbyCard, buildMatchCard, buildPenaltyMessage, buildRushQueueMessage } from "../src/elo/view.ts";
+import { lobbyChannelOf, modeChannels, shouldAutoFinalize } from "../src/elo/flow.ts";
+import type { GuildSettings } from "../src/db/settings.ts";
+import { K_FACTOR, K_PLACEMENT, RANKED_MODES, balancedTeams, isRated, expectedScore, levelFor, matchRange, ratingDeltas } from "../src/elo/rating.ts";
+import { buildLeaderboardMessage, buildLobbyCard, buildMatchCard, buildPenaltyMessage, buildRankedPanel, buildRushQueueMessage, buildScrimPanel } from "../src/elo/view.ts";
 import { setLevel } from "../src/logger.ts";
 
 const GUILD = "1000";
@@ -273,6 +274,37 @@ describe("elo deposu", () => {
     assert.equal(resetEloSeason(db, "ranked", "test", "staff"), 0);
   });
 
+  it("Hazırlık Maçı (4v4): puansız; kesinleşir, lobiler kapanır, puan ve maç sayısı değişmez, /rank son maçlarına girmez", () => {
+    const four = ids.slice(0, 4);
+    const other = ids.slice(4, 8);
+    const before = getRating(db, four[0]!).rating;
+    const m = createEloMatch(db, { mode: "r4v4", red: four.map((id) => ({ playerId: id, position: null })), blue: other.map((id) => ({ playerId: id, position: null })), hostPlayerId: four[0]! });
+    reportEloMatch(db, m.id, four[0]!, 3, 1, "ss.png");
+    const r = finalizeEloMatch(db, m.id, "auto")!;
+    assert.equal(r.match.status, "final");
+    assert.equal(r.match.winner, "red");
+    assert.equal(r.deltas.size, 0);
+    assert.equal(getRating(db, four[0]!).rating, before, "puan değişmez");
+    assert.equal(getRating(db, four[0]!).matches, 0, "puanlı maç sayılmaz");
+    assert.ok(matchPlayers(db, m.id).every((p) => p.ratingAfter === p.ratingBefore));
+    assert.equal(recentMatchesOf(db, four[0]!, "ranked").length, 0);
+    assert.equal(openMatchOf(db, four[0]!), null);
+  });
+
+  it("Hazırlık Maçı kendi kanalından yürür; Ranked panelinde 4v4 yok", () => {
+    const s = { rankedChannelId: "lobi", rankedMatchChannelId: "rmac", rankedResultsChannelId: "rsonuc", scrimChannelId: "hazirlik" } as unknown as GuildSettings;
+    assert.deepEqual(modeChannels(s, "r4v4"), { match: "hazirlik", results: "hazirlik", label: "Hazırlık maçı" });
+    assert.equal(modeChannels(s, "r2v2").match, "rmac");
+    assert.equal(lobbyChannelOf(s, "r4v4"), "hazirlik");
+    assert.equal(lobbyChannelOf(s, "r3v3"), "lobi");
+    const ranked = buildRankedPanel().components[0]!.toJSON().components.map((c) => (c as { custom_id: string }).custom_id);
+    assert.ok(!ranked.some((id) => id.includes("r4v4")));
+    const scrim = buildScrimPanel().components[0]!.toJSON().components.map((c) => (c as { custom_id: string }).custom_id);
+    assert.ok(scrim.every((id) => id.includes("r4v4")));
+    assert.equal(isRated("r4v4"), false);
+    assert.ok(RANKED_MODES.every(isRated));
+  });
+
   it("kartlar Discord sınırlarına sığar", () => {
     const q = buildRushQueueMessage([{ playerId: 1, discordUserId: "u", gameName: "Paz", rating: 1000, position: "gk" }]);
     assert.equal(q.components[0]!.toJSON().components.length, 3);
@@ -302,4 +334,12 @@ describe("elo deposu", () => {
     assert.match(rpen.embeds[0]!.toJSON().description ?? "", /Ranked 2v2: 1000 → 970/);
     assert.match(rpen.embeds[0]!.toJSON().footer?.text ?? "", /Ranked/);
   });
+});
+
+it("errorReason: Discord hata kodu ve açıklaması uyarıya yazılır", async () => {
+  const { errorReason } = await import("../src/elo/flow.ts");
+  const { DiscordAPIError } = await import("discord.js");
+  const err = new DiscordAPIError({ code: 50013, message: "Missing Permissions" }, 50013, 403, "POST", "/channels/1/messages", {});
+  assert.equal(errorReason(err), "Discord 50013: Missing Permissions");
+  assert.equal(errorReason(new Error("getaddrinfo ENOTFOUND discord.com")), "getaddrinfo ENOTFOUND discord.com");
 });

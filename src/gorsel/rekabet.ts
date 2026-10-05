@@ -191,6 +191,8 @@ export interface ArenaResultInput {
   readonly blue: readonly ArenaResultPlayer[];
   /** "Otomatik kesinleşti" / "Kesinleştiren: X" */
   readonly note: string;
+  /** Puansız maç (Hazırlık Maçı): puan değişimi yerine kadro gösterilir */
+  readonly unrated?: boolean;
 }
 
 export async function renderArenaResultImage(input: ArenaResultInput): Promise<Buffer> {
@@ -233,10 +235,14 @@ export async function renderArenaResultImage(input: ArenaResultInput): Promise<B
       y,
       colW,
       side,
-      "PUAN DEĞİŞİMİ",
+      input.unrated ? "KADRO" : "PUAN DEĞİŞİMİ",
       rows,
       (cy, i) => {
         const p = team[i]!;
+        if (input.unrated) {
+          playerRow(ctx, x, cy, colW - 20, { name: p.name, rating: p.after, position: p.position ?? null }, null);
+          return;
+        }
         const d = p.after - p.before;
         playerRow(ctx, x, cy, colW - 96, { name: p.name, rating: p.after, position: p.position ?? null }, { text: `${p.before} → ${p.after}`, color: C.silver });
         slant(ctx, x + colW - 108, cy - 17, 88, 34, 10);
@@ -447,6 +453,10 @@ export async function renderRushQueueImage(input: RushQueueInput): Promise<Buffe
 // ---------------------------------------------------------------- Ranked paneli (sabit)
 
 export interface RankedPanelInput {
+  /** Varsayılan "RANKED" / "REKABETÇİ EŞLEŞME" / "Ranked" (Hazırlık Maçı paneli kendi başlığını verir) */
+  readonly title?: string;
+  readonly chip?: string;
+  readonly footerLeft?: string;
   readonly modes: ReadonlyArray<{ readonly title: string; readonly sub: string; readonly scrim: boolean }>;
   readonly rules: readonly string[];
 }
@@ -458,7 +468,7 @@ export async function renderRankedPanelImage(input: RankedPanelInput): Promise<B
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
   await background(ctx, W, H);
-  let y = await header(ctx, W, { kicker: "TYL", title: "RANKED", chip: "REKABETÇİ EŞLEŞME" });
+  let y = await header(ctx, W, { kicker: "TYL", title: input.title ?? "RANKED", chip: input.chip ?? "REKABETÇİ EŞLEŞME" });
   const n = input.modes.length;
   const gap = 20;
   const tw = (W - 100 - gap * (n - 1)) / n;
@@ -472,7 +482,7 @@ export async function renderRankedPanelImage(input: RankedPanelInput): Promise<B
   y += tileH + 40;
   y = sectionTitle(ctx, y, "Nasıl işler");
   bullets(ctx, y, input.rules);
-  footer(ctx, W, H, "Ranked", null);
+  footer(ctx, W, H, input.footerLeft ?? "Ranked", null);
   return canvas.toBuffer("image/png");
 }
 
@@ -485,6 +495,8 @@ export interface LobbyInput {
   readonly members: ReadonlyArray<ArenaPlayer & { readonly accepted: boolean; readonly leader: boolean }>;
   readonly status: { readonly text: string; readonly tone: Tone };
   readonly lines: readonly string[];
+  /** Altbilgi (varsayılan "Ranked") */
+  readonly footerLeft?: string;
 }
 
 export async function renderLobbyImage(input: LobbyInput): Promise<Buffer> {
@@ -519,7 +531,7 @@ export async function renderLobbyImage(input: LobbyInput): Promise<Buffer> {
   text(ctx, upper(input.status.text), W / 2, y + 46, { max: W - 180, weight: 900, px: 40, min: 22, color: input.status.tone === "pending" ? C.bg : C.white, align: "center" });
   y += 110;
   for (const [i, l] of input.lines.entries()) text(ctx, l, W / 2, y + 22 + i * 44, { max: W - 160, weight: 600, px: 26, min: 18, color: C.silver, align: "center" });
-  footer(ctx, W, H, "Ranked", null);
+  footer(ctx, W, H, input.footerLeft ?? "Ranked", null);
   return canvas.toBuffer("image/png");
 }
 

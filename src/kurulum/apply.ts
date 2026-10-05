@@ -11,7 +11,7 @@ import { listApplications } from "../db/teams.ts";
 import { getGuildSettings, setGuildSetting } from "../db/settings.ts";
 import { buildKayitPanel, buildTakimPanel } from "../discord/commands/panel.ts";
 import type { AppContext } from "../discord/types.ts";
-import { refreshLeaderboard, refreshRankedPanel, refreshRushQueue } from "../elo/flow.ts";
+import { refreshLeaderboard, refreshRankedPanel, refreshRushQueue, refreshScrimPanel } from "../elo/flow.ts";
 import { renderChannelBanner } from "../gorsel/afis.ts";
 import { CUPS } from "../kupa/format.ts";
 import { CUP_CHANNEL_GROUPS } from "../kupa/panel.ts";
@@ -130,6 +130,7 @@ export function planInputFor(ctx: AppContext, guildId: string, snapshot: GuildSn
   if (s.eloLeaderboardMessageId) posted.add("eloLiderlik");
   if (s.rankedMessageId) posted.add("rankedPanel");
   if (s.rankedLeaderboardMessageId) posted.add("rankedLiderlik");
+  if (s.scrimMessageId) posted.add("hazirlikPanel");
   return { snapshot, roleIds, guildChannelIds, postedPanels: posted, leagues: leagueInputs(ctx, guildId, ligName), perm };
 }
 
@@ -172,7 +173,7 @@ async function editPerms(guild: Guild, channelId: string, changes: readonly Over
   }
 }
 
-const PANEL_ORDER: readonly PanelKind[] = ["yetkili", "kurallar", "kayit", "takim", "eloKuyruk", "eloLiderlik", "rankedPanel", "rankedLiderlik"];
+const PANEL_ORDER: readonly PanelKind[] = ["yetkili", "kurallar", "kayit", "takim", "eloKuyruk", "eloLiderlik", "rankedPanel", "rankedLiderlik", "hazirlikPanel"];
 
 export const PANEL_LABEL: Record<PanelKind, string> = {
   kurallar: "kural kartı",
@@ -183,6 +184,7 @@ export const PANEL_LABEL: Record<PanelKind, string> = {
   eloLiderlik: "ELO liderlik tablosu",
   rankedPanel: "Ranked lobi paneli",
   rankedLiderlik: "Ranked liderlik tablosu",
+  hazirlikPanel: "Hazırlık Maçı paneli",
 };
 
 /** Panel kanallarının (kayıt, takım başvurusu) afiş metinleri; sayılar kural kitabıyla aynı. */
@@ -244,6 +246,8 @@ async function postPanel(ctx: AppContext, guild: Guild, kind: PanelKind, channel
       return refreshRankedPanel(ctx, guild);
     case "rankedLiderlik":
       return refreshLeaderboard(ctx, guild, "ranked");
+    case "hazirlikPanel":
+      return refreshScrimPanel(ctx, guild);
   }
 }
 

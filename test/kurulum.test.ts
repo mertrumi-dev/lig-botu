@@ -107,7 +107,7 @@ describe("kurulum planı", () => {
     assert.equal(n.createChannels, GUILD_CATEGORIES.flatMap((c) => c.channels).length);
     assert.equal(n.createCategories, GUILD_CATEGORIES.length);
     const panels = plan.categories.flatMap((c) => c.channels).filter((c) => c.postPanel).map((c) => c.panel);
-    assert.deepEqual(new Set(panels), new Set<PanelKind>(["kurallar", "kayit", "takim", "yetkili", "eloKuyruk", "eloLiderlik", "rankedPanel", "rankedLiderlik"]));
+    assert.deepEqual(new Set(panels), new Set<PanelKind>(["kurallar", "kayit", "takim", "yetkili", "eloKuyruk", "eloLiderlik", "rankedPanel", "rankedLiderlik", "hazirlikPanel"]));
   });
 
   it("tekrar çalıştırılabilir: uygulandıktan sonra yapılacak bir şey kalmaz", () => {
