@@ -242,6 +242,7 @@ async function handleForfeit(interaction: ButtonInteraction<"cached">, ctx: AppC
   log.info("Hükmen verildi", { matchId, teamId: me.id, by: interaction.user.id });
   const warning = await postForfeitResult(ctx, interaction.guild, matchId);
   await closeProposalMessage(ctx, interaction.guild, view);
+  await finishMatchThread(ctx, interaction.guild, matchId);
   await afterForfeit(ctx, interaction.guild, matchId, me.id);
   const done = ui.success("Hükmen verildi", `**${opp.name} ${FORFEIT_SCORE} - 0 ${me.name}** sonuç kanalına yazıldı.`);
   await interaction.editReply({ embeds: [withWarnings(done, warning ? [warning] : [])] });
