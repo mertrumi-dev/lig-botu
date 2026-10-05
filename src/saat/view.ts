@@ -411,7 +411,9 @@ export function buildNoShowModal(v: MatchView): ModalBuilder {
       new LabelBuilder()
         .setLabel("Oda ekran görüntüsü")
         .setDescription("Oyuncu listesi ve saat görünsün (zorunlu, 1 dosya).")
-        .setFileUploadComponent(new FileUploadBuilder().setCustomId(SAAT_FIELDS.screenshot).setMinValues(1).setMaxValues(1).setRequired(true)),
+        // Discord'da zorunlu değil: dosya alanını göstermeyen eski uygulamalarda zorunlu alan formu "Bir hata oluştu" diye
+        // takıyordu (kayıtta 2026-10-04 yaşandı). Ekran görüntüsü zorunluluğunu bot denetler.
+        .setFileUploadComponent(new FileUploadBuilder().setCustomId(SAAT_FIELDS.screenshot).setMinValues(0).setMaxValues(1).setRequired(false)),
       new LabelBuilder()
         .setLabel("Not")
         .setDescription("İsteğe bağlı: ne oldu?")

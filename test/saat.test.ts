@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
+import { ComponentType } from "discord.js";
 import { openDatabase, type Database } from "../src/db/index.ts";
 import { addMakeupDay, createLeague, findLeagueById, getLeagueTeamIds, markPosted, postNow, startLeague } from "../src/db/leagues.ts";
 import { NoShowExistsError, contestClaim, createClaim, decideClaim, findOpenClaimByMatch } from "../src/db/noshow.ts";
@@ -35,7 +36,19 @@ import { approveApplication, createApplication } from "../src/db/teams.ts";
 import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
 import { FORFEIT_SCORE } from "../src/lig/validation.ts";
 import { setLevel } from "../src/logger.ts";
-import { buildCaptainPanel, buildProposalMessage, buildThreadClosing, buildThreadOpening, canAct, noShowAvailable, statusLine, turnTeamId, type MatchView } from "../src/saat/view.ts";
+import {
+  SAAT_FIELDS,
+  buildCaptainPanel,
+  buildNoShowModal,
+  buildProposalMessage,
+  buildThreadClosing,
+  buildThreadOpening,
+  canAct,
+  noShowAvailable,
+  statusLine,
+  turnTeamId,
+  type MatchView,
+} from "../src/saat/view.ts";
 import { roundClosed } from "../src/saat/deadline.ts";
 import { loadMatchView } from "../src/saat/state.ts";
 import type { AppContext } from "../src/discord/types.ts";
@@ -177,6 +190,15 @@ describe("sıra kuralı (görünüm)", () => {
     assert.doesNotMatch(text, /'rakip gelmedi' bu konuda/);
     const ids = opening.components.flatMap((r) => r.toJSON().components.map((c) => ("custom_id" in c ? c.custom_id : "")));
     assert.ok(!ids.some((id) => id.startsWith("saat:gelmedi")), "konuda Rakip Gelmedi butonu yok");
+  });
+
+  it("rakip gelmedi formu: ekran görüntüsü alanı Discord'da isteğe bağlı (eski uygulamalar), en fazla 1 dosya; zorunluluğu bot denetler", () => {
+    const comps = buildNoShowModal(view([])).toJSON().components as unknown as Array<{ component: { type: number; custom_id: string; min_values?: number; max_values?: number; required?: boolean } }>;
+    const shot = comps.find((c) => c.component.custom_id === SAAT_FIELDS.screenshot)!.component;
+    assert.equal(shot.type, ComponentType.FileUpload);
+    assert.equal(shot.required, false);
+    assert.equal(shot.min_values, 0);
+    assert.equal(shot.max_values, 1);
   });
 
   it("kaptan panelinde sıra rakipteyken buton yok, uyarı var; sıra bendeyken Kabul Et + 3 buton", () => {

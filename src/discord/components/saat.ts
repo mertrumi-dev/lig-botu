@@ -344,13 +344,26 @@ async function handleNoShowButton(interaction: ButtonInteraction<"cached">, ctx:
   await interaction.showModal(buildNoShowModal(acting.view));
 }
 
+const MISSING_SCREENSHOT =
+  "Oda ekran görüntüsü yüklenmemiş; talep için zorunlu. Formda dosya alanını görmüyorsan Discord uygulamanı güncelle ya da bilgisayardan / tarayıcıdan gönder.";
+
+/** Formdaki oda ekran görüntüsü; alan hiç gelmediyse (dosya alanını göstermeyen eski uygulama) ya da boşsa null. */
+function uploadedScreenshot(interaction: ModalSubmitInteraction<"cached">) {
+  try {
+    return interaction.fields.getUploadedFiles(SAAT_FIELDS.screenshot)?.first() ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function handleNoShowForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, matchId: number): Promise<void> {
   await interaction.deferReply(EPHEMERAL);
   const acting = await requireNoShowCaptain(interaction, ctx, matchId);
   if (!acting) return;
   const fail = (text: string) => interaction.editReply(msg.error(text, "Talep açılamadı"));
-  const shot = interaction.fields.getUploadedFiles(SAAT_FIELDS.screenshot)?.first();
-  if (!shot || !isImageType(shot.contentType)) return void (await fail("Oda ekran görüntüsü (resim) zorunlu."));
+  const shot = uploadedScreenshot(interaction);
+  if (!shot) return void (await fail(MISSING_SCREENSHOT));
+  if (!isImageType(shot.contentType)) return void (await fail("Oda ekran görüntüsü (resim) zorunlu."));
   const note = interaction.fields.getTextInputValue(SAAT_FIELDS.note).trim() || null;
   let saved;
   try {
