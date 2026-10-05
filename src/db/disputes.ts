@@ -117,6 +117,11 @@ export function setDisputeThread(db: Database, id: number, threadId: string): vo
   db.prepare("UPDATE disputes SET thread_id = ? WHERE id = ?").run(threadId, id);
 }
 
+/** Kartı hiçbir kanala gönderilemeyen itirazı siler (karar butonu olmayan itiraz açık kalıp sonucu kilitlemesin); yalnızca açık itiraz. */
+export function deleteOpenDispute(db: Database, id: number): boolean {
+  return db.prepare("DELETE FROM disputes WHERE id = ? AND status = 'open'").run(id).changes === 1;
+}
+
 /** Yetkili kararı (yalnızca açık itiraz); ikinci karar false. */
 export function decideDispute(db: Database, id: number, by: string, status: Exclude<DisputeStatus, "open">, decision: string): boolean {
   const r = db

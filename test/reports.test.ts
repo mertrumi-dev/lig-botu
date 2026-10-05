@@ -25,7 +25,7 @@ import {
   updateReportScore,
   upsertStat,
 } from "../src/db/reports.ts";
-import { createDispute, decideDispute, DisputeExistsError, findOpenDisputeByReport, listDisputeMedia, listOpenDisputes } from "../src/db/disputes.ts";
+import { createDispute, decideDispute, deleteOpenDispute, DisputeExistsError, findDisputeById, findOpenDisputeByReport, listDisputeMedia, listOpenDisputes } from "../src/db/disputes.ts";
 import { findMatchById, listMatchesPlayedIn, maxRound } from "../src/db/matches.ts";
 import { openScheduling, resolveForfeit } from "../src/db/scheduling.ts";
 import { getOrCreateSeason } from "../src/db/seasons.ts";
@@ -217,6 +217,21 @@ describe("maç sonucu bildirimleri", () => {
     assert.equal(decideDispute(db, d.id, "staff", "resolved", "x"), false, "ikinci karar yok");
     assert.equal(listOpenDisputes(db, leagueId).length, 0);
     assert.equal(findOpenDisputeByReport(db, r.id), null);
+  });
+
+  it("kartı hiçbir kanala gönderilemeyen itiraz kanıtlarıyla silinir, yeniden açılabilir; karara bağlanmış itiraz silinmez", () => {
+    const r = report();
+    approveReport(db, r.id, "staff");
+    const input = { reportId: r.id, matchId: r.matchId, leagueId, teamId: r.awayTeamId, openedBy: "capB", kind: "skor", description: "x", mediaPaths: ["disputes/1/k1.mp4"] };
+    const d = createDispute(db, input);
+    assert.equal(deleteOpenDispute(db, d.id), true);
+    assert.equal(findDisputeById(db, d.id), null);
+    assert.deepEqual(listDisputeMedia(db, d.id), [], "kanıt satırları da silinir");
+    assert.equal(listOpenDisputes(db, leagueId).length, 0, "sonuç 'itirazlı' kalmaz, lig kapanışını kilitlemez");
+    const again = createDispute(db, input);
+    assert.equal(decideDispute(db, again.id, "staff", "rejected", "kanıt yetersiz"), true);
+    assert.equal(deleteOpenDispute(db, again.id), false, "karara bağlanmış itiraz silinmez");
+    assert.equal(findDisputeById(db, again.id)?.status, "rejected");
   });
 
   it("takımın aktif ligi bulunur", () => {

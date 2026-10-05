@@ -3,8 +3,8 @@
 // ya da "İtirazı Reddet". Açık itiraz varken maç puan tablosu mesajlarında "itirazlı" dipnotuyla görünür.
 // customId'ler: itiraz:ac:<bildirim> | itiraz:form:<bildirim> | itiraz:red:<itiraz> | itiraz:geri:<itiraz>
 
-import { AttachmentBuilder, ChannelType, ThreadAutoArchiveDuration, type ActionRowBuilder, type ButtonBuilder, type ButtonInteraction, type EmbedBuilder, type Guild, type MessageComponentInteraction, type ModalSubmitInteraction } from "discord.js";
-import { DisputeExistsError, createDispute, decideDispute, findDisputeById, setDisputeThread, type Dispute } from "../../db/disputes.ts";
+import { AttachmentBuilder, ChannelType, ThreadAutoArchiveDuration, type ActionRowBuilder, type ButtonBuilder, type ButtonInteraction, type EmbedBuilder, type Guild, type MessageComponentInteraction, type ModalSubmitInteraction, type SendableChannels } from "discord.js";
+import { DisputeExistsError, createDispute, decideDispute, deleteOpenDispute, findDisputeById, setDisputeThread, type Dispute } from "../../db/disputes.ts";
 import { findLeagueById, type League } from "../../db/leagues.ts";
 import { findMatchById } from "../../db/matches.ts";
 import { findReportById, revokeApproval, type MatchReport } from "../../db/reports.ts";
@@ -113,8 +113,9 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
   const threadWarning = await openDisputeThread(ctx, interaction.guild, r.league.resultReviewChannelId, settings.staffRoleId, view, paths);
   await refreshLiveStandings(ctx, interaction.guild, r.league.id);
   await interaction.editReply({
-    embeds: [ui.success(`İtiraz #${dispute.id} açıldı`, `Onay kanalında itiraz konusu açıldı; iki takımın kaptanları ve yetkililer etiketlendi. Yetkili karar verene kadar maç puan tablosunda **itirazlı** görünür.${threadWarning ? `\n⚠️ ${threadWarning}` : ""}`)],
+    embeds: [disputeOpenedEmbed(ctx, dispute.id, threadWarning)],
   });
+  if (!findDisputeById(ctx.db, dispute.id)) return; // kart gönderilemedi, itiraz silindi
   await audit(ctx, interaction.guild, {
     action: "İtiraz açıldı",
     actorId: interaction.user.id,
@@ -123,24 +124,61 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
   });
 }
 
-/** Onay kanalında thread açar, kanıtları ve karar butonlarını koyar. Başarısızsa uyarı metni döner. */
+/** Kaptana cevap: itiraz açıldı (varsa uyarıyla) ya da kartı gönderilemediği için silindi. */
+function disputeOpenedEmbed(ctx: AppContext, disputeId: number, warning: string | null): EmbedBuilder {
+  if (!findDisputeById(ctx.db, disputeId)) return ui.error("İtiraz açılamadı", warning ?? "İtiraz kaydedilemedi.");
+  return ui.success(`İtiraz #${disputeId} açıldı`, `Onay kanalında itiraz açıldı; iki takımın kaptanları ve yetkililer etiketlendi. Yetkili karar verene kadar maç puan tablosunda **itirazlı** görünür.${warning ? `\n⚠️ ${warning}` : ""}`);
+}
+
+/**
+ * Onay kanalında thread açar, kanıtları ve karar butonlarını koyar. Dosyalar gönderilemezse (sunucunun yükleme sınırı) kart dosyasız
+ * gider; thread açılamazsa kart doğrudan onay kanalına gider. Kart hiçbir yere gidemezse itiraz silinir: karar butonu olmayan itiraz
+ * açık kalıp sonucu ve lig kapanışını kilitlemesin. Uyarı metni döner (sorun yoksa null).
+ */
 async function openDisputeThread(ctx: AppContext, guild: Guild, channelId: string, staffRoleId: string | null, view: DisputeView, paths: readonly string[]): Promise<string | null> {
-  try {
-    const channel = await guild.channels.fetch(channelId);
-    if (!channel || channel.type !== ChannelType.GuildText) return "Onay kanalı metin kanalı değil; itiraz konusu açılamadı.";
-    const thread = await channel.threads.create({
-      name: `İtiraz #${view.dispute.id} · ${view.home.name} vs ${view.away.name}`.slice(0, 100),
-      autoArchiveDuration: ThreadAutoArchiveDuration.ThreeDays,
-      reason: `İtiraz #${view.dispute.id}`,
-    });
-    setDisputeThread(ctx.db, view.dispute.id, thread.id);
-    const files = paths.map((p) => new AttachmentBuilder(uploadAbsolutePath(ctx.config.dataDir, p)));
-    await thread.send({ content: disputeContent(view, staffRoleId), embeds: [buildDisputeEmbed(view)], components: buildDisputeButtons(view.dispute), files: files.slice(0, 10) });
+  const disputeId = view.dispute.id;
+  const card = { content: disputeContent(view, staffRoleId), embeds: [buildDisputeEmbed(view)], components: buildDisputeButtons(view.dispute) };
+  const files = paths.map((p) => new AttachmentBuilder(uploadAbsolutePath(ctx.config.dataDir, p)));
+  /** Önce dosyalarla, olmazsa dosyasız gönderir (o da olmazsa hata fırlatır); dosyasız gittiyse uyarı döner. */
+  const sendCard = async (target: SendableChannels): Promise<string | null> => {
+    try {
+      await target.send({ ...card, files: files.slice(0, 10) });
+      return null;
+    } catch (err) {
+      log.warn("İtiraz kartı dosyalarla gönderilemedi; dosyasız gönderiliyor", { err, disputeId });
+      await target.send({ ...card, content: `${card.content}\n⚠️ Kanıt dosyaları gönderilemedi (büyük olabilir); bot diskinde: \`uploads/disputes/${view.report.id}\`` });
+      return "Kanıt dosyaları Discord'a yüklenemedi (büyük olabilir); itiraz kartı dosyasız gönderildi, dosyalar botta saklı.";
+    }
+  };
+
+  const channel = await guild.channels.fetch(channelId).catch((err: unknown) => {
+    log.error("İtiraz: onay kanalı alınamadı", { err, disputeId });
     return null;
-  } catch (err) {
-    log.error("İtiraz konusu açılamadı", { err, disputeId: view.dispute.id });
-    return "İtiraz konusu (thread) açılamadı; kanal izinlerini kontrol edin (Konu Oluştur).";
+  });
+  if (channel?.type === ChannelType.GuildText) {
+    try {
+      const thread = await channel.threads.create({
+        name: `İtiraz #${disputeId} · ${view.home.name} vs ${view.away.name}`.slice(0, 100),
+        autoArchiveDuration: ThreadAutoArchiveDuration.ThreeDays,
+        reason: `İtiraz #${disputeId}`,
+      });
+      setDisputeThread(ctx.db, disputeId, thread.id);
+      return await sendCard(thread);
+    } catch (err) {
+      log.error("İtiraz konusu açılamadı; kart onay kanalına gönderiliyor", { err, disputeId });
+    }
   }
+  if (channel?.isTextBased() && channel.isSendable()) {
+    try {
+      const fileWarning = await sendCard(channel);
+      return ["İtiraz konusu (thread) açılamadı ya da konuya yazılamadı; kart doğrudan onay kanalına gönderildi (yetkililer kanal izinlerini kontrol etsin: konu oluşturma, konularda mesaj gönderme).", fileWarning].filter(Boolean).join(" ");
+    } catch (err) {
+      log.error("İtiraz kartı onay kanalına da gönderilemedi", { err, disputeId });
+    }
+  }
+  deleteOpenDispute(ctx.db, disputeId);
+  log.warn("İtiraz kartı gönderilemedi; itiraz silindi", { disputeId, reportId: view.report.id });
+  return "İtiraz kartı onay kanalına gönderilemediği için itirazın kaydedilmedi. Yetkililere haber ver (onay kanalının izinleri), sonra yeniden dene.";
 }
 
 async function handleDecision(interaction: ButtonInteraction<"cached">, ctx: AppContext, disputeId: number, status: "rejected" | "resolved"): Promise<void> {
