@@ -1,13 +1,14 @@
 // Demo "Hazırla": seçilen roldeki (ör. player) üyelerden rastgele oyuncular lige kayıtlı sayılır (kayıtlı rolü verilir, profil
 // resmi indirilir), 8 takım logosuyla birlikte BEKLEYEN takım başvurusu olarak açılır. Başvurular sonra olağan akışla
-// (/basvuru kapat → yetkili kanalında Onayla) ilerler. Zaten kaydı olan üyeler alınmaz (Temizle gerçek kayıtlara dokunmasın).
+// (/basvuru kapat → yetkili kanalında Onayla) ilerler. Zaten kaydı olan üyeler alınmaz (Temizle gerçek kayıtlara dokunmasın);
+// sunucuda gerçek kayıt ya da bu sezonun takım başvurusu varsa demo hiç hazırlanmaz.
 
 import type { Guild, GuildMember } from "discord.js";
 import { randomBytes } from "node:crypto";
 import { approve, findActiveByUser, insertPending, DuplicateRegistrationError } from "../db/players.ts";
 import { getCurrentSeason } from "../db/seasons.ts";
 import { getGuildSettings } from "../db/settings.ts";
-import { TeamNameTakenError, createApplication } from "../db/teams.ts";
+import { TeamNameTakenError, createApplication, listApplications } from "../db/teams.ts";
 import type { AppContext } from "../discord/types.ts";
 import { POSITION_KEYS, type Position } from "../kayit/positions.ts";
 import { validateGameName } from "../kayit/validation.ts";
@@ -87,6 +88,14 @@ export async function prepareDemo(ctx: AppContext, guild: Guild, sourceRoleId: s
   if (getDemo(ctx.db, guild.id)) throw new DemoError("Zaten hazırlanmış bir demo var. Önce **Temizle**.");
   const season = getCurrentSeason(ctx.db, guild.id);
   if (!season || !season.applicationsOpen) throw new DemoError("Önce takım başvurularını aç (`/basvuru ac`). Demo takımları başvuru olarak gelir.");
+  // Gerçek kayıt ya da bu sezonun başvurusu varken hazırlanmaz: demo akışı (başvuruları kapat, onayla) onlara da dokunur, Temizle de
+  // demo sürerken botun attığı mesajları siler. Demo yokken (yukarıda) bu satırların hiçbiri demonun değildir.
+  const realPlayer = ctx.db.prepare("SELECT 1 FROM players WHERE guild_id = ? AND status IN ('pending', 'approved') LIMIT 1").get(guild.id);
+  if (realPlayer || listApplications(ctx.db, season.id).length > 0) {
+    throw new DemoError(
+      "Sunucuda gerçek oyuncu kaydı ya da bu sezonun takım başvurusu var. Demo bunlara karışır: `/basvuru kapat` gerçek başvuruları da kapatır, **Temizle** de demo sürerken botun kanallara attığı mesajları (gerçek kayıt kartları dahil) siler. Demo yalnızca gerçek kayıt ve başvuru olmayan bir sunucuda (ör. test sunucusu) hazırlanabilir.",
+    );
+  }
   const settings = getGuildSettings(ctx.db, guild.id);
   const warnings: string[] = [];
 
