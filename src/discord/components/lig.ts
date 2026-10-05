@@ -666,7 +666,8 @@ async function handleKingsNow(interaction: ButtonInteraction<"cached">, ctx: App
   if (!league) return;
   if (league.lastPostedRound === 0) return void (await interaction.reply({ ...msg.error("Henüz hafta paylaşılmadı."), ...EPHEMERAL }));
   await interaction.deferReply(EPHEMERAL);
-  const round = Math.max(1, league.lastPostedRound - 1);
+  // Tüm haftalar atıldıysa (son 02:00 geçti) biten hafta son haftadır; yoksa oynanmakta olan haftadan bir önceki.
+  const round = league.nextPostAt === null ? league.lastPostedRound : Math.max(1, league.lastPostedRound - 1);
   const warnings = await postKings(ctx, interaction.guild, league, round, { late: true });
   await interaction.editReply({ embeds: [withWarnings(ui.success("Krallık yeniden hesaplandı", `${round}. hafta ödülleri ve sezon liderleri krallık kanalına yeniden atıldı.`), warnings)] });
   await audit(ctx, interaction.guild, { action: "Krallık elle yeniden hesaplandı", actorId: interaction.user.id, lines: [`**Lig:** ${league.name} · ${round}. hafta`] });
