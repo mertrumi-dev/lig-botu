@@ -246,11 +246,39 @@ async function handleReportButton(interaction: ButtonInteraction<"cached">, ctx:
   if (existing) {
     // Rakip (ya da aynı takımdan diğer kaptan) bildirmiş: istatistik akışına geç.
     if (existing.status !== "pending") return void (await respond(interaction, msg.info("Bu maçın sonucu onaylanmış")));
+    if (existing.reviewMessageId === null) return void (await resendReviewThenStats(interaction, ctx, existing, league, cap.teamId));
     await interaction.reply({ ...captainStatsPayload(ctx, existing, cap.teamId), ...EPHEMERAL });
     return;
   }
 
   await interaction.showModal(buildScoreModal(match.id, teamRef(ctx, match.homeTeamId), teamRef(ctx, match.awayTeamId)));
+}
+
+/** Aynı bildirim için art arda basılınca onay kartı iki kez gönderilmesin. */
+const resendingReviews = new Set<number>();
+
+/**
+ * Bildirim kaydedildi ama onay kartı kanala hiç düşmedi (gönderim hatası, yeniden başlatma): kaptan Maç Sonucu Bildir'e yeniden
+ * basınca kart yeniden gönderilir (yoksa kimse onaylayamaz, rakip teyit edemez), ardından kaptanın istatistik mesajı gelir.
+ */
+async function resendReviewThenStats(interaction: ButtonInteraction<"cached">, ctx: AppContext, report: MatchReport, league: League, teamId: number): Promise<void> {
+  await interaction.deferReply(EPHEMERAL);
+  const fresh = findReportById(ctx.db, report.id);
+  if (!fresh) return void (await interaction.editReply(msg.info("Bu bildirim az önce silindi")));
+  let failed = false;
+  if (fresh.reviewMessageId === null && !resendingReviews.has(fresh.id)) {
+    resendingReviews.add(fresh.id);
+    try {
+      failed = !(await postReview(ctx, interaction.guild, fresh, league));
+      if (!failed) log.info("Onay kartı yeniden gönderildi", { reportId: fresh.id, by: interaction.user.id });
+    } finally {
+      resendingReviews.delete(fresh.id);
+    }
+  }
+  const stats = captainStatsPayload(ctx, fresh, teamId);
+  if (!failed) return void (await interaction.editReply(stats));
+  const warning = ui.warning("Sonuç onay kanalına hâlâ gönderilemedi", "Yetkililere haber ver; kanal izinlerini kontrol etsinler. **Maç Sonucu Bildir**'e yeniden basınca (01:59'a kadar) tekrar denenir. İstatistiklerini yine girebilirsin.");
+  await interaction.editReply({ ...stats, embeds: [warning, ...stats.embeds] });
 }
 
 interface SavedMedia {
@@ -342,7 +370,7 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
   const posted = await postReview(ctx, interaction.guild, report, league);
   if (!posted) {
     await interaction.editReply({
-      embeds: [ui.warning("Sonuç kaydedildi ama onay kanalına gönderilemedi", "Yetkililere haber ver; kanal izinlerini kontrol etsinler. İstatistiklerini yine girebilirsin.")],
+      embeds: [ui.warning("Sonuç kaydedildi ama onay kanalına gönderilemedi", "Yetkililere haber ver; kanal izinlerini kontrol etsinler. **Maç Sonucu Bildir**'e yeniden basınca (01:59'a kadar) kart tekrar gönderilir. İstatistiklerini yine girebilirsin.")],
     });
   }
   await interaction.followUp({ ...captainStatsPayload(ctx, report, cap.teamId), ...EPHEMERAL });
@@ -362,11 +390,24 @@ export async function postReview(ctx: AppContext, guild: Guild, report: MatchRep
     }
     const view = reviewView(ctx, report, league);
     const files = listMedia(ctx.db, report.id).map((m) => new AttachmentBuilder(uploadAbsolutePath(ctx.config.dataDir, m.path)));
-    const first = files.slice(0, FILES_PER_MESSAGE);
-    const message = await channel.send({ content: reviewContent(view), embeds: [buildReviewEmbed(view)], components: buildReviewButtons(report), files: first });
+    const card = { content: reviewContent(view), embeds: [buildReviewEmbed(view)], components: buildReviewButtons(report) };
+    let message: Message;
+    let rest = files.slice(FILES_PER_MESSAGE);
+    try {
+      message = await channel.send({ ...card, files: files.slice(0, FILES_PER_MESSAGE) });
+    } catch (err) {
+      // Dosyalar sunucunun yükleme sınırını aşmış olabilir: kart ve butonlar dosyasız da olsa kanala düşsün, yoksa kimse onaylayamaz.
+      log.warn("Onay kartı dosyalarla gönderilemedi; dosyasız gönderiliyor", { err, reportId: report.id });
+      message = await channel.send({ ...card, content: `${card.content}\n⚠️ Kanıt dosyaları gönderilemedi (bot diskinde: \`uploads/results/${report.matchId}\`).` });
+      rest = [];
+    }
     setReviewMessageId(ctx.db, report.id, message.id);
-    for (let i = FILES_PER_MESSAGE; i < files.length; i += FILES_PER_MESSAGE) {
-      await channel.send({ content: `KK videoları (devam) — bildirim #${report.id}`, files: files.slice(i, i + FILES_PER_MESSAGE) });
+    try {
+      for (let i = 0; i < rest.length; i += FILES_PER_MESSAGE) {
+        await channel.send({ content: `KK videoları (devam) — bildirim #${report.id}`, files: rest.slice(i, i + FILES_PER_MESSAGE) });
+      }
+    } catch (err) {
+      log.warn("Onay kartının devam dosyaları gönderilemedi (kart kanalda)", { err, reportId: report.id });
     }
     return true;
   } catch (err) {
