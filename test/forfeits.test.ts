@@ -101,4 +101,14 @@ describe("hükmen birikimi ve kaptanlık yasağı", () => {
     const season17 = getOrCreateSeason(db, GUILD, 17).id;
     assert.equal(resolveRoster(db, GUILD, season17, shape, null).ok, true, "17. sezonda yasak bitti");
   });
+
+  it("kadroda kaydı onay bekleyen oyuncu 'kayıtlı değil' yerine 'onay bekliyor' diye yazılır", () => {
+    insertPending(db, { guildId: GUILD, discordUserId: "upending", gameName: "Bekleyen", gameId: "#bekleyen", avatarPath: "x", position: "fw" });
+    const season18 = getOrCreateSeason(db, GUILD, 18).id;
+    const shape = { c1: "u4", c2: "u5", players: ["upending", "uyok"], all: ["u4", "u5", "upending", "uyok"] };
+    const r = resolveRoster(db, GUILD, season18, shape, null);
+    assert.equal(r.ok, false);
+    const errors = (r as { errors: string[] }).errors;
+    assert.deepEqual(errors, ["Lige kayıtlı değil: <@uyok>", "Kaydı henüz yetkili onayı bekliyor: <@upending>"]);
+  });
 });

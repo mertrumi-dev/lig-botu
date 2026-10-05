@@ -2,7 +2,7 @@
 
 import { userMention } from "discord.js";
 import type { Database } from "../db/index.ts";
-import { findApprovedByUsers } from "../db/players.ts";
+import { findActiveByUser, findApprovedByUsers } from "../db/players.ts";
 import { getSeasonById } from "../db/seasons.ts";
 import { findActiveByPlayer, type MemberRole, type RosterInput } from "../db/teams.ts";
 import type { RosterShape } from "./validation.ts";
@@ -22,7 +22,11 @@ export function resolveRoster(
   const seasonNumber = getSeasonById(db, seasonId)?.number ?? 0;
 
   const unregistered = shape.all.filter((id) => !players.has(id));
-  if (unregistered.length > 0) errors.push(`Lige kayıtlı değil: ${unregistered.map(userMention).join(", ")}`);
+  // Kaydı yetkili onayı bekleyen oyuncu ayrı yazılır; "kayıtlı değil" görüp yeniden kayıt olmaya çalışmasın.
+  const pending = unregistered.filter((id) => findActiveByUser(db, guildId, id)?.status === "pending");
+  const missing = unregistered.filter((id) => !pending.includes(id));
+  if (missing.length > 0) errors.push(`Lige kayıtlı değil: ${missing.map(userMention).join(", ")}`);
+  if (pending.length > 0) errors.push(`Kaydı henüz yetkili onayı bekliyor: ${pending.map(userMention).join(", ")}`);
 
   const value: ResolvedMember[] = [];
   for (const discordUserId of shape.all) {
@@ -35,7 +39,7 @@ export function resolveRoster(
     }
     const role = discordUserId === shape.c1 ? "c1" : discordUserId === shape.c2 ? "c2" : "player";
     if (role !== "player" && player.captainBanUntilSeason !== null && player.captainBanUntilSeason >= seasonNumber) {
-      errors.push(`${userMention(discordUserId)} kapatılan bir takımın kaptanıydı; ${player.captainBanUntilSeason}. sezona kadar kaptan olamaz (oyuncu olabilir).`);
+      errors.push(`${userMention(discordUserId)} kapatılan bir takımın kaptanıydı; ${player.captainBanUntilSeason}. sezon sonuna kadar kaptan olamaz (oyuncu olabilir).`);
       continue;
     }
     value.push({ playerId: player.id, role, discordUserId });

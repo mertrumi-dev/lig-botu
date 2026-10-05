@@ -72,6 +72,10 @@ type Replyable = MessageComponentInteraction<"cached"> | ModalSubmitInteraction<
 const APPLY_FAILED = "Başvuru yapılamadı";
 const CLOSED = msg.warning("Takım başvuruları kapalı", "Şu an yeni başvuru veya düzenleme yapılamıyor.");
 const NOT_REGISTERED = msg.error("Takım başvurusu için önce lige kayıt olmalısın (kayıt kanalındaki butonu kullan).", APPLY_FAILED);
+const REGISTRATION_PENDING = msg.warning(
+  "Kaydın onay bekliyor",
+  "Kaydın henüz yetkili onayı bekliyor; onaylanınca takım başvurusu yapabilirsin.",
+);
 const NO_PERMISSION = msg.error("Bu işlem için yetkin yok.", "Yetki yok");
 const NOT_FOUND = msg.error("Başvuru bulunamadı.");
 
@@ -120,6 +124,8 @@ function gate(ctx: AppContext, guildId: string, userId: string): { ok: true; val
   const season = getCurrentSeason(ctx.db, guildId);
   if (!season || !season.applicationsOpen) return { ok: false, error: CLOSED };
   const me = findActiveByUser(ctx.db, guildId, userId);
+  // Kaydı onay bekleyen kişi "kayıtlı değilsin" görüp yeniden kayıt olmaya çalışmasın.
+  if (me?.status === "pending") return { ok: false, error: REGISTRATION_PENDING };
   if (!me || me.status !== "approved") return { ok: false, error: NOT_REGISTERED };
   return { ok: true, value: { season, me } };
 }
