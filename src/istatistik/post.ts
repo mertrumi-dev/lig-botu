@@ -31,7 +31,8 @@ async function sendableChannel(guild: Guild, id: string | null): Promise<Sendabl
 /** Krallık görselleri için profil resmi / takım logosu yollarını DATA_DIR'e göre çözer. */
 export function imagePaths(ctx: AppContext): { avatarPath: (p: PlayerTotals) => string | null; teamLogoPath: (teamId: number) => string | null } {
   return {
-    avatarPath: (p) => (p.avatarPath ? uploadAbsolutePath(ctx.config.dataDir, p.avatarPath) : null),
+    // Kayıttaki görsel oyun içi profil ekran görüntüsüdür, fotoğraf olarak çizilmez (baş harfler).
+    avatarPath: () => null,
     teamLogoPath: (teamId) => {
       const logo = findApplicationById(ctx.db, teamId)?.logoPath;
       return logo ? uploadAbsolutePath(ctx.config.dataDir, logo) : null;
@@ -57,6 +58,7 @@ export async function liveKingsFiles(ctx: AppContext, league: League): Promise<A
 
 /** Biten haftanın maçın adamı ve haftanın takımı görsellerini atar (krallık liderleri canlı mesajdadır); uyarı metinlerini döner (boş → sorun yok). `late`: geç onay sonrası yeniden hesap. */
 export async function postKings(ctx: AppContext, guild: Guild, league: League, playedRound: number, opts: { late?: boolean } = {}): Promise<string[]> {
+  if (league.cupId !== null) return []; // kupalarda krallık / haftanın oyuncusu yok
   const lateNote = opts.late ? "🔁 Geç onaylanan sonuçla güncellendi" : ""; // görselde olmayan tek bilgi
   if (!league.kingsChannelId) return [`${league.name} için krallık kanalı ayarlı değil (lig kartı → Kanallar); istatistik görselleri atılmadı.`];
   const totals = leagueTotals(ctx.db, league.id);

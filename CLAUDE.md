@@ -44,10 +44,13 @@ bot aynı anda yalnızca bir makinede çalışır.
 
 ## Ürün kararları (verildi, tekrar sorma)
 
-- Oyuncu kaydı kalıcı; takım başvuruları sezona bağlı. Kayıt: buton → form (isim, `#id`, **mevki** GK/DEF/OS/FW, profil resmi) → yetkili onay/red.
+- Oyuncu kaydı kalıcı; takım başvuruları sezona bağlı. Kayıt: buton → form (isim, `#id`, **mevki** GK/DEF/OS/FW, **oyun içi profil ekran görüntüsü** — 2026-10-03: profil resmi değil; görsellerde fotoğraf olarak çizilmez, yalnızca yetkili kartı ve ID kartında görünür) → yetkili onay/red.
   Mevki yetkili panelinden (Oyuncu Güncelle) de değiştirilir; eski kayıtlarda boş olabilir (haftanın takımına giremez).
   Onayda kayıtlı rolü, takma ad = **yalnızca oyun içi isim** (ID takma ada yazılmaz), ID kanalına profil resmi + isim + ID kartı.
   İsim/ID değişikliğini yalnızca yetkili yapar (panel); kart güncellenir.
+  **Manuel kayıt (2026-10-04):** formu gönderemeyen oyuncu (dosya alanını göstermeyen eski Discord uygulaması) profil ekran görüntüsünü
+  yetkiliye iletir; yetkili paneli → **Manuel Kayıt** (yetki `oyuncu-duzenle`; üye, isim, ID, mevki, ekran görüntüsü) → kayıt doğrudan onaylı
+  (rol, takma ad, ID kartı, yetkili kanalına onaylı kart). Kayıt formundaki dosya alanı Discord'da isteğe bağlı, eksikse bot reddeder.
 - Takım başvurusu: tek form (ad, logo PNG/JPG ≤256 KB, C1, C2, 2-5 oyuncu); gönderen kaptan olmalı; herkes onaylı kayıtlı; oyuncu
   sezonda tek takımda. Kapanışta toplu onay; onayda takım rolü (logo rol ikonu — sunucu Boost 2+ ise), rol kadroya, kaptan rolü C1/C2'ye.
 - Yetki: kişiye verilir. Ana yönetici = sunucu sahibi + `/ayar ana-yonetici`. **İlk ana yöneticiyi** (kullanıcı kararı 2026-09-26: lig
@@ -76,7 +79,7 @@ bot aynı anda yalnızca bir makinede çalışır.
 - Lig: ana yönetici Lig Ayarla → oluştur (ad, takım sayısı, takımlar + kadro, fikstür/puan kanalları), bekleyen ligde düzenle, başlat →
   çift devreli fikstür. **Sezonda birden çok lig olabilir** (1. Lig, 2. Lig…; kullanıcı kararı 2026-09-20 — tek lig kısıtı migration 16 ile
   kaldırıldı); bir takım sezonda tek ligde, lig adı sezonda tekil. **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta (puan durumu ayrıca atılmaz, canlı mesaj güncellenir). Her takım devre başına 3 hükmen,
-  3 erteleme hakkı (saat ayarlamadaki Hükmen Ver / Ertele sayar; cevapsızlık hükmeni saymaz).
+  3 erteleme hakkı (Ertele sayar; **her hükmen** kaybedenin hakkından düşer — Hükmen Ver, cevapsızlık, rakip gelmedi; kullanıcı kararı 2026-10-05).
 - Lig devam ederken (ana yönetici, lig kartı): **Takım Kapat** → slot kapalı; sırası gelmiş oynanmamış maçları hemen, sonrakiler
   her haftanın paylaşımında **hükmen 3-0** (iki taraf da kapalıysa skorsuz, sayılmaz). **Takım Geçir** → havuzdan (onaylı, ligde
   olmayan) takım kapalı slota geçer; kalan maçları, puanı ve geçmiş hükmenleri **devralır** (tabloda tek satır). Kapalı/devredilmiş
@@ -152,7 +155,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   `resolveMutualPostpone` da `team_rights_used`'a yazar). Talep beklerken başka işlem yapılamaz.
   **Rakip gelmedi:** kesin saat (`kickoffAt` = süre günü 20:00 + dakika) + 10 dk sonra (TPL kural 1.4), sonuç bildirilmemişse kaptan paneli/konudan
   "Rakip Gelmedi" + oda ekran görüntüsü (zorunlu) → konuya kart (rakip "Geldik / İtiraz", yetkili "Hükmen Onayla / Reddet") →
-  onayda rakip hükmen 3-0 (hak düşmez, `noshow_claims`). **Yetkili geri alma:** konunun kapanış mesajında "Hükmeni Geri Al" /
+  onayda rakip hükmen 3-0 (gelmeyenin hükmen hakkı düşer, `noshow_claims`). **Yetkili geri alma:** konunun kapanış mesajında "Hükmeni Geri Al" /
   "Ertelemeyi Geri Al" (hak iade, sonuç mesajı silinir; erteleme geri alma yalnızca asıl hafta açıkken).
   **Saat Ata (yetkili, TPL kural 2.1; 2026-09-20):** konunun açılış/kapanış mesajındaki "Saat Ata (yetkili)" → saat seçilir → durum
   `agreed` + `match_scheduling.staff_set=1` (kaptan teklifleri yerine geçer, bekleyen erteleme talebi düşer), günün maçlarına "(saat
@@ -239,6 +242,20 @@ bot aynı anda yalnızca bir makinede çalışır.
   **Profillerde rekabet:** `/profil` başlığında en iyi puan, "⚡ Rekabet — Rush / Ranked" alanında oynanmış modlar (puan, seviye, sıra,
   G-M, en yüksek); `/takim` kadro bölümünde "⚡ Rush (ELO)" özeti (kadro ortalaması, en yüksek oyuncu).
 
+- **Sunucu kurulumu (kullanıcı isteği 2026-10-04; `src/kurulum/`, `/kurulum [lig]`):** sunucu sahibi / Yönetici. Önce önizleme
+  (➕ açılacak · 🔗 bağlanacak · ✔️ zaten ayarlı · 🖼️ panel), **Onayla** ile: rol AÇMAZ (sunucuda var; ayar boşsa Yetkili/Kaptan/Kayıtlı Oyuncu adlı role bağlanır, yoksa uyarır), kanallar,
+  bot ayarları, paneller (kural kartı, kayıt/takım afişi + paneli, yetkili paneli, ELO kuyruğu, Ranked paneli, liderlikler). Adlar TYL
+  sunucusunun düzeninde (kategori "⚛ | Ad", kanal "emoji・kelime・kelime"; kullanıcının kanal listesi): ⚛ | Önemli, Başvuru, Üst Yetkili
+  (gizli), ELO, Ranked; her bitmemiş lig/kupa "⚛ | <ad>". Hiçbir şey silinmez/değiştirilmez; ayarda olmayan ama aynı adlı (emoji/ayraç
+  yok sayılır, `aliases`) kanal/rol varsa ona bağlanır; tekrar çalıştırılabilir. Lig kanalı önce ligin kategorisinde (ad sonu yeter:
+  "yl-fikstür"), yoksa sunucuda tek aynı adlı kanal (ör. transfer/fesh) aranır. Lig kataloğuna eklenen yeni kanallar (hak kanalları) da
+  açılır. `lig:` henüz oluşturulmamış ligin kanallarını açar (bağlamaz). Kanal adları `kurulum/plan.ts`.
+  **İzinler (kullanıcı isteği 2026-10-05; `kurulum/perms.ts`):** lig, kupa, ELO ve Ranked kanallarını yalnızca Kayıtlı Oyuncu (+ yetkili)
+  görür; Önemli/Başvuru herkese açık; Üst Yetkili yalnızca yetkili. Kanallara yalnızca bot ve yetkili yazar, `threads` kanallarında
+  (saat ayarlama, sonuç onay, ELO/Ranked maç) oyuncu konuda yazar. Var olan kanalda yalnızca @everyone / Kayıtlı Oyuncu / Yetkili / bot
+  hedeflerinin yalnızca bu bitleri eksikse yazılır (`permissionOverwrites.edit`); önizlemede 🔒. Kayıtlı Oyuncu rolü yoksa gizlenmez.
+  **Takım rolü logoları (kullanıcı isteği 2026-10-05, sunucu Boost'lu):** bu sezonun onaylı takımlarından rolü duran ama simgesi (resim/emoji)
+  olmayanlara logo rol simgesi olarak eklenir (`teamIconTodos`; önizlemede 🎨); simgeli role dokunulmaz; RoleIcons yoksa adım yok.
 - **Demo lig (kullanıcı isteği 2026-09-26; migration 30; `src/demo/`, `/demo`):** ana yönetici `/demo` → rol seç (ör. player) → rolün
   kaydı OLMAYAN üyelerinden 48 kişi kayıtlı sayılır (kayıtlı rolü, profil resmi, mevki), koddan çizilmiş armalarla 8 takım BEKLEYEN başvuru
   olur (`demo/art.ts`). Sonra olağan akış: `/basvuru kapat` → Onayla → Lig Ayarla → başlat. **Oynat** (hız 3/6/12 sn adım, isteğe bağlı
@@ -250,6 +267,23 @@ bot aynı anda yalnızca bir makinede çalışır.
   demo ligi/takımları/kayıtları ve Rush/Ranked verisi silinir; demo sürerken (hazırlandı/oynuyor/duraklatıldı) botun
   kanallara attığı mesajlar ve açtığı konular da silinir (2026-10-03; `demo/messages.ts` REST `post`'u sarıp `demo_messages`a yazar, migration 33;
   etkileşim cevapları, DM'ler ve sabit paneller — kural kartı, ELO kuyruğu, Ranked paneli, liderlikler — kalır). Durum DB'de; restart'ta kaldığı yerden sürer.
+- **Kupalar (kullanıcı isteği 2026-10-03; migration 34; `src/kupa/`, `src/gorsel/kupa.ts`, `components/kupa.ts`):** sezon başına
+  UCL / UEL / UKL (`cups` UNIQUE season+kind), ligler bitince oynanır. Yetkili paneli → **Kupa Ayarla**: takımlar lig lig seçilir
+  (`cup_teams.source_league_id` — ileride lig seviyeleri buna dayanacak; takım sezonda tek kupada), format (grup sayısı × boyu, grup tek
+  maç / rövanşlı, her gruptan ilk K + en iyi (K+1).'lerden E; toplam 2/4/8/16), kanallar, kura, başlat. **Maçlar lig motorunda**
+  (kullanıcı kararı 2026-10-03 "kaptan bildirir"): her kupanın arkasında bir `leagues` satırı (`leagues.cup_id`; lig listelerinde
+  görünmez, `league_teams`'e takım yazılmaz → takım aynı anda ligde ve kupada olabilir; `activeCompetitionsForTeam`), maçlar `matches`
+  (hafta = kupa günü), kupaya özel bilgi `cup_match_info` (aşama, grup, eşleşme, ayak, yetkili seçimi). Böylece 02:00 döngüsü, saat ayarlama,
+  maç konuları, kaptan bildirimi, rakip teyidi, yetkili onayı, sonuç kanalı, hükmen/itiraz aynen çalışır; kupada krallık ve hükmen
+  birikimi kartı yok, elemede erteleme yok, görsel çipleri "N. HAFTA" yerine aşama (`kupa/label.ts`). **Kanallar kupaya özel**
+  (kullanıcı 2026-10-03 "her kupa için ayrı kanal"): fikstür, tablo (canlı gruplar + eleme ağacı, tek mesaj), isteğe bağlı duyuru
+  (şampiyon), sonuç onay, sonuçlar, saat ayarlama, günün maçları. Grup sıralaması lig tablosuyla aynı; gruplar arası puan → averaj → gol.
+  Eleme kurası: üst torba alt torbayla, aynı gruptan eşleşme yok, rövanş üst torbadakinin evinde; sonraki turlar ağaçtan. Eleme rövanşlı
+  (1. maç bir gün, rövanş ertesi gün; toplam), final tek maç. **Penaltı yok** (kullanıcı 2026-10-03: "altın gol"): eşleşmeyi
+  bitiren maçta toplamı eşitleyen skor bildirilemez/düzeltilemez/onaylanamaz (`cupGoldenGoalProblem`); yalnızca o maç bildirilmeyip (0-0)
+  ya da hükmenle eşitlik kalırsa yetkili kupa kartından **Turu Geçeni Seç** (`cup_match_info.winner_team_id`). Tur geçişleri butonla
+  (Eleme Kurasını Çek / Sonraki Turu Başlat / Kupayı Bitir); tur bitince günlük paylaşım durur, yeni tur açılınca sıradaki 02:00'de sürer.
+  Kupa maç istatistikleri profil/değer hesabına da girer (bilinen yan etki; kullanıcıya bildirildi).
 - **Sezon sonu görselleri (2026-09-26, `src/gorsel/sezon.ts`):** lig kapatılınca puan kanalına şampiyon (logo, karne, kadro G/A/CS, tebrik)
   + sezon ödülleri (kürsü, krallar, sezonun takımı, en çok maçın adamı) + final tablo; duyuru kanalına şampiyon görseli ve tebrik
   (takım rolü + kaptanlar etiketli). Çizilemezse eski yazılı özet.

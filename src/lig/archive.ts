@@ -208,7 +208,7 @@ export function championInput(ctx: AppContext, league: League, archive: SeasonAr
   const roster = getRoster(ctx.db, app.id).map((m) => {
     const p = findById(ctx.db, m.playerId);
     const t = totals.find((x) => x.playerId === m.playerId);
-    return { name: m.gameName, avatarPath: existingPath(ctx, p?.avatarPath), position: p?.position ?? null, role: m.role, goals: t?.goals ?? 0, assists: t?.assists ?? 0, cleanSheets: t?.cleanSheets ?? 0 };
+    return { name: m.gameName, avatarPath: null, position: p?.position ?? null, role: m.role, goals: t?.goals ?? 0, assists: t?.assists ?? 0, cleanSheets: t?.cleanSheets ?? 0 };
   });
   const roleOrder = { c1: 0, c2: 1, player: 2 } as const;
   roster.sort((a, b) => roleOrder[a.role] - roleOrder[b.role] || POSITION_KEYS.indexOf(a.position ?? "fw") - POSITION_KEYS.indexOf(b.position ?? "fw"));
@@ -224,7 +224,8 @@ export function championInput(ctx: AppContext, league: League, archive: SeasonAr
 
 /** Sezon ödülleri görselinin verisi: kürsü, krallar, sezonun takımı, en çok maçın adamı. */
 export function awardsInput(ctx: AppContext, league: League, archive: SeasonArchive, totals: readonly PlayerTotals[]): SeasonAwardsInput {
-  const avatarOf = (playerId: number | undefined) => existingPath(ctx, playerId === undefined ? null : totals.find((t) => t.playerId === playerId)?.avatarPath);
+  // Kayıttaki görsel oyun içi profil ekran görüntüsüdür, fotoğraf olarak çizilmez (baş harfler).
+  const avatarOf = (_playerId: number | undefined): string | null => null;
   const king = (k: "goals" | "assists" | "cleanSheets") => {
     const top = leaders(totals, k, 1)[0];
     return top ? { name: top.gameName, team: top.teamName, avatarPath: avatarOf(top.playerId), value: top[k] } : null;

@@ -7,6 +7,7 @@ import { listOpenScheduling, setSchedulingThread } from "../db/scheduling.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { loadMatchView } from "./state.ts";
+import { cupRoundText } from "../kupa/label.ts";
 import { threadClosingPayload, threadOpeningPayload } from "./images.ts";
 import type { MatchView } from "./view.ts";
 
@@ -27,7 +28,7 @@ export async function openMatchThreads(ctx: AppContext, guild: Guild, leagueId: 
     if (!v) continue;
     try {
       const thread = await channel.threads.create({
-        name: `H${playRound} · ${v.home.name} vs ${v.away.name}`.slice(0, 100),
+        name: `${cupRoundText(ctx.db, leagueId, playRound) ?? `H${playRound}`} · ${v.home.name} vs ${v.away.name}`.slice(0, 100),
         autoArchiveDuration: ThreadAutoArchiveDuration.OneDay,
         reason: `Maç konusu (${playRound}. hafta)`,
       });

@@ -14,6 +14,7 @@ import { renderScheduleStartImage } from "../gorsel/duyuru.ts";
 import { renderMatchDayImage, type MatchDayTeam } from "../gorsel/macgunu.ts";
 import { FORFEIT_SCORE } from "../lig/validation.ts";
 import { log } from "../logger.ts";
+import { cupRoundLabel } from "../kupa/label.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { PROPOSALS_PER_TEAM, formatTime } from "./time.ts";
 import { buildDailyMatchMessage, buildScheduleStartMessage, type DailyKind, type MatchView } from "./view.ts";
@@ -26,6 +27,12 @@ export function matchDayTeam(db: Database, dataDir: string, teamId: number, fall
     logoPath: app?.logoPath ? uploadAbsolutePath(dataDir, app.logoPath) : null,
     roster: getRoster(db, teamId).map((m) => ({ name: m.gameName, position: findById(db, m.playerId)?.position ?? null, role: m.role })),
   };
+}
+
+/** Kupa gününde görsel çipine aşama etiketi (ligde boş: "N. HAFTA" kalır). */
+function withLabel(db: Database, leagueId: number, round: number): { roundLabel?: string } {
+  const label = cupRoundLabel(db, leagueId, round);
+  return label ? { roundLabel: label } : {};
 }
 
 function dailyNote(info: DailyKind): string | null {
@@ -42,6 +49,7 @@ export async function buildDailyMatchPayload(ctx: AppContext, v: MatchView, info
       leagueName: v.leagueName,
       seasonNumber,
       round,
+      ...withLabel(ctx.db, v.match.leagueId, round),
       home: matchDayTeam(ctx.db, ctx.config.dataDir, v.home.id, v.home.name),
       away: matchDayTeam(ctx.db, ctx.config.dataDir, v.away.id, v.away.name),
       status: info.kind === "time" ? { kind: "time", time: formatTime(info.timeMin), note: dailyNote(info) } : { kind: "postponed", byTeamName: info.byTeamName },
@@ -82,6 +90,7 @@ export async function buildScheduleStartPayload(ctx: AppContext, league: League,
       leagueName: league.name,
       seasonNumber: getSeasonById(ctx.db, league.seasonId)?.number ?? null,
       round,
+      ...withLabel(ctx.db, league.id, round),
       deadline: clockTR(deadline),
       matches,
       rules: SCHEDULE_RULES,

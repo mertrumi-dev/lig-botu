@@ -13,6 +13,7 @@ import { rightsUsed } from "../db/scheduling.ts";
 import { getSeasonById } from "../db/seasons.ts";
 import type { AppContext } from "../discord/types.ts";
 import { liveKingsFiles } from "../istatistik/post.ts";
+import { refreshCupLive } from "../kupa/post.ts";
 import { log } from "../logger.ts";
 import { renderRightsImage, type RightsRow } from "./image.ts";
 import { disputeLines, leagueTeamMap, standingsAttachment } from "./post.ts";
@@ -41,13 +42,21 @@ async function upsert(guild: Guild, channelId: string | null, messageId: string 
   await sent.pin().catch((err: unknown) => log.warn(`${what} sabitlenemedi (Mesajları Yönet izni?)`, { err, leagueId }));
 }
 
+/** Aktif normal lig; kupaların (leagues.cup_id) canlı görselleri kupa/post.ts'te. */
 function activeLeague(ctx: AppContext, leagueId: number): League | null {
   const league = findLeagueById(ctx.db, leagueId);
-  return league && league.status === "active" ? league : null;
+  return league && league.status === "active" && league.cupId === null ? league : null;
 }
 
 /** Canlı puan tablosu. Görselde olmayan tek bilgi açık itirazlar; yoksa yalnızca görsel. */
 export async function refreshLiveStandings(ctx: AppContext, guild: Guild, leagueId: number): Promise<void> {
+  const cupId = findLeagueById(ctx.db, leagueId)?.cupId ?? null;
+  if (cupId !== null) {
+    // Kupa: canlı grup tablosu + eleme ağacı (kupanın tablo kanalında).
+    const warnings = await refreshCupLive(ctx, guild, cupId).catch((err: unknown) => [String(err)]);
+    if (warnings.length > 0) log.warn("Kupa canlı görselleri güncellenemedi", { leagueId, cupId, warnings });
+    return;
+  }
   const league = activeLeague(ctx, leagueId);
   if (!league) return;
   try {

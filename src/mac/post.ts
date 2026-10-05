@@ -9,6 +9,7 @@ import type { AppContext } from "../discord/types.ts";
 import { renderMatchCardImage, type StatLine } from "../gorsel/mackart.ts";
 import { renderDivider } from "../gorsel/tyl.ts";
 import { findLeagueById } from "../db/leagues.ts";
+import { roundChip } from "../kupa/label.ts";
 import { getSeasonById } from "../db/seasons.ts";
 import { getGuildSettings, type GuildSettings } from "../db/settings.ts";
 import type { StatRow } from "../db/reports.ts";
@@ -141,7 +142,7 @@ async function renderResultImage(ctx: AppContext, m: DecidedMatch, homeApp: Team
   const winner = m.homeScore > m.awayScore ? "home" : m.awayScore > m.homeScore ? "away" : null;
   return renderMatchCardImage({
     title: "MAÇ SONUCU",
-    chip: `${leagueName} · ${m.round}. HAFTA`,
+    chip: `${leagueName} · ${roundChip(ctx.db, m.leagueId, m.round)}`,
     leagueName,
     seasonNumber: league ? (getSeasonById(ctx.db, league.seasonId)?.number ?? null) : null,
     home: team(homeApp, m.homeTeamId),

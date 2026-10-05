@@ -73,6 +73,8 @@ export interface ScheduleStartInput {
   readonly leagueName: string;
   readonly seasonNumber: number | null;
   readonly round: number;
+  /** Kupada hafta yerine aşama ("ÇEYREK FİNAL · 1. MAÇ"); yoksa "N. HAFTA" */
+  readonly roundLabel?: string;
   /** "20:00" */
   readonly deadline: string;
   readonly matches: readonly ScheduleStartMatch[];
@@ -88,7 +90,7 @@ export async function renderScheduleStartImage(input: ScheduleStartInput): Promi
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
   await background(ctx, W, H);
-  let y = await header(ctx, W, { kicker: "TYL", title: "SAAT AYARLAMA", chip: `${upper(input.leagueName)} · ${input.round}. HAFTA` });
+  let y = await header(ctx, W, { kicker: "TYL", title: "SAAT AYARLAMA", chip: `${upper(input.leagueName)} · ${input.roundLabel ?? `${input.round}. HAFTA`}` });
   y = statusPanel(ctx, y + 10, `SON SAAT ${input.deadline}`, "Kaptanlar maç saatini bu saate kadar belirler (Türkiye saati)", true) + 30;
 
   y = sectionTitle(ctx, y, "Bu haftanın maçları");

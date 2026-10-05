@@ -21,7 +21,7 @@ import {
   type MessageComponentInteraction,
   type ModalSubmitInteraction,
 } from "discord.js";
-import { findActiveLeagueForTeam, findLeagueById, type League } from "../../db/leagues.ts";
+import { activeCompetitionsForTeam, findLeagueById, type League } from "../../db/leagues.ts";
 import { maxRound } from "../../db/matches.ts";
 import { listMatchesPlayedIn, type Match } from "../../db/matches.ts";
 import {
@@ -64,6 +64,7 @@ import {
   reviewContent,
   type ReviewView,
 } from "../../mac/view.ts";
+import { cupGoldenGoalProblem } from "../../kupa/state.ts";
 import { MEDIA_MAX_BYTES, isImageType, isVideoType, mediaExtension, parseScore, parseStat } from "../../mac/validation.ts";
 import { postResultMessage } from "../../mac/post.ts";
 import { postKings } from "../../istatistik/post.ts";
@@ -199,26 +200,33 @@ async function handleReportButton(interaction: ButtonInteraction<"cached">, ctx:
   const cap = captainContext(ctx, interaction.guildId, interaction.user.id);
   if (!cap) return void (await respond(interaction, NOT_CAPTAIN));
 
-  const league = findActiveLeagueForTeam(ctx.db, cap.seasonId, cap.teamId);
-  if (!league) return void (await respond(interaction, msg.error("Takımın devam eden bir ligde değil.", "Maç bulunamadı")));
-  if (!league.resultReviewChannelId) return void (await respond(interaction, NOT_CONFIGURED));
-  if (league.lastPostedRound === 0) return void (await respond(interaction, msg.info("Henüz haftanın fikstürü paylaşılmadı", "İlk hafta 02:00'de paylaşılır; sonra sonuç bildirilebilir.")));
+  // Takım aynı anda ligde ve kupada olabilir: her yarışmanın o an açık günü (son paylaşılan hafta / maç günü).
+  const competitions = activeCompetitionsForTeam(ctx.db, cap.seasonId, cap.teamId);
+  if (competitions.length === 0) return void (await respond(interaction, msg.error("Takımın devam eden bir ligde ya da kupada değil.", "Maç bulunamadı")));
+  const posted = competitions.filter((l) => l.lastPostedRound > 0);
+  if (posted.length === 0) return void (await respond(interaction, msg.info("Henüz haftanın fikstürü paylaşılmadı", "İlk hafta 02:00'de paylaşılır; sonra sonuç bildirilebilir.")));
 
-  const round = league.lastPostedRound;
-  // Bu hafta oynanacak maçlar: haftanın maçı + (varsa) ertelenip bu haftaya kayan maç.
-  const mine = listMatchesPlayedIn(ctx.db, league.id, round).filter((m) => m.homeTeamId === cap.teamId || m.awayTeamId === cap.teamId);
-  if (mine.length === 0) return void (await respond(interaction, msg.info(`${round}. haftada takımın bay`, "Bu hafta maçın yok.")));
-  const open = mine.filter((m) => m.status === "scheduled");
+  // Bu hafta oynanacak maçlar: haftanın maçı + (varsa) ertelenip bu haftaya kayan maç; kupada o günün kupa maçı.
+  const mine = posted.flatMap((l) =>
+    listMatchesPlayedIn(ctx.db, l.id, l.lastPostedRound)
+      .filter((m) => m.homeTeamId === cap.teamId || m.awayTeamId === cap.teamId)
+      .map((m) => ({ match: m, league: l })),
+  );
+  if (mine.length === 0) return void (await respond(interaction, msg.info("Bu hafta maçın yok", "Takımın bu hafta bay.")));
+  const open = mine.filter((e) => e.match.status === "scheduled");
   if (chosenMatchId === null && open.length > 1) {
-    // İki maç (ertelenen + haftanın maçı): hangisini bildireceğini seçsin.
+    // İki maç (ertelenen + haftanın maçı ya da lig + kupa): hangisini bildireceğini seçsin.
     const name = (id: number) => teamRef(ctx, id).name;
+    const where = (e: (typeof open)[number]) => (e.league.cupId !== null ? e.league.name : `${e.match.round}. hafta`);
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-      ...open.map((m) => new ButtonBuilder().setCustomId(`${MAC_IDS.report}:${m.id}`).setLabel(`${name(m.homeTeamId)} - ${name(m.awayTeamId)} (${m.round}. hafta)`.slice(0, 80)).setEmoji("📝").setStyle(ButtonStyle.Primary)),
+      ...open.slice(0, 5).map((e) => new ButtonBuilder().setCustomId(`${MAC_IDS.report}:${e.match.id}`).setLabel(`${name(e.match.homeTeamId)} - ${name(e.match.awayTeamId)} (${where(e)})`.slice(0, 80)).setEmoji("📝").setStyle(ButtonStyle.Primary)),
     );
-    return void (await interaction.reply({ ...msg.info("Bu hafta iki maçın var", "Hangi maçın sonucunu bildireceksin?"), components: [row], ...EPHEMERAL }));
+    return void (await interaction.reply({ ...msg.info(`Bu hafta ${open.length} maçın var`, "Hangi maçın sonucunu bildireceksin?"), components: [row], ...EPHEMERAL }));
   }
-  const match = chosenMatchId === null ? (open[0] ?? mine[0]) : mine.find((m) => m.id === chosenMatchId);
-  if (!match) return void (await respond(interaction, msg.error("Bu maç bu haftanın maçı değil.", "Maç bulunamadı")));
+  const entry = chosenMatchId === null ? (open[0] ?? mine[0]) : mine.find((e) => e.match.id === chosenMatchId);
+  if (!entry) return void (await respond(interaction, msg.error("Bu maç bu haftanın maçı değil.", "Maç bulunamadı")));
+  const { match, league } = entry;
+  if (!league.resultReviewChannelId) return void (await respond(interaction, NOT_CONFIGURED));
   if (match.status === "forfeit") return void (await respond(interaction, msg.info("Bu maç hükmen sonuçlandı", "Sonuç girişi gerekmiyor.")));
   if (match.status === "played") {
     // Onaylı sonuç: haftası kapanana kadar itiraz açılabilir.
@@ -277,8 +285,11 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
   if (!cap) return void (await interaction.editReply(NOT_CAPTAIN));
 
   // Maç hâlâ bu haftanın maçı mı ve kaptan bu maçta mı?
-  const league = findActiveLeagueForTeam(ctx.db, cap.seasonId, cap.teamId);
-  const match: Match | undefined = league ? listMatchesPlayedIn(ctx.db, league.id, league.lastPostedRound).find((m) => m.id === matchId) : undefined;
+  const found = activeCompetitionsForTeam(ctx.db, cap.seasonId, cap.teamId)
+    .map((l) => ({ league: l, match: listMatchesPlayedIn(ctx.db, l.id, l.lastPostedRound).find((m) => m.id === matchId) }))
+    .find((e) => e.match !== undefined);
+  const league: League | undefined = found?.league;
+  const match: Match | undefined = found?.match;
   if (!league || !match) return void (await interaction.editReply(DEADLINE_PASSED));
   if (!league.resultReviewChannelId) return void (await interaction.editReply(NOT_CONFIGURED));
   if (match.homeTeamId !== cap.teamId && match.awayTeamId !== cap.teamId) return void (await fail("Bu maç senin takımının maçı değil."));
@@ -287,6 +298,8 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
 
   const score = parseScore(interaction.fields.getTextInputValue(MAC_FIELDS.score));
   if (!score.ok) return void (await fail(score.error));
+  const golden = cupGoldenGoalProblem(ctx.db, match.id, score.value[0], score.value[1]);
+  if (golden) return void (await fail(golden));
 
   const interruption = (interaction.fields.getStringSelectValues(MAC_FIELDS.interruption)[0] ?? "none") as Interruption;
   if (!(interruption in INTERRUPTION_LABEL)) return void (await fail("Kopma seçimi geçersiz."));
@@ -527,6 +540,8 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu sonuç zaten onaylanmış")));
   const league = findLeagueById(ctx.db, report.leagueId);
   if (!league) return void (await respond(interaction, msg.error("Lig bulunamadı.")));
+  const golden = cupGoldenGoalProblem(ctx.db, report.matchId, report.homeScore, report.awayScore);
+  if (golden) return void (await respond(interaction, msg.error(`${golden}\nEkran görüntüsüne bakıp **Skoru Düzelt** ile altın golle biten skoru yaz, sonra onayla.`, "Onaylanamadı")));
 
   await interaction.deferUpdate();
   if (!approveReport(ctx.db, reportId, interaction.user.id)) {
@@ -600,6 +615,8 @@ async function handleWrongForm(interaction: ModalSubmitInteraction<"cached">, ct
   if (!r) return;
   const score = parseScore(interaction.fields.getTextInputValue(MAC_FIELDS.score));
   if (!score.ok) return void (await respond(interaction, msg.error(score.error, "Skor okunamadı")));
+  const golden = cupGoldenGoalProblem(ctx.db, r.report.matchId, score.value[0], score.value[1]);
+  if (golden) return void (await respond(interaction, msg.error(golden, "Skor okunamadı")));
   await interaction.deferReply(EPHEMERAL);
   if (!setOpponentConfirm(ctx.db, reportId, interaction.user.id, "disputed", score.value)) return void (await interaction.editReply(msg.info("Bu sonuç az önce onaylandı")));
   log.info("Rakip kaptan skora itiraz etti (teyit)", { reportId, teamId: r.teamId, by: interaction.user.id, score: score.value });
@@ -696,6 +713,8 @@ async function handleFixForm(interaction: ModalSubmitInteraction<"cached">, ctx:
   if (!report) return void (await respond(interaction, msg.error("Bildirim bulunamadı.")));
   const score = parseScore(interaction.fields.getTextInputValue(MAC_FIELDS.score));
   if (!score.ok) return void (await respond(interaction, msg.error(score.error, "Skor düzeltilemedi")));
+  const golden = cupGoldenGoalProblem(ctx.db, report.matchId, score.value[0], score.value[1]);
+  if (golden) return void (await respond(interaction, msg.error(golden, "Skor düzeltilemedi")));
   if (!updateReportScore(ctx.db, reportId, score.value[0], score.value[1])) {
     return void (await respond(interaction, msg.info("Onaylanmış sonuç düzeltilemez")));
   }

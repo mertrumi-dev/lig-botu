@@ -28,6 +28,8 @@ export interface MatchDayInput {
   readonly leagueName: string;
   readonly seasonNumber: number | null;
   readonly round: number;
+  /** Kupada hafta yerine aşama; yoksa "N. HAFTA" */
+  readonly roundLabel?: string;
   readonly home: MatchDayTeam;
   readonly away: MatchDayTeam;
   readonly status: MatchDayStatus;
@@ -129,7 +131,7 @@ export async function renderMatchDayImage(input: MatchDayInput): Promise<Buffer>
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
   await background(ctx, W, H, { watermark: { cx: W / 2, cy: VS_TOP + VS_H / 2, h: 520 } });
-  await header(ctx, W, { kicker: "TYL", title: input.status.kind === "time" ? "GÜNÜN MAÇI" : "MAÇ ERTELENDİ", chip: `${upper(input.leagueName)} · ${input.round}. HAFTA` });
+  await header(ctx, W, { kicker: "TYL", title: input.status.kind === "time" ? "GÜNÜN MAÇI" : "MAÇ ERTELENDİ", chip: `${upper(input.leagueName)} · ${input.roundLabel ?? `${input.round}. HAFTA`}` });
 
   await teamBlock(ctx, 230, input.home);
   await teamBlock(ctx, W - 230, input.away);

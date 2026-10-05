@@ -26,7 +26,7 @@ const league: League = {
   livePostponeRightsMessageId: null,
   finishedAt: null,
   createdAt: "2026-09-18T00:00:00Z",
-  resultReviewChannelId: null, resultsChannelId: null, scheduleChannelId: null, dailyMatchesChannelId: null, kingsChannelId: null, potwChannelId: null, totwChannelId: null, announceChannelId: null, transferChannelId: null, releaseChannelId: null, transferOpen: false, transferMessageId: null,
+  resultReviewChannelId: null, resultsChannelId: null, scheduleChannelId: null, dailyMatchesChannelId: null, kingsChannelId: null, potwChannelId: null, totwChannelId: null, announceChannelId: null, transferChannelId: null, releaseChannelId: null, transferOpen: false, transferMessageId: null, cupId: null,
 };
 
 interface LabelJson {

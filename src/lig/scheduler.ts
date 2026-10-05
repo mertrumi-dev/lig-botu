@@ -18,6 +18,7 @@ import { runEloTicks } from "../elo/flow.ts";
 import { archiveRoundThreads, openMatchThreads } from "../saat/thread.ts";
 import { scheduleDeadline } from "../saat/time.ts";
 import { postResultMessage } from "../mac/post.ts";
+import { postCupRound } from "../kupa/post.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { postWeek, postWeekDivider } from "./post.ts";
@@ -128,6 +129,14 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
     }
   }
 
+  if (plan.round === null && league.cupId !== null) {
+    // Kupa: grup aşaması ya da tur bitti; yetkili sonraki turu açınca (kupa kartı) paylaşım kaldığı yerden sürer.
+    markPosted(ctx.db, league.id, league.lastPostedRound, null);
+    await refreshLiveBoards(ctx, guild, league.id);
+    log.info("Kupa günleri bitti; sıradaki tur yetkili tarafından açılınca devam eder", { leagueId: league.id, cupId: league.cupId });
+    return;
+  }
+
   if (plan.round === null) {
     // Puan durumu yalnızca canlı mesajdır (kullanıcı kararı 2026-09-27); son hafta kapanınca o güncellenir.
     markPosted(ctx.db, league.id, league.lastPostedRound, null);
@@ -137,8 +146,8 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
     return;
   }
 
-  // Yeni haftanın ilk mesajı: "N. HAFTA" ayracı (önceki haftanın süre sonu sonuçları yukarıda kaldı).
-  await postWeekDivider(guild, ctx, league, plan.round);
+  // Yeni haftanın ilk mesajı: "N. HAFTA" ayracı (önceki haftanın süre sonu sonuçları yukarıda kaldı). Kupalarda yok.
+  if (league.cupId === null) await postWeekDivider(guild, ctx, league, plan.round);
 
   // Kapalı (yerine takım gelmemiş) takımların bu haftaki maçları hükmen; paylaşımdan önce ki tablo doğru olsun.
   const beforeForfeit = new Set(listMatches(ctx.db, league.id, plan.round).filter((m) => m.status === "scheduled").map((m) => m.id));
@@ -149,9 +158,11 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
   }
 
   // Puan durumu her hafta ayrıca atılmaz; canlı mesaj aşağıda güncellenir (kullanıcı kararı 2026-09-27).
-  const w1 = await postWeek(guild, ctx, league, plan.round, scheduled);
+  // Kupa: günün maçları fikstür kanalına; tablo/ağaç canlı mesajda (refreshLiveStandings → kupa).
+  const isCup = league.cupId !== null;
+  const w1 = isCup ? await postCupRound(ctx, guild, league, plan.round) : await postWeek(guild, ctx, league, plan.round, scheduled);
   if (w1) {
-    log.warn("Fikstür gönderilemedi, 1 saat sonra tekrar", { leagueId: league.id, round: plan.round, w1 });
+    log.warn("Paylaşım gönderilemedi, 1 saat sonra tekrar", { leagueId: league.id, round: plan.round, w1 });
     markPosted(ctx.db, league.id, league.lastPostedRound, new Date(now.getTime() + RETRY_MS));
     return;
   }

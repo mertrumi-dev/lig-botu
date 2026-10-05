@@ -23,9 +23,11 @@ import type { GuildSettings } from "../db/settings.ts";
 import { UI_COLORS } from "../discord/ui.ts";
 import type { RosterEntry, TeamApplication, TeamStatus } from "../db/teams.ts";
 import { POSITIONS, POSITION_KEYS } from "../kayit/positions.ts";
+import { KAYIT_IDS } from "../kayit/staffMessage.ts";
 import { GAME_NAME_MAX } from "../kayit/validation.ts";
 import { LOGO_MAX_BYTES, PLAYERS_MAX, PLAYERS_MIN, TEAM_NAME_MAX, TEAM_NAME_MIN } from "../takim/validation.ts";
 import { LIG_IDS } from "../lig/panel.ts";
+import { KUPA_IDS } from "../kupa/panel.ts";
 import { TRANSFER_IDS } from "../transfer/view.ts";
 import { ELO_IDS } from "../elo/view.ts";
 import { CHANNEL_GROUPS, channelSettingsOf, type ChannelGroup } from "./channels.ts";
@@ -76,6 +78,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
       [
         "Bot üzerindeki yetkili işlemleri buradan yapılır. Her işlem log kanalına kaydedilir.",
         "",
+        `📝 **Manuel Kayıt** — formu gönderemeyen oyuncuyu (profil ekran görüntüsünü size iletir) doğrudan onaylı kaydeder; rol, takma ad ve ID kartı verilir *(yetki: ${PERMISSIONS["oyuncu-duzenle"].label})*`,
         `🪪 **Oyuncu İsim/ID Güncelle** — onaylı oyuncunun oyun içi ismini/ID'sini/mevkisini ve takma adını değiştirir *(yetki: ${PERMISSIONS["oyuncu-duzenle"].label})*`,
         `👥 **Takım Kadrosu Düzenle** — mevcut sezondaki bir takımın C1/C2/oyuncularını değiştirir *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         `🏷️ **Takım Adı / Logo** — takımın adını ve/veya logosunu değiştirir; rol adı/ikonu güncellenir, onaylı takımda duyuru kanalına duyurulur *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
@@ -83,6 +86,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         "📋 **Yetkili Listesi** — kimde hangi yetki var *(yalnızca ana yönetici)*",
         "📡 **Kanal Ayarla** — sunucu geneli kanallar: Genel (yetkili, log, ID, kurallar), ELO (kuyruk, maç, sonuç, liderlik) ve Ranked (lobi, maç, sonuç, liderlik) *(yalnızca ana yönetici)*. Maç, krallık, duyuru ve transfer kanalları her ligin kendi kartında (**Kanallar**).",
         "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, kanallarını ayarla, ligi başlat, kapat/arşivle *(yalnızca ana yönetici)*",
+        "🏆 **Kupa Ayarla** — UCL / UEL / UKL: takımları (hangi ligden), grupları, gruptan çıkanları ve kupanın kanallarını ayarla, kura çek, başlat; maçlar ligdeki gibi kaptan bildirimiyle *(kurulum yalnızca ana yönetici)*",
         "📜 **Kural Kartı** — kurallar kanalındaki sabit kural kartını atar/yeniler *(yalnızca ana yönetici)*",
         `🛠️ **Zorunlu Transfer / Zorunlu Fesih** — sezon içinde de: oyuncuyu bir takıma zorla geçirir (takımı varsa önce feshedilir) ya da takımından çıkarır; transfer/fesih kanalına yansır *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         "⚡ **ELO:** **ELO Panellerini Kur** — ELO kuyruk mesajı ve ELO liderlik tablosu *(yalnızca ana yönetici)* · **ELO Ceza** — puan / kuyruk yasağı *(yetkili)* · **ELO Sezonunu Sıfırla** *(yalnızca ana yönetici)*",
@@ -98,6 +102,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
     new ButtonBuilder().setCustomId(YETKILI_IDS.team).setLabel("Takım Kadrosu Düzenle").setEmoji("👥").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(YETKILI_IDS.teamIdentity).setLabel("Takım Adı / Logo").setEmoji("🏷️").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(LIG_IDS.panel).setLabel("Lig Ayarla").setEmoji("🏆").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(KUPA_IDS.panel).setLabel("Kupa Ayarla").setEmoji("🏆").setStyle(ButtonStyle.Primary),
   );
   const admin = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(YETKILI_IDS.manage).setLabel("Yetki Yönet").setEmoji("🔑").setStyle(ButtonStyle.Secondary),
@@ -106,6 +111,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
     new ButtonBuilder().setCustomId(YETKILI_IDS.rules).setLabel("Kural Kartı").setEmoji("📜").setStyle(ButtonStyle.Secondary),
   );
   const transfer = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(KAYIT_IDS.manual).setLabel("Manuel Kayıt").setEmoji("📝").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(TRANSFER_IDS.forced).setLabel("Zorunlu Transfer").setEmoji("🛠️").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(TRANSFER_IDS.forcedRelease).setLabel("Zorunlu Fesih").setEmoji("📤").setStyle(ButtonStyle.Secondary),
   );

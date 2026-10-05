@@ -28,7 +28,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - `/panel takim` — bulunulan kanala "Takım Başvurusu Yap" / "Başvurumu Düzenle" butonları.
 - `/panel mac` — bulunulan kanala "Maç Sonucu Bildir" butonu (haftalık fikstür mesajında da bulunur).
 - `/panel yetkili` — bulunulan kanala yetkili paneli (Oyuncu İsim/ID Güncelle, Takım Kadrosu Düzenle, Takım Adı / Logo, Lig Ayarla,
-  Yetki Yönet, Yetkili Listesi, Kanal Ayarla, Kural Kartı, Zorunlu Transfer, Zorunlu Fesih).
+  Kupa Ayarla, Yetki Yönet, Yetkili Listesi, Kanal Ayarla, Kural Kartı, Zorunlu Transfer, Zorunlu Fesih).
 - `/ayar ana-yonetici ekle|cikar kullanici:@...` — bot yetkisi dağıtabilen kişiler. Sunucu sahibi ve mevcut ana yöneticiler
   kullanır; sunucuda **henüz ana yönetici yoksa** "Yönetici" izni olan biri ilkini atayabilir (ilk kurulum), sonra bu kapı kapanır.
 - `/profil [oyuncu:@kişi | isim:<ara>]` — oyuncu profili (Maçkolik düzeni): piyasa değeri, **Rush/Ranked puanları**, sezon istatistikleri, sezon bazında tablo, son
@@ -77,6 +77,17 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
   **Kanallar** (bekleyen ve aktif ligde): ligin maç sonuç onay, maç sonuçları, saat ayarlama, günün maçları, duyuru (isteğe bağlı) ve
   krallık, haftanın oyuncusu/takımı (isteğe bağlı) kanalları — her lig kendi kategorisindeki kanalları kullanır; zorunlu kanallar
   ayarlanmadan lig başlatılamaz. Bir takım sezonda tek ligde; lig adı sezonda tekil. Sezonda birden çok lig olabilir (1. Lig, 2. Lig…). Her takımın devre başına 3 hükmen, 3 erteleme hakkı vardır (saat ayarlamadaki Hükmen Ver / Ertele).
+- **Kupa (UCL / UEL / UKL):** panelden **Kupa Ayarla** → kupa seç → **Takım Seç** (önce lig, sonra o ligin takımları; takımın
+  geldiği lig kaydedilir; takım sezonda tek kupada) → **Format** (grup sayısı, grup başına takım, grup maçları tek maç / rövanşlı,
+  her gruptan çıkan, en iyi sıradakilerden çıkan; toplam 2/4/8/16 → final / yarı / çeyrek / son 16) → **Fikstür / Tablo Kanalları** ve
+  **Maç Kanalları** (her kupanın kendi kanalları: fikstür, grup tablosu/eleme ağacı, isteğe bağlı duyuru; sonuç onay, sonuçlar, saat
+  ayarlama, günün maçları) → **Kura Çek** → **Kupayı Başlat**. Maçlar ligdeki gibi oynanır: her gün 02:00'de o günün kupa maçları
+  fikstür kanalına (1 maç günü = 1 gün), saat ayarlama açılır, kaptanlar sonucu bildirir, yetkili onaylar; bildirilmeyen maç 0-0.
+  Grup bitince **Eleme Kurasını Çek** (üst torba alt torbayla, aynı gruptan eşleşme yok), her tur bitince **Sonraki Turu Başlat**,
+  final sonrası **Kupayı Bitir**. Eleme rövanşlı (1. maç bir gün, rövanş ertesi gün; toplam skor), final tek maç. Penaltı yok: Mamoball'da
+  eşleşmeyi bitiren maç (rövanş / final) altın golle biter, toplamı eşitleyen skor bildirilemez ve onaylanamaz; yalnızca o maç
+  bildirilmeyip ya da hükmenle eşitlik kalırsa yetkili **Turu Geçeni Seç**. Elemede erteleme yok. Tablo kanalında canlı grup tablosu ve eleme ağacı (tek mesaj,
+  her onayda düzenlenir); şampiyon görseli duyuru kanalına. Kurulum ve tur geçişi ana yönetici, turu geçeni seçme yetkili.
 - **Ligi başlat:** lig kartında **Ligi Başlat** → onay sorusu → çift devreli fikstür üretilir (Berger tablosu, ev/deplasman dengeli;
   tek sayıda takımda haftalık "bay"), tüm program fikstür kanalına, başlangıç puan durumu (0) puan durumu kanalına atılır.
   Mamoball'da **1 hafta = 1 gün**: 1. hafta, başlatmadan sonraki ilk **02:00 (TR)**; sonra her gün aynı saatte sıradaki hafta +

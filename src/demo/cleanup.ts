@@ -64,6 +64,8 @@ export async function cleanupDemo(ctx: AppContext, guild: Guild): Promise<Cleanu
     ctx.db.prepare(`DELETE FROM elo_queue WHERE player_id IN (${ph(ids.length)})`).run(...ids);
     ctx.db.prepare(`DELETE FROM transfers WHERE player_id IN (${ph(ids.length)}) OR team_id IN (${ph(teamIds.length)})`).run(...ids, ...teamIds);
     ctx.db.prepare(`DELETE FROM releases WHERE player_id IN (${ph(ids.length)}) OR team_id IN (${ph(teamIds.length)})`).run(...ids, ...teamIds);
+    // Demo takımlarıyla kurulmuş kupalar (kupa maçları ve takımları kupayla birlikte gider).
+    ctx.db.prepare(`DELETE FROM cups WHERE id IN (SELECT cup_id FROM cup_teams WHERE team_id IN (${ph(teamIds.length)}))`).run(...teamIds);
     leagues = Number(ctx.db.prepare(`DELETE FROM leagues WHERE id IN (SELECT league_id FROM league_teams WHERE team_application_id IN (${ph(teamIds.length)}))`).run(...teamIds).changes);
     ctx.db.prepare(`DELETE FROM match_stats WHERE player_id IN (${ph(ids.length)})`).run(...ids);
     ctx.db.prepare(`DELETE FROM team_members WHERE player_id IN (${ph(ids.length)})`).run(...ids);

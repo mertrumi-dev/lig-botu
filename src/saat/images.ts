@@ -16,6 +16,7 @@ import { FORFEIT_SCORE } from "../lig/validation.ts";
 import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { clockTR } from "./daily.ts";
+import { cupRoundLabel } from "../kupa/label.ts";
 import { NOSHOW_WAIT_MIN, PROPOSALS_PER_TEAM, formatTime, kickoffAt } from "./time.ts";
 import {
   THREAD_RULE,
@@ -43,7 +44,9 @@ export interface CardPayload {
 type Body = Omit<MatchCardInput, "chip" | "leagueName" | "seasonNumber" | "home" | "away">;
 
 /** Görseldeki hafta etiketi: "1. LİG · 3. HAFTA" ya da ertelenen maçta "1. LİG · 2. HAFTADAN ERTELENEN". */
-function chipOf(v: MatchView): string {
+function chipOf(ctx: AppContext, v: MatchView): string {
+  const cup = v.isPostponed ? null : cupRoundLabel(ctx.db, v.match.leagueId, v.match.playRound);
+  if (cup) return `${v.leagueName} · ${cup}`;
   return `${v.leagueName} · ${v.isPostponed ? `${v.match.round}. haftadan ertelenen` : `${v.match.playRound}. hafta`}`;
 }
 
@@ -94,7 +97,7 @@ async function render(ctx: AppContext, v: MatchView, body: Body): Promise<Buffer
   };
   return renderMatchCardImage({
     ...body,
-    chip: chipOf(v),
+    chip: chipOf(ctx, v),
     leagueName: v.leagueName,
     seasonNumber: league ? (getSeasonById(ctx.db, league.seasonId)?.number ?? null) : null,
     home: team(v.home.id, v.home.name),

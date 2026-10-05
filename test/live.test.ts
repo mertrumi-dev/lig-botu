@@ -7,7 +7,7 @@ import { openDatabase, type Database } from "../src/db/index.ts";
 import { createLeague, findLeagueById, getLeagueTeamIds, markPosted, startLeague } from "../src/db/leagues.ts";
 import { listMatches } from "../src/db/matches.ts";
 import { approve, insertPending } from "../src/db/players.ts";
-import { openScheduling, resolveForfeit, resolvePostpone, rightsUsed } from "../src/db/scheduling.ts";
+import { openScheduling, resolveForfeit, resolvePostpone } from "../src/db/scheduling.ts";
 import { getOrCreateSeason } from "../src/db/seasons.ts";
 import { approveApplication, createApplication } from "../src/db/teams.ts";
 import type { AppContext } from "../src/discord/types.ts";
@@ -57,7 +57,7 @@ describe("canlı takım hakları", () => {
 
   const names = () => new Map(teamIds.map((id, i) => [id, ["Zeytin", "Aslan", "Çınar", "Boğa"][i]!]));
 
-  it("kalan hükmen / erteleme: kullanılan düşer (görsel hak kaydını aynen yansıtır); ad sırası; 0'ın altına inmez; devre son paylaşılan haftadan", () => {
+  it("kalan hükmen / erteleme: her hükmen ve erteleme düşer; ad sırası; 0'ın altına inmez; devre son paylaşılan haftadan", () => {
     assert.equal(currentHalf(ctx, findLeagueById(db, leagueId)!), 1, "paylaşım yokken 1. devre");
     const [m1, m2] = listMatches(db, leagueId, 1);
     markPosted(db, leagueId, 1, new Date());
@@ -76,11 +76,10 @@ describe("canlı takım hakları", () => {
     assert.deepEqual(forfeit.map((r) => n.get(r.teamId)), ["Aslan", "Boğa", "Çınar", "Zeytin"]);
     const left = (rows: typeof forfeit, id: number) => rows.find((r) => r.teamId === id)!.left;
     assert.equal(left(forfeit, m1!.homeTeamId), 2);
-    // Cevapsızlık hükmeninin hak düşürüp düşürmediği kural meselesi (db/scheduling.ts resolveForfeit); görsel hak kaydını aynen gösterir.
-    const m2Used = rightsUsed(db, leagueId, m2!.homeTeamId, 1, "hukmen");
-    assert.equal(left(forfeit, m2!.homeTeamId), 3 - m2Used);
+    // Her hükmen kaybedenin hakkından düşer (kullanıcı kararı 2026-10-05); cevapsızlık hükmeni de.
+    assert.equal(left(forfeit, m2!.homeTeamId), 2, "cevapsızlık hükmeni de hak düşürür");
     assert.equal(left(postpone, m3.awayTeamId), 2);
-    assert.equal([...forfeit, ...postpone].reduce((a, r) => a + r.left, 0), 4 * 6 - 2 - m2Used);
+    assert.equal([...forfeit, ...postpone].reduce((a, r) => a + r.left, 0), 4 * 6 - 3);
 
     // Bir devrede 3'ten fazla hükmen düşebilir (her hükmen haktan düşer); kalan hak 0'da durur.
     const extra = db.prepare("INSERT INTO team_rights_used (league_id, team_id, match_id, half, kind, used_by) VALUES (?, ?, ?, 1, 'hukmen', 'system')");

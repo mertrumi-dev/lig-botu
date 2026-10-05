@@ -4,11 +4,11 @@
 //               saat:hukmen:<maç> | saat:hukmenonay:<maç> | saat:ertele:<maç> | saat:erteleonay:<maç>
 // Yalnızca iki takımın C1/C2 kaptanları işlem yapar; süre dolunca (20:00 / 20:30) butonlar kapanır, karar scheduler'da verilir.
 // Ek akışlar (2026-09-20): karşılıklı erteleme (rakibe sor; kabul → hak düşmez, red/1 saat → tek taraflı), rakip gelmedi (kesin saat + bekleme süresi,
-// oda ekran görüntüsü, yetkili onayı → hükmen, hak düşmez), yetkili hükmen/erteleme geri alma. Mesajlar maçın konusuna (thread) düşer.
+// oda ekran görüntüsü, yetkili onayı → hükmen, gelmeyenin hükmen hakkı düşer), yetkili hükmen/erteleme geri alma. Mesajlar maçın konusuna (thread) düşer.
 // Yetkili "Saat Ata" (TYL kural 2.1): taraflar anlaşamazsa saat yönetim tarafından belirlenir; bu haftanın açık/anlaşılmış/teklifsiz maçında.
 
 import { TimestampStyles, time, type ActionRowBuilder, type ButtonBuilder, type ButtonInteraction, type EmbedBuilder, type MessageComponentInteraction, type ModalSubmitInteraction } from "discord.js";
-import { findActiveLeagueForTeam, findLeagueById } from "../../db/leagues.ts";
+import { activeCompetitionsForTeam, findLeagueById } from "../../db/leagues.ts";
 import { SchedulingError, acceptProposal, addProposal, requestPostpone, resolveForfeit, resolveMutualPostpone, undoForfeit, undoPostpone } from "../../db/scheduling.ts";
 import { NoShowExistsError, contestClaim, createClaim, decideClaim, findClaimById, setClaimMessage } from "../../db/noshow.ts";
 import { refreshLiveBoards, refreshLiveRights } from "../../lig/live.ts";
@@ -130,9 +130,10 @@ async function handlePanel(interaction: ButtonInteraction<"cached">, ctx: AppCon
   const cap = captainContext(ctx, interaction.guildId, interaction.user.id);
   if (!cap) return void (await respond(interaction, NOT_CAPTAIN));
   const league = findLeagueById(ctx.db, leagueId);
-  const mine = findActiveLeagueForTeam(ctx.db, cap.seasonId, cap.teamId);
-  if (!league || league.status !== "active" || mine?.id !== league.id) {
-    return void (await respond(interaction, msg.error("Takımın bu ligde değil ya da lig bitti.", "Maç bulunamadı")));
+  // Takım aynı anda ligde ve kupada olabilir; butonun geldiği yarışmada mı?
+  const inIt = activeCompetitionsForTeam(ctx.db, cap.seasonId, cap.teamId).some((l) => l.id === leagueId);
+  if (!league || league.status !== "active" || !inIt) {
+    return void (await respond(interaction, msg.error(`Takımın ${league?.cupId != null ? "bu kupada" : "bu ligde"} değil ya da ${league?.cupId != null ? "kupa" : "lig"} bitti.`, "Maç bulunamadı")));
   }
   const views = loadTeamViews(ctx, league, cap.teamId);
   await respond(interaction, buildCaptainPanel(league.lastPostedRound, views, cap.teamId));

@@ -59,6 +59,11 @@ export async function saveUploadFromUrl(
       }
       chunks.push(value);
     }
+  } catch (err) {
+    if (err instanceof UploadError) throw err;
+    // Bağlantı indirme ortasında koparsa (ECONNRESET, zaman aşımı) genel hata yerine "tekrar dene" denir.
+    log.warn("Dosya indirilemedi (aktarım yarıda kesildi)", { err, subdir, fileName });
+    throw new UploadError("Dosya indirilemedi, lütfen tekrar deneyin.");
   } finally {
     reader.releaseLock();
   }

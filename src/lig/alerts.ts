@@ -16,7 +16,7 @@ export async function checkForfeitAlerts(ctx: AppContext, guild: Guild, matchId:
   const match = findMatchById(ctx.db, matchId);
   if (!match) return;
   const league = findLeagueById(ctx.db, match.leagueId);
-  if (!league || league.status !== "active") return;
+  if (!league || league.status !== "active" || league.cupId !== null) return; // kupada takım kapatma yok
   for (const teamId of teamIds) {
     const kind = claimForfeitAlert(ctx.db, league.id, teamId, match.half);
     if (!kind) continue;
