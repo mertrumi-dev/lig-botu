@@ -256,10 +256,17 @@ export function setReviewMessageId(db: Database, id: number, messageId: string):
   db.prepare("UPDATE match_reports SET review_message_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").run(messageId, id);
 }
 
-/** Yetkili skoru düzeltir (yalnızca bekleyen bildirim). */
+/**
+ * Yetkili skoru düzeltir (yalnızca bekleyen bildirim). Skor değiştiyse rakip teyidi eski skora aitti: sıfırlanır, kart yeniden
+ * "teyit bekleniyor" der ve rakip kaptan yeni skoru teyit edebilir.
+ */
 export function updateReportScore(db: Database, id: number, homeScore: number, awayScore: number): boolean {
+  const report = findReportById(db, id);
+  if (!report || report.status !== "pending") return false;
+  const changed = report.homeScore !== homeScore || report.awayScore !== awayScore;
+  const resetConfirm = changed ? ", opponent_confirm = NULL, confirmed_by = NULL, disputed_home_score = NULL, disputed_away_score = NULL" : "";
   const r = db
-    .prepare("UPDATE match_reports SET home_score = ?, away_score = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'pending'")
+    .prepare(`UPDATE match_reports SET home_score = ?, away_score = ?${resetConfirm}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'pending'`)
     .run(homeScore, awayScore, id);
   return r.changes === 1;
 }

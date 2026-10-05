@@ -162,6 +162,23 @@ describe("maç sonucu bildirimleri", () => {
     assert.equal(setOpponentConfirm(db, r.id, "capB", "confirmed", null), false, "onaylı bildirimde değişmez");
   });
 
+  it("skor düzeltilince rakip teyidi sıfırlanır (aynı skor yazılırsa kalır); onaylı bildirim düzeltilmez", () => {
+    const r = report(round1Match(), 3, 1);
+    setOpponentConfirm(db, r.id, "capB", "confirmed", null);
+    assert.equal(updateReportScore(db, r.id, 3, 1), true);
+    assert.equal(findReportByMatch(db, r.matchId)?.opponentConfirm, "confirmed", "skor aynı: teyit kalır");
+    assert.equal(updateReportScore(db, r.id, 2, 1), true);
+    const fixed = findReportByMatch(db, r.matchId)!;
+    assert.deepEqual([fixed.homeScore, fixed.awayScore, fixed.opponentConfirm, fixed.confirmedBy], [2, 1, null, null], "eski skorun teyidi yeni skoru onaylamış sayılmaz");
+    setOpponentConfirm(db, r.id, "capB", "disputed", [1, 1]);
+    assert.equal(updateReportScore(db, r.id, 2, 0), true);
+    const d = findReportByMatch(db, r.matchId)!;
+    assert.deepEqual([d.opponentConfirm, d.confirmedBy, d.disputedHomeScore, d.disputedAwayScore], [null, null, null, null]);
+    approveReport(db, r.id, "staff");
+    assert.equal(updateReportScore(db, r.id, 1, 0), false, "onaylı bildirim düzeltilmez");
+    assert.deepEqual([findReportByMatch(db, r.matchId)?.homeScore, findReportByMatch(db, r.matchId)?.awayScore], [2, 0]);
+  });
+
   it("kopma: tekrar oynatılsın → bildirim silinir, maç sıradaki haftaya kayar; onaylı bildirimde olmaz", () => {
     const m = round1Match();
     const r = createReport(db, { matchId: m.id, leagueId, round: 1, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: 1, awayScore: 0, reportedBy: "c", reporterTeamId: m.homeTeamId, media: [], interruption: "unfinished" });
