@@ -4,6 +4,7 @@
 
 import {
   AttachmentBuilder,
+  DiscordAPIError,
   FileUploadBuilder,
   LabelBuilder,
   ModalBuilder,
@@ -113,11 +114,43 @@ async function handleApply(interaction: ButtonInteraction<"cached">, ctx: AppCon
     return;
   }
   if (existing?.status === "pending") {
-    await interaction.reply({ ...PENDING, ...EPHEMERAL });
+    // Yetkili kartı hiç gönderilemediyse (gönderirken bot kapandı) ya da silindiyse yeniden gönderilir; yoksa kimse onaylayamaz,
+    // oyuncu sonsuza dek beklerdi. Kart kontrolü ağ işlemi: önce "bekle".
+    await interaction.deferReply(EPHEMERAL);
+    if (!repostingCards.has(existing.id) && (await staffCardMissing(interaction.guild, settings, existing))) {
+      repostingCards.add(existing.id);
+      try {
+        const sent = await postToStaffChannel(interaction.guild, ctx, settings, existing, interaction.user.tag);
+        if (sent) {
+          setStaffMessageId(ctx.db, existing.id, sent.id);
+          log.info("Kayıt kartı yeniden gönderildi", { playerId: existing.id, userId: interaction.user.id });
+        }
+      } finally {
+        repostingCards.delete(existing.id);
+      }
+    }
+    await interaction.editReply(PENDING);
     return;
   }
 
   await interaction.showModal(buildRegistrationModal());
+}
+
+/** Aynı oyuncu butona art arda basınca kart iki kez gönderilmesin. */
+const repostingCards = new Set<number>();
+const GONE_CODES = new Set([10003, 10008]); // Unknown Channel, Unknown Message
+
+/** Bekleyen kaydın yetkili kartı kesin yok mu (hiç gönderilmemiş ya da silinmiş)? Geçici hata "var" sayılır (çift kart olmasın). */
+async function staffCardMissing(guild: Guild, settings: GuildSettings, player: Player): Promise<boolean> {
+  if (!player.staffMessageId) return true;
+  try {
+    const channel = await guild.channels.fetch(settings.staffChannelId!);
+    if (!channel || !channel.isTextBased()) return true;
+    await channel.messages.fetch(player.staffMessageId);
+    return false;
+  } catch (err) {
+    return err instanceof DiscordAPIError && typeof err.code === "number" && GONE_CODES.has(err.code);
+  }
 }
 
 export function buildRegistrationModal(): ModalBuilder {
@@ -236,7 +269,7 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
     throw err;
   }
 
-  const staffMessage = await postToStaffChannel(interaction, ctx, settings, player, interaction.user.tag);
+  const staffMessage = await postToStaffChannel(interaction.guild, ctx, settings, player, interaction.user.tag);
   if (!staffMessage) {
     // Yetkililere ulaşmayan başvuru "kayboldu" sanılmasın: geri al, kullanıcıya söyle.
     deletePending(ctx.db, player.id);
@@ -270,7 +303,7 @@ function uploadedImage(interaction: ModalSubmitInteraction<"cached">) {
 }
 
 async function postToStaffChannel(
-  interaction: ModalSubmitInteraction<"cached">,
+  guild: Guild,
   ctx: AppContext,
   settings: GuildSettings,
   player: Player,
@@ -278,7 +311,7 @@ async function postToStaffChannel(
   decision?: DecisionInfo,
 ): Promise<Message | null> {
   try {
-    const channel = await interaction.guild.channels.fetch(settings.staffChannelId!);
+    const channel = await guild.channels.fetch(settings.staffChannelId!);
     if (!channel || !channel.isTextBased() || !channel.isSendable()) {
       log.error("Yetkili kanalı bulunamadı veya yazılabilir değil", { channelId: settings.staffChannelId });
       return null;
@@ -628,7 +661,7 @@ async function handleManualForm(interaction: ModalSubmitInteraction<"cached">, c
   if (idCardWarning) warnings.push(idCardWarning);
   const decision: DecisionInfo = { status: "approved", decidedBy: interaction.user.id, warnings };
   // Yetkili kanalına onaylı kart: başvurularla aynı yerde kaydın izi kalsın.
-  const staffMessage = settings.staffChannelId ? await postToStaffChannel(interaction, ctx, settings, player, target.tag, decision) : null;
+  const staffMessage = settings.staffChannelId ? await postToStaffChannel(interaction.guild, ctx, settings, player, target.tag, decision) : null;
   if (staffMessage) setStaffMessageId(ctx.db, player.id, staffMessage.id);
   else warnings.push("Kayıt kartı yetkili kanalına atılamadı (kayıt yine de tamam).");
 
