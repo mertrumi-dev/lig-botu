@@ -174,14 +174,24 @@ export interface PlayerProfile {
   readonly values: { readonly current: number; readonly peak: number; readonly seasons: Array<{ readonly seasonNumber: number; readonly value: number; readonly input: ValueInput }> };
 }
 
-/** Bir ligin haftalık ödülleri: oyuncu → {maçın adamı, haftanın takımı} (onaylı haftalar; bir kez hesaplanır). */
+/**
+ * Bir ligin haftalık ödülleri: oyuncu → {maçın adamı, haftanın takımı} (onaylı sonuçlardan; bir kez hesaplanır). Krallık paylaşımının
+ * ödül verdiği haftalar sayılır: kapanmış haftalar (geç onay dahil). Açık hafta sayılmaz (ödülü henüz verilmedi, gece değişebilir;
+ * değer düşmesin); kupalarda haftalık ödül yok.
+ */
 export function leagueWeeklyHonours(db: Database, leagueId: number): Map<number, { potw: number; totw: number }> {
   const out = new Map<number, { potw: number; totw: number }>();
+  const league = findLeagueById(db, leagueId);
+  if (!league || league.cupId !== null) return out;
+  // Paylaşım sürerken son atılan hafta açıktır; döngü bittiyse (next_post_at boş) son hafta da kapanıp ödüllendirildi.
+  const lastClosed = league.nextPostAt === null ? league.lastPostedRound : league.lastPostedRound - 1;
   const bump = (playerId: number, key: "potw" | "totw") => {
     const cur = out.get(playerId) ?? { potw: 0, totw: 0 };
     out.set(playerId, { ...cur, [key]: cur[key] + 1 });
   };
-  const rounds = db.prepare("SELECT DISTINCT round FROM match_reports WHERE league_id = ? AND status = 'approved' ORDER BY round").all(leagueId) as Array<{ round: number }>;
+  const rounds = db
+    .prepare("SELECT DISTINCT round FROM match_reports WHERE league_id = ? AND status = 'approved' AND round <= ? ORDER BY round")
+    .all(leagueId, lastClosed) as Array<{ round: number }>;
   for (const { round } of rounds) {
     const week = roundTotals(db, leagueId, round);
     const mvp = playerOfWeek(week);
