@@ -4,7 +4,7 @@
 //               saat:hukmen:<maç> | saat:hukmenonay:<maç> | saat:ertele:<maç> | saat:erteleonay:<maç>
 // Yalnızca iki takımın C1/C2 kaptanları işlem yapar; süre dolunca (20:00 / 20:30) butonlar kapanır, karar scheduler'da verilir.
 // Ek akışlar (2026-09-20): karşılıklı erteleme (rakibe sor; kabul → hak düşmez, red/1 saat → tek taraflı), rakip gelmedi (kesin saat + bekleme süresi,
-// oda ekran görüntüsü, yetkili onayı → hükmen, hak düşmez), yetkili hükmen/erteleme geri alma. Mesajlar maçın konusuna (thread) düşer.
+// oda ekran görüntüsü, yetkili onayı → hükmen, gelmeyenin hükmen hakkı düşer), yetkili hükmen/erteleme geri alma. Mesajlar maçın konusuna (thread) düşer.
 // Yetkili "Saat Ata" (TYL kural 2.1): taraflar anlaşamazsa saat yönetim tarafından belirlenir; bu haftanın açık/anlaşılmış/teklifsiz maçında.
 
 import { TimestampStyles, time, type ActionRowBuilder, type ButtonBuilder, type ButtonInteraction, type EmbedBuilder, type MessageComponentInteraction, type ModalSubmitInteraction } from "discord.js";

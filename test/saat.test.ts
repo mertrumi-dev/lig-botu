@@ -261,7 +261,7 @@ describe("saat ayarlama deposu", () => {
     assert.equal(listDueScheduling(db, new Date(DEADLINE.getTime() + EXTEND_BY_MS)).map((s) => s.matchId).includes(m.id), true);
   });
 
-  it("hükmen: kaybeden 0, rakip 3; kaptanın verdiği hükmen hak düşer, cevapsızlık düşmez", () => {
+  it("hükmen: kaybeden 0, rakip 3; her hükmen (kaptanın verdiği de cevapsızlık da) kaybedenin hakkından düşer", () => {
     const m = match();
     assert.equal(resolveForfeit(db, m.id, m.homeTeamId, "capA", FORFEIT_SCORE), true);
     const fresh = findMatchById(db, m.id)!;
@@ -273,7 +273,8 @@ describe("saat ayarlama deposu", () => {
 
     const m2 = listMatches(db, leagueId, 1)[1]!;
     assert.equal(resolveForfeit(db, m2.id, m2.awayTeamId, null, FORFEIT_SCORE), true, "cevapsızlık hükmeni");
-    assert.equal(rightsUsed(db, leagueId, m2.awayTeamId, 1, "hukmen"), 0);
+    assert.equal(rightsUsed(db, leagueId, m2.awayTeamId, 1, "hukmen"), 1, "cevapsızlık hükmeni de hak düşürür");
+    assert.equal(rightsUsed(db, leagueId, m2.homeTeamId, 1, "hukmen"), 0, "kazanandan düşmez");
     assert.equal(resolveForfeit(db, m2.id, 9999, null, FORFEIT_SCORE), false, "maçta olmayan takım");
   });
 

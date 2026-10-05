@@ -78,7 +78,7 @@ bot aynı anda yalnızca bir makinede çalışır.
 - Lig: ana yönetici Lig Ayarla → oluştur (ad, takım sayısı, takımlar + kadro, fikstür/puan kanalları), bekleyen ligde düzenle, başlat →
   çift devreli fikstür. **Sezonda birden çok lig olabilir** (1. Lig, 2. Lig…; kullanıcı kararı 2026-09-20 — tek lig kısıtı migration 16 ile
   kaldırıldı); bir takım sezonda tek ligde, lig adı sezonda tekil. **Mamoball'da 1 hafta = 1 gün**: her gün 02:00 TR sıradaki hafta + puan durumu. Her takım devre başına 3 hükmen,
-  3 erteleme hakkı (saat ayarlamadaki Hükmen Ver / Ertele sayar; cevapsızlık hükmeni saymaz).
+  3 erteleme hakkı (Ertele sayar; **her hükmen** kaybedenin hakkından düşer — Hükmen Ver, cevapsızlık, rakip gelmedi; kullanıcı kararı 2026-10-05).
 - Lig devam ederken (ana yönetici, lig kartı): **Takım Kapat** → slot kapalı; sırası gelmiş oynanmamış maçları hemen, sonrakiler
   her haftanın paylaşımında **hükmen 3-0** (iki taraf da kapalıysa skorsuz, sayılmaz). **Takım Geçir** → havuzdan (onaylı, ligde
   olmayan) takım kapalı slota geçer; kalan maçları, puanı ve geçmiş hükmenleri **devralır** (tabloda tek satır). Kapalı/devredilmiş
@@ -146,7 +146,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   `resolveMutualPostpone` da `team_rights_used`'a yazar). Talep beklerken başka işlem yapılamaz.
   **Rakip gelmedi:** kesin saat (`kickoffAt` = süre günü 20:00 + dakika) + 10 dk sonra (TPL kural 1.4), sonuç bildirilmemişse kaptan paneli/konudan
   "Rakip Gelmedi" + oda ekran görüntüsü (zorunlu) → konuya kart (rakip "Geldik / İtiraz", yetkili "Hükmen Onayla / Reddet") →
-  onayda rakip hükmen 3-0 (hak düşmez, `noshow_claims`). **Yetkili geri alma:** konunun kapanış mesajında "Hükmeni Geri Al" /
+  onayda rakip hükmen 3-0 (gelmeyenin hükmen hakkı düşer, `noshow_claims`). **Yetkili geri alma:** konunun kapanış mesajında "Hükmeni Geri Al" /
   "Ertelemeyi Geri Al" (hak iade, sonuç mesajı silinir; erteleme geri alma yalnızca asıl hafta açıkken).
   **Saat Ata (yetkili, TPL kural 2.1; 2026-09-20):** konunun açılış/kapanış mesajındaki "Saat Ata (yetkili)" → saat seçilir → durum
   `agreed` + `match_scheduling.staff_set=1` (kaptan teklifleri yerine geçer, bekleyen erteleme talebi düşer), günün maçlarına "(saat

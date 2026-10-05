@@ -275,8 +275,9 @@ export function resolveExpired(db: Database, matchId: number): boolean {
 }
 
 /**
- * Hükmen: kaybeden takım 0, rakip forfeitScore; maç 'forfeit'. `usedBy` verilirse kaptanın kendi verdiği hükmendir ve
- * devre hakkı düşer; null ise cevapsızlık hükmenidir (hak düşmez). Maç açık/oynanmamış değilse false.
+ * Hükmen: kaybeden takım 0, rakip forfeitScore; maç 'forfeit'. HER hükmen kaybedenin devre hakkından düşer (kullanıcı kararı
+ * 2026-10-05: Hükmen Ver, cevapsızlık, rakip gelmedi). `usedBy` kaptanın kendi verdiği hükmende kaptan; null ise bot kararı
+ * (cevapsızlık / rakip gelmedi) ve hak satırına "system" yazılır. Maç açık/oynanmamış değilse false.
  */
 export function resolveForfeit(db: Database, matchId: number, loserTeamId: number, usedBy: string | null, forfeitScore: number): boolean {
   db.exec("BEGIN");
@@ -300,11 +301,9 @@ export function resolveForfeit(db: Database, matchId: number, loserTeamId: numbe
     const home = m.home_team_id === loserTeamId ? 0 : forfeitScore;
     const away = m.away_team_id === loserTeamId ? 0 : forfeitScore;
     db.prepare("UPDATE matches SET status = 'forfeit', home_score = ?, away_score = ? WHERE id = ?").run(home, away, matchId);
-    if (usedBy) {
-      db.prepare("INSERT INTO team_rights_used (league_id, team_id, match_id, half, kind, used_by) VALUES (?, ?, ?, ?, 'hukmen', ?)").run(
-        m.league_id, loserTeamId, matchId, m.half, usedBy,
-      );
-    }
+    db.prepare("INSERT INTO team_rights_used (league_id, team_id, match_id, half, kind, used_by) VALUES (?, ?, ?, ?, 'hukmen', ?)").run(
+      m.league_id, loserTeamId, matchId, m.half, usedBy ?? "system",
+    );
     db.exec("COMMIT");
     return true;
   } catch (err) {
@@ -424,7 +423,7 @@ export function resolveMutualPostpone(db: Database, matchId: number, acceptedBy:
 
 /**
  * Yetkili: hükmeni geri al. Maç yeniden oynanmamış (skorsuz); saat ayarlaması haftası hâlâ açıksa 'open', değilse 'expired';
- * kaptanın verdiği hükmense hak iade edilir. Hükmenle bitmemiş maçta false.
+ * hükmenin düşürdüğü hak iade edilir. Hükmenle bitmemiş maçta false.
  */
 export function undoForfeit(db: Database, matchId: number, weekStillOpen: boolean): boolean {
   db.exec("BEGIN");

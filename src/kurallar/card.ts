@@ -125,12 +125,12 @@ function saatEmbed(): EmbedBuilder {
       },
       {
         name: "🚫 Rakip gelmedi",
-        value: `Kararlaştırılan saatten **${min(NOSHOW_WAIT_MS)} dk** sonra rakip gelmediyse, oda ekran görüntüsüyle **Rakip Gelmedi** açılır. Rakip **Geldik / İtiraz** diyebilir; kararı yetkili verir. Onaylanırsa gelmeyen taraf ${FORFEIT_SCORE}-0 hükmen kaybeder (bu hükmen hak saymaz).`,
+        value: `Kararlaştırılan saatten **${min(NOSHOW_WAIT_MS)} dk** sonra rakip gelmediyse, oda ekran görüntüsüyle **Rakip Gelmedi** açılır. Rakip **Geldik / İtiraz** diyebilir; kararı yetkili verir. Onaylanırsa gelmeyen taraf ${FORFEIT_SCORE}-0 hükmen kaybeder (hükmen hakkından düşer).`,
       },
       {
         name: "🎟️ Haklar (devre başına)",
         value: [
-          `**${FORFEIT_RIGHTS_PER_HALF} hükmen** · **${POSTPONE_RIGHTS_PER_HALF} erteleme**. Cevapsızlık ve "rakip gelmedi" hükmenleri hak saymaz.`,
+          `**${FORFEIT_RIGHTS_PER_HALF} hükmen** · **${POSTPONE_RIGHTS_PER_HALF} erteleme**. Her hükmen (kendi verdiğin, cevapsızlık, "rakip gelmedi") kaybeden takımın hakkından düşer.`,
           `Bir devrede **${FORFEIT_ALERT_PER_HALF}**, sezonda **${FORFEIT_ALERT_PER_SEASON}** hükmen/bildirmeme biriken takımı yetkili kapatabilir; kapatılan takımın kaptanları **sonraki sezon kaptan olamaz**.`,
         ].join("\n"),
       },
