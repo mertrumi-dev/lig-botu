@@ -7,7 +7,7 @@ import type { Guild } from "discord.js";
 import { openDatabase, type Database } from "../src/db/index.ts";
 import type { EloMatch, MatchPlayer } from "../src/db/elo.ts";
 import type { AppContext } from "../src/discord/types.ts";
-import { dateTimeTR, lobbyPayload, matchCardPayload, penaltyPayload, profilePayload, rankedPanelPayload, resultPayload, rushQueuePayload } from "../src/elo/images.ts";
+import { dateTimeTR, lobbyPayload, matchCardPayload, penaltyPayload, profilePayload, rankedPanelPayload, resultPayload, rushQueuePayload, scrimPanelPayload } from "../src/elo/images.ts";
 import type { PlayerLite } from "../src/elo/view.ts";
 import { renderArenaResultImage, renderLeaderboardImage, renderLobbyImage, renderRushQueueImage } from "../src/gorsel/rekabet.ts";
 import { setLevel } from "../src/logger.ts";
@@ -29,6 +29,7 @@ describe("ELO / Ranked görselleri", () => {
     const four = await renderLobbyImage({ lobbyId: 1, modeLabel: "Hazırlık", size: 4, members: [], status: { text: "x", tone: "pending" }, lines: [] });
     assert.ok(height(four) > height(one));
     await renderArenaResultImage({ title: "MAÇ SONUCU", chip: "1V1", footerLeft: "Ranked", redScore: 2, blueScore: 1, winner: "red", red: [{ name: "A", before: 1000, after: 1024 }], blue: [{ name: "B", before: 1000, after: 976 }], note: "" });
+    await renderArenaResultImage({ title: "MAÇ SONUCU", chip: "HAZIRLIK", footerLeft: "Hazırlık Maçı", unrated: true, redScore: 2, blueScore: 1, winner: "red", red: [{ name: "A", before: 1000, after: 1000 }], blue: [{ name: "B", before: 1000, after: 1000 }], note: "puansız" });
   });
 
   it("tarih: Türkiye saatiyle gün.ay saat", () => {
@@ -68,6 +69,9 @@ describe("ELO / Ranked mesajları (görsel + butonlar + etiketler)", () => {
     const r = await rankedPanelPayload();
     assert.equal(r.files?.length, 1);
     assert.equal(r.components?.length, 1);
+    const h = await scrimPanelPayload();
+    assert.equal(h.files?.length, 1, "Hazırlık Maçı paneli görsel");
+    assert.equal(h.components?.length, 1);
   });
 
   it("maç kartı: oyuncular etiketli, görsel, Sonuç Bildir / İptal butonları", async () => {

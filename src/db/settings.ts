@@ -34,6 +34,9 @@ export interface GuildSettings {
   readonly rankedResultsChannelId: string | null;
   readonly rankedLeaderboardChannelId: string | null;
   readonly rankedLeaderboardMessageId: string | null;
+  /** Hazırlık Maçı (puansız 4v4): tek kanal ve sabit panel mesajı */
+  readonly scrimChannelId: string | null;
+  readonly scrimMessageId: string | null;
 }
 
 interface Row {
@@ -62,6 +65,8 @@ interface Row {
   ranked_results_channel_id: string | null;
   ranked_leaderboard_channel_id: string | null;
   ranked_leaderboard_message_id: string | null;
+  scrim_channel_id: string | null;
+  scrim_message_id: string | null;
 }
 
 export function getGuildSettings(db: Database, guildId: string): GuildSettings {
@@ -71,7 +76,8 @@ export function getGuildSettings(db: Database, guildId: string): GuildSettings {
               goal_emoji, assist_emoji, cs_emoji, rules_channel_id, rules_message_id, rules_message_ids,
               elo_queue_channel_id, ranked_channel_id, elo_match_channel_id, elo_results_channel_id, elo_leaderboard_channel_id,
               elo_queue_message_id, ranked_message_id, elo_leaderboard_message_id,
-              ranked_match_channel_id, ranked_results_channel_id, ranked_leaderboard_channel_id, ranked_leaderboard_message_id
+              ranked_match_channel_id, ranked_results_channel_id, ranked_leaderboard_channel_id, ranked_leaderboard_message_id,
+              scrim_channel_id, scrim_message_id
        FROM guild_settings WHERE guild_id = ?`,
     )
     .get(guildId) as Row | undefined;
@@ -101,6 +107,8 @@ export function getGuildSettings(db: Database, guildId: string): GuildSettings {
     rankedResultsChannelId: row?.ranked_results_channel_id ?? null,
     rankedLeaderboardChannelId: row?.ranked_leaderboard_channel_id ?? null,
     rankedLeaderboardMessageId: row?.ranked_leaderboard_message_id ?? null,
+    scrimChannelId: row?.scrim_channel_id ?? null,
+    scrimMessageId: row?.scrim_message_id ?? null,
   };
 }
 
@@ -109,7 +117,8 @@ export type SettingKey =
   | "goalEmoji" | "assistEmoji" | "csEmoji" | "rulesChannelId" | "rulesMessageId" | "rulesMessageIds"
   | "eloQueueChannelId" | "rankedChannelId" | "eloMatchChannelId" | "eloResultsChannelId" | "eloLeaderboardChannelId"
   | "eloQueueMessageId" | "rankedMessageId" | "eloLeaderboardMessageId"
-  | "rankedMatchChannelId" | "rankedResultsChannelId" | "rankedLeaderboardChannelId" | "rankedLeaderboardMessageId";
+  | "rankedMatchChannelId" | "rankedResultsChannelId" | "rankedLeaderboardChannelId" | "rankedLeaderboardMessageId"
+  | "scrimChannelId" | "scrimMessageId";
 
 const COLUMN: Record<SettingKey, string> = {
   staffChannelId: "staff_channel_id",
@@ -136,6 +145,8 @@ const COLUMN: Record<SettingKey, string> = {
   rankedResultsChannelId: "ranked_results_channel_id",
   rankedLeaderboardChannelId: "ranked_leaderboard_channel_id",
   rankedLeaderboardMessageId: "ranked_leaderboard_message_id",
+  scrimChannelId: "scrim_channel_id",
+  scrimMessageId: "scrim_message_id",
 };
 
 export function setGuildSetting(db: Database, guildId: string, key: SettingKey, value: string): void {

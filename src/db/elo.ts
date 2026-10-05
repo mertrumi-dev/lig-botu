@@ -6,7 +6,7 @@
 // birden maç oynanamaz); sonuç yalnızca 'open' maça bildirilir; kesinleşme tek işlemde puanları yazar.
 
 import type { Database } from "./index.ts";
-import { ALL_MODES, RATING_MODE, RUSH_GOALKEEPERS, RUSH_SIZE, START_RATING, SYSTEMS, ratingDeltas, systemOf, type EloMode, type EloSystem, type Position, type RatedPlayer, type Team } from "../elo/rating.ts";
+import { ALL_MODES, RANKED_MODES, RATING_MODE, RUSH_GOALKEEPERS, RUSH_SIZE, START_RATING, SYSTEMS, isRated, ratingDeltas, systemOf, type EloMode, type EloSystem, type Position, type RatedPlayer, type Team } from "../elo/rating.ts";
 
 export interface EloRating {
   readonly playerId: number;
@@ -158,7 +158,7 @@ export function rankOf(db: Database, playerId: number, _mode: EloMode = RATING_M
  * cezası budur, `banHours` ile saat bazında verilir (ör. odaya gelmeyene 6 saat). Tek işlem.
  */
 export function addPenalty(db: Database, input: { playerId: number; system: EloSystem; mode?: EloMode; points: number; banHours: number; reason: string; issuedBy: string }): Penalty {
-  const mode: EloMode = input.system === "elo" ? "rush" : (input.mode ?? "r4v4");
+  const mode: EloMode = input.system === "elo" ? "rush" : (input.mode ?? RANKED_MODES[0]!);
   if (systemOf(mode) !== input.system) throw new EloError("invalid", "Mod bu sisteme ait değil.");
   const banUntil = input.banHours > 0 ? new Date(Date.now() + input.banHours * 3_600_000).toISOString() : null;
   db.exec("BEGIN");
@@ -489,7 +489,7 @@ export function reportedWinner(m: EloMatch): Team | null {
   return m.redScore > m.blueScore ? "red" : "blue";
 }
 
-/** Kesinleştir: puanlar tek işlemde yazılır (kazanan verilmezse bildirilen skor). */
+/** Kesinleştir: puanlar tek işlemde yazılır (kazanan verilmezse bildirilen skor). Hazırlık Maçı puansızdır. */
 export function finalizeEloMatch(db: Database, id: number, decidedBy: string, winner?: Team, now = new Date()): { match: EloMatch; deltas: Map<number, number> } | null {
   db.exec("BEGIN");
   try {
@@ -504,6 +504,14 @@ export function finalizeEloMatch(db: Database, id: number, decidedBy: string, wi
       return null;
     }
     const players = matchPlayers(db, id);
+    if (!isRated(m.mode)) {
+      // Hazırlık Maçı: puan değişmez; maçtaki puan (önce = sonra) kayda geçer.
+      for (const p of players) db.prepare("UPDATE elo_match_players SET rating_before = ?, rating_after = ? WHERE match_id = ? AND player_id = ?").run(getRating(db, p.playerId).rating, getRating(db, p.playerId).rating, id, p.playerId);
+      db.prepare("UPDATE elo_matches SET status = 'final', winner = ?, decided_by = ?, finalized_at = ? WHERE id = ?").run(w, decidedBy, now.toISOString(), id);
+      for (const pid of [m.redPartyId, m.bluePartyId]) if (pid) db.prepare("UPDATE elo_parties SET status = 'closed' WHERE id = ?").run(pid);
+      db.exec("COMMIT");
+      return { match: findEloMatch(db, id)!, deltas: new Map() };
+    }
     const rated = (team: Team): RatedPlayer[] => players.filter((p) => p.team === team).map((p) => ({ playerId: p.playerId, rating: getRating(db, p.playerId).rating, matches: getRating(db, p.playerId).matches }));
     const deltas = ratingDeltas(rated("red"), rated("blue"), w);
     for (const p of players) {

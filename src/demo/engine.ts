@@ -473,7 +473,7 @@ async function postWeeklyProfiles(ctx: AppContext, guild: Guild, league: League,
   if (team !== undefined) await sendProfile(ctx, guild, channel, `🛡️ **Takım profili** · ${findApplicationById(ctx.db, team)?.name ?? ""}`, await teamProfilePayload(ctx.db, ctx.config.dataDir, team));
   if (round % 3 === 0) {
     const system = round % 6 === 0 ? "ranked" : "elo";
-    const mode: EloMode = system === "elo" ? "rush" : pick(["r2v2", "r3v3", "r4v4"] as const);
+    const mode: EloMode = system === "elo" ? "rush" : pick(["r2v2", "r3v3"] as const);
     const top = leaderboard(ctx.db, mode, 1)[0];
     if (top) await sendProfile(ctx, guild, channel, system === "elo" ? `⚡ **ELO lideri** · ${top.gameName}` : `🎯 **Puan lideri (Ranked kartı)** · ${top.gameName}`, await profilePayload(ctx, profileView(ctx, system, top.playerId)));
   }
@@ -515,7 +515,8 @@ async function arenaStep(ctx: AppContext, guild: Guild, o: { finishOnly?: boolea
   const settings = getGuildSettings(ctx.db, guild.id);
   const rushOn = Boolean(settings.eloQueueChannelId && settings.eloMatchChannelId);
   const rankedOn = Boolean(settings.rankedChannelId && settings.rankedMatchChannelId);
-  if (!rushOn && !rankedOn) return false;
+  const scrimOn = Boolean(settings.scrimChannelId);
+  if (!rushOn && !rankedOn && !scrimOn) return false;
 
   // 1) Açık maç: sonuç bildirilir → rakipler onaylar → kesinleşir
   const m = openDemoMatch(ctx, guild.id);
@@ -578,7 +579,7 @@ async function arenaStep(ctx: AppContext, guild: Guild, o: { finishOnly?: boolea
     const next = ARENA_ORDER[arenaCycle % ARENA_ORDER.length]!;
     arenaCycle += 1;
     if (next === "rush" && rushOn) return joinRush(ctx, guild);
-    if (next !== "rush" && rankedOn) return createLobby(ctx, guild, next);
+    if (next !== "rush" && (MODES[next].scrim ? scrimOn : rankedOn)) return createLobby(ctx, guild, next);
   }
   return false;
 }

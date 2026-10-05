@@ -218,8 +218,10 @@ bot aynı anda yalnızca bir makinede çalışır.
   Kesinleşince puanlar tek işlemde (`elo_match_players.rating_before/after`, seri, en iyi), sonuç kartı (SS'li) konuya + SİSTEMİN sonuç
   kanalına, konu arşivlenir, sistemin liderlik tablosu yenilenir (ELO: Rush ilk 15; Ranked: mod başına ilk 10). Kuyrukta 60 dk
   hareketsiz → düşer. **Ranked:** yetkili paneli → **Ranked Panellerini Kur** → Ranked lobi kanalındaki panel → 1v1/2v2/3v3/4v4
-  **Lobi Kur** (kullanıcı kararı 2026-09-26: **1v1/2v2/3v3 rekabetçi**, **4v4 "Hazırlık Maçı"** adıyla ama puanı yine Ranked puanı —
-  `MODES[mode].scrim`; buton "4v4 Hazırlık Maçı") → form (takım arkadaşları kişi seçici; 1v1 davetsiz, hemen arar) → lobi kartı (Kabul Et · Eşleşme Ara [lider, herkes
+  **Lobi Kur** (**1v1/2v2/3v3 rekabetçi**; **4v4 = "Hazırlık Maçı"**, kullanıcı kararı 2026-10-05: **PUANSIZ** — `isRated`, `finalizeEloMatch`
+  puan/maç sayısı yazmaz — ve **tek kendi kanalından** yürür: `guild_settings.scrim_channel_id` (migration 35; Kanal Ayarla → Ranked'ın 5.
+  alanı) panel (`scrimMessageId`), lobi kartları, maç konuları, sonuç; Ranked panelinde/liderliğinde/`/rank` son maçlarında yok; `SCRIM_MODE`
+  = `r4v4`, `modeChannels`/`lobbyChannelOf`; lobi/eşleşme/yasak Ranked ile ortak) → form (takım arkadaşları kişi seçici; 1v1 davetsiz, hemen arar) → lobi kartı (Kabul Et · Eşleşme Ara [lider, herkes
   kabul edince] · Aramayı Durdur · Ayrıl/Kapat) → `searching` lobiler aynı modda puan farkı aralığında (150, dakikada +100, en fazla
   1000) en yakın çiftle eşleşir (`tryMatchParties`; anında + her dakika) → Ranked maç kanalında konu, aynı maç akışı (lobi lideri host);
   kesinleşince/iptalde lobiler kapanır. **Cezalar:** **ELO Ceza** (oyuncu, puan [Rush], kuyruğa girme yasağı [saat bazlı], sebep) → ELO sonuç
@@ -245,6 +247,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   hedeflerinin yalnızca bu bitleri eksikse yazılır (`permissionOverwrites.edit`); önizlemede 🔒. Kayıtlı Oyuncu rolü yoksa gizlenmez.
   **Takım rolü logoları (kullanıcı isteği 2026-10-05, sunucu Boost'lu):** bu sezonun onaylı takımlarından rolü duran ama simgesi (resim/emoji)
   olmayanlara logo rol simgesi olarak eklenir (`teamIconTodos`; önizlemede 🎨); simgeli role dokunulmaz; RoleIcons yoksa adım yok.
+  Ranked kategorisinde `🤝・hazırlık・maçı` (Hazırlık Maçı kanalı + paneli; konularda oyuncu yazar).
 - **Demo lig (kullanıcı isteği 2026-09-26; migration 30; `src/demo/`, `/demo`):** ana yönetici `/demo` → rol seç (ör. player) → rolün
   kaydı OLMAYAN üyelerinden 48 kişi kayıtlı sayılır (kayıtlı rolü, profil resmi, mevki), koddan çizilmiş armalarla 8 takım BEKLEYEN başvuru
   olur (`demo/art.ts`). Sonra olağan akış: `/basvuru kapat` → Onayla → Lig Ayarla → başlat. **Oynat** (hız 3/6/12 sn adım, isteğe bağlı

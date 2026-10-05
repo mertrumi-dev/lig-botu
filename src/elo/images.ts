@@ -35,7 +35,10 @@ import {
   SHOW_UP_MIN,
   START_RATING,
   SYSTEMS,
+  SCRIM_MODE,
   durationText,
+  groupLabel,
+  isRated,
   systemOf,
   type EloMode,
   type EloSystem,
@@ -49,6 +52,7 @@ import {
   buildPenaltyMessage,
   buildProfileCard,
   buildRankedPanel,
+  buildScrimPanel,
   buildResultMessage,
   buildRushQueueMessage,
   matchTitle,
@@ -131,7 +135,7 @@ export async function rushQueuePayload(queue: readonly PlayerLite[]): Promise<Pi
 export const RANKED_RULES: readonly string[] = [
   "Lobini kur, arkadaşlarını davet et, herkes kabul edince Eşleşme Ara",
   "Bot aynı moddaki en yakın puanlı lobiyle eşleştirir, maç konusu açılır · aralık bekledikçe genişler",
-  `Puan ELO ile ortak (/rank) · ${RANKED_MODES.map((m) => `${MODES[m].short}: ${durationText(m)}`).join(" · ")}`,
+  `Puan ELO ile ortak (/rank) · ${RANKED_MODES.map((m) => `${MODES[m].short}: ${durationText(m)}`).join(" · ")} · 4v4 Hazırlık Maçı ayrı kanalda`,
   `Eşleşme bulununca ${SHOW_UP_MIN} dk içinde odaya gel · gelmeyene puan cezası ve/veya arama yasağı`,
 ];
 
@@ -139,12 +143,31 @@ export async function rankedPanelPayload(): Promise<PinnedPayload> {
   const text = buildRankedPanel();
   try {
     const png = await renderRankedPanelImage({
-      modes: RANKED_MODES.map((m) => ({ title: `${MODES[m].teamSize}V${MODES[m].teamSize}`, sub: MODES[m].scrim ? "Hazırlık maçı" : "Rekabetçi", scrim: MODES[m].scrim === true })),
+      modes: RANKED_MODES.map((m) => ({ title: `${MODES[m].teamSize}V${MODES[m].teamSize}`, sub: "Rekabetçi", scrim: false })),
       rules: RANKED_RULES,
     });
     return pinned({ content: "🎯 **Ranked** · lobini kur, eşleşme ara", files: [file(png, "ranked.png")], components: text.components });
   } catch (err) {
     log.error("Ranked paneli görseli çizilemedi; yazılı karta düşülüyor", { err });
+    return pinned(text);
+  }
+}
+
+export const SCRIM_RULES: readonly string[] = [
+  "Takımını kur: 3 arkadaşını davet et, herkes kabul edince Eşleşme Ara",
+  "Bot arayan başka bir 4v4 takımla eşleştirir; maç konusu bu kanalda açılır",
+  `Puansızdır: sonuç ELO / Ranked puanını değiştirmez · ${durationText(SCRIM_MODE)} · beraberlikte altın gol`,
+  `Eşleşme bulununca ${SHOW_UP_MIN} dk içinde odaya gel · gelmeyene eşleşme arama yasağı`,
+];
+
+/** Hazırlık maçı kanalındaki sabit panel: 4v4 lobi kur. */
+export async function scrimPanelPayload(): Promise<PinnedPayload> {
+  const text = buildScrimPanel();
+  try {
+    const png = await renderRankedPanelImage({ title: "HAZIRLIK MAÇI", chip: "PUANSIZ 4V4", footerLeft: "Hazırlık Maçı", modes: [{ title: "4V4", sub: "Hazırlık maçı · puansız", scrim: true }], rules: SCRIM_RULES });
+    return pinned({ content: "🤝 **Hazırlık Maçı** · takımını kur, rakip ara (puansız)", files: [file(png, "hazirlik.png")], components: text.components });
+  } catch (err) {
+    log.error("Hazırlık maçı paneli görseli çizilemedi; yazılı karta düşülüyor", { err });
     return pinned(text);
   }
 }
@@ -156,7 +179,7 @@ function matchRules(m: EloMatch): string[] {
   return [
     `Oda kurucu odayı ${HOST_SETUP_MIN} dk içinde ${room.name} adıyla, ${room.password} şifresiyle kurmak zorunda · kurmazsa ceza`,
     `${durationText(m.mode)} · beraberlikte altın gol · lobide en fazla ${LOBBY_WAIT_MIN} dk beklenir`,
-    `${SHOW_UP_MIN} dk içinde odaya gelmeyen, maçı bırakan ya da oda adını/şifresini değiştiren ceza alır (puan ve/veya ${systemOf(m.mode) === "elo" ? "kuyruk" : "arama"} yasağı)`,
+    `${SHOW_UP_MIN} dk içinde odaya gelmeyen, maçı bırakan ya da oda adını/şifresini değiştiren ceza alır (${isRated(m.mode) ? "puan ve/veya " : ""}${systemOf(m.mode) === "elo" ? "kuyruk" : "arama"} yasağı)`,
     `Maç bitince Sonuç Bildir: skor + ekran görüntüsü · rakipten ${CONFIRMS_TO_FINAL} onay ya da ${Math.round(REPORT_AUTO_FINAL_MS / 60_000)} dk itirazsız kesinleşir`,
   ];
 }
@@ -169,12 +192,11 @@ function arena(p: PlayerLite) {
 export async function matchCardPayload(v: MatchView): Promise<MessageCreateOptions> {
   const text = buildMatchCard(v);
   const m = v.match;
-  const system = systemOf(m.mode);
   try {
     const png = await renderArenaMatchImage({
       title: modeTitle(m.mode),
-      chip: `${upper(SYSTEMS[system].label)} · MAÇ #${m.id}`,
-      footerLeft: SYSTEMS[system].label,
+      chip: `${upper(groupLabel(m.mode))} · MAÇ #${m.id}`,
+      footerLeft: groupLabel(m.mode),
       red: v.red.map(arena),
       blue: v.blue.map(arena),
       hostName: v.host?.gameName ?? null,
@@ -194,10 +216,9 @@ function screenshotFile(ctx: AppContext, m: EloMatch): AttachmentBuilder[] {
   return existsSync(path) ? [new AttachmentBuilder(path, { name: screenshotName(m) })] : [];
 }
 
-/** Kesin sonuç (konuya ve sistemin sonuç kanalına): skor, kazanan, oyuncu başına puan değişimi + maç ekran görüntüsü. Etiketlemez. */
+/** Kesin sonuç (konuya ve sistemin sonuç kanalına): skor, kazanan, oyuncu başına puan değişimi (Hazırlık Maçı: kadro) + maç ekran görüntüsü. Etiketlemez. */
 export async function resultPayload(ctx: AppContext, guild: Guild, v: MatchView, players: readonly MatchPlayer[], decidedBy: string | null, auto: boolean): Promise<MessageCreateOptions> {
   const m = v.match;
-  const system = systemOf(m.mode);
   const shot = screenshotFile(ctx, m);
   try {
     if (m.redScore === null || m.blueScore === null || !m.winner) throw new Error("Maç kesinleşmemiş");
@@ -205,11 +226,13 @@ export async function resultPayload(ctx: AppContext, guild: Guild, v: MatchView,
       const mp = players.find((x) => x.playerId === p.playerId);
       return { name: p.gameName, before: mp?.ratingBefore ?? p.rating, after: mp?.ratingAfter ?? p.rating, position: p.position ?? null };
     };
-    const note = auto ? "Otomatik kesinleşti" : decidedBy ? `Kesinleştiren: ${await personName(ctx, guild, decidedBy)}` : "Kesinleşti";
+    const decided = auto ? "Otomatik kesinleşti" : decidedBy ? `Kesinleştiren: ${await personName(ctx, guild, decidedBy)}` : "Kesinleşti";
+    const note = isRated(m.mode) ? decided : `${decided} · puansız hazırlık maçı`;
     const png = await renderArenaResultImage({
       title: "MAÇ SONUCU",
       chip: `${upper(MODES[m.mode].short)} · MAÇ #${m.id}`,
-      footerLeft: SYSTEMS[system].label,
+      footerLeft: groupLabel(m.mode),
+      unrated: !isRated(m.mode),
       redScore: m.redScore,
       blueScore: m.blueScore,
       winner: m.winner,
@@ -225,9 +248,8 @@ export async function resultPayload(ctx: AppContext, guild: Guild, v: MatchView,
 }
 
 export async function cancelledPayload(ctx: AppContext, guild: Guild, m: EloMatch, by: string): Promise<MessageCreateOptions> {
-  const system = systemOf(m.mode);
   try {
-    const png = await renderArenaCancelledImage({ title: "MAÇ İPTAL", chip: `${upper(MODES[m.mode].short)} · MAÇ #${m.id}`, footerLeft: SYSTEMS[system].label, byName: await personName(ctx, guild, by) });
+    const png = await renderArenaCancelledImage({ title: "MAÇ İPTAL", chip: `${upper(MODES[m.mode].short)} · MAÇ #${m.id}`, footerLeft: groupLabel(m.mode), byName: await personName(ctx, guild, by) });
     return { content: `🛑 **${matchTitle(m)}** iptal edildi · puan işlenmedi`, files: [file(png, `iptal-${m.id}.png`)] };
   } catch (err) {
     log.error("İptal görseli çizilemedi; yazılı karta düşülüyor", { err, matchId: m.id });
@@ -308,8 +330,9 @@ export async function lobbyPayload(v: PartyView): Promise<PinnedPayload> {
       members: v.members.map((m) => ({ name: m.gameName, rating: m.rating, accepted: m.accepted, leader: m.playerId === p.leaderPlayerId })),
       status: { text: st.text, tone: st.tone },
       lines: st.line ? [st.line] : [],
+      footerLeft: groupLabel(p.mode),
     });
-    return pinned({ content: `${text.content}\n🎯 **Lobi #${p.id}** · ${MODES[p.mode].label} · ${st.text}`, files: [file(png, `lobi-${p.id}.png`)], components: text.components });
+    return pinned({ content: `${text.content}\n${isRated(p.mode) ? "🎯" : "🤝"} **Lobi #${p.id}** · ${MODES[p.mode].label} · ${st.text}`, files: [file(png, `lobi-${p.id}.png`)], components: text.components });
   } catch (err) {
     log.error("Lobi görseli çizilemedi; yazılı karta düşülüyor", { err, partyId: p.id });
     return pinned(text);

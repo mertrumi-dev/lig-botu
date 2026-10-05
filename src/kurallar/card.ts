@@ -308,8 +308,8 @@ function eloEmbed(): EmbedBuilder {
       {
         name: "🤝 Hazırlık Maçı (4v4)",
         value: [
-          "Takımların birbirini denemesi için **Hazırlık Maçı** adıyla yapılır; kurulumu ve akışı Ranked ile aynıdır.",
-          `Süre ${durationText("r4v4")}. Sonucu **puana işler**: kazanan puan alır, kaybeden kaybeder. Yani hazırlık maçı da ciddiyetle oynanır.`,
+          "Takımların birbirini denemesi içindir; **kendi kanalından** yürür (lobi, maç konusu, sonuç). Lobi kurma ve sonuç bildirme Ranked ile aynıdır.",
+          `Süre ${durationText("r4v4")}. **Puansızdır:** sonuç ELO / Ranked puanını değiştirmez. Odaya gelmeyene eşleşme arama yasağı verilebilir.`,
         ].join("\n"),
       },
       {
