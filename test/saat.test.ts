@@ -35,6 +35,7 @@ import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
 import { FORFEIT_SCORE } from "../src/lig/validation.ts";
 import { setLevel } from "../src/logger.ts";
 import { buildCaptainPanel, buildThreadClosing, canAct, noShowAvailable, statusLine, turnTeamId, type MatchView } from "../src/saat/view.ts";
+import { roundClosed } from "../src/saat/deadline.ts";
 import {
   EXTEND_BY_MS,
   EXTEND_WITHIN_MS,
@@ -90,6 +91,15 @@ describe("saat kuralları (saf)", () => {
       { kind: "auto", timeMin: 225 },
       "sonraki teklifler değil, ilkler",
     );
+  });
+  it("haftanın süresi bitti mi: sıradaki hafta atıldı / atılıyor, son hafta / kupa turu kapandı (sıradaki paylaşım yok) ya da lig bitti", () => {
+    const open = { status: "active", lastPostedRound: 3, nextPostAt: "2026-10-06T23:00:00.000Z" } as const;
+    const now = new Date("2026-10-06T21:00:00.000Z"); // 00:00 TR, hafta sürüyor
+    assert.equal(roundClosed(open, 3, now), false, "hafta sürüyor");
+    assert.equal(roundClosed(open, 3, new Date("2026-10-06T23:00:00.000Z")), true, "02:00 geldi: kapanış sürüyor");
+    assert.equal(roundClosed(open, 2, now), true, "sıradaki hafta atılmış");
+    assert.equal(roundClosed({ ...open, nextPostAt: null }, 3, now), true, "son hafta / kupa turu kapandı");
+    assert.equal(roundClosed({ ...open, status: "finished" }, 3, now), true, "lig bitti");
   });
 });
 
@@ -346,6 +356,34 @@ describe("saat ayarlama deposu", () => {
     assert.equal(decideClaim(db, c.id, "staff", "approved"), true);
     assert.equal(decideClaim(db, c.id, "staff", "rejected"), false);
     assert.equal(findOpenClaimByMatch(db, m.id), null);
+  });
+
+  it("açık 'rakip gelmedi' talebi 02:00'de 0-0 yazılmaz; reddedilince yalnızca o maç aynı kuralla kapanır, onaylanınca hükmen yazılabilir", () => {
+    const m1 = match();
+    const m2 = listMatches(db, leagueId, 1)[1]!;
+    for (const m of [m1, m2]) {
+      const p = addProposal(db, m.id, m.homeTeamId, 180, "capA", OPTS);
+      acceptProposal(db, m.id, p.proposal.id, m.awayTeamId, "capB");
+    }
+    const c1 = createClaim(db, { matchId: m1.id, leagueId, claimantTeamId: m1.homeTeamId, claimedBy: "capA", screenshotPath: "noshow/oda1.png", note: null });
+    const c2 = createClaim(db, { matchId: m2.id, leagueId, claimantTeamId: m2.homeTeamId, claimedBy: "capA", screenshotPath: "noshow/oda2.png", note: null });
+    // 02:00: talepli maçlar yetkili kararını bekler.
+    assert.equal(applyResultDeadline(db, leagueId, 1), 0);
+    assert.equal(findMatchById(db, m1.id)!.status, "scheduled");
+    assert.equal(findScheduling(db, m1.id)!.status, "agreed");
+    // Reddedilen talep: süre sonu kuralı sonradan yalnızca o maça uygulanır.
+    assert.equal(decideClaim(db, c1.id, "staff", "rejected"), true);
+    assert.equal(applyResultDeadline(db, leagueId, 1, m2.id), 0, "yalnızca verilen maç: talepsiz kalan m1'e dokunmaz, m2'nin talebi açık");
+    assert.equal(findMatchById(db, m1.id)!.status, "scheduled");
+    assert.equal(applyResultDeadline(db, leagueId, 1, m1.id), 1);
+    const closed = findMatchById(db, m1.id)!;
+    assert.deepEqual([closed.status, closed.homeScore, closed.awayScore, closed.unreported], ["played", 0, 0, true]);
+    assert.equal(findMatchById(db, m2.id)!.status, "scheduled", "diğer talep hâlâ açık");
+    // Onaylanan talep (hafta kapanmış olsa da): handleNoShowDecision'daki adımlarla hükmen yazılır.
+    db.prepare("UPDATE match_scheduling SET status = 'open' WHERE match_id = ? AND status IN ('agreed', 'auto')").run(m2.id);
+    assert.equal(resolveForfeit(db, m2.id, m2.awayTeamId, null, FORFEIT_SCORE), true);
+    assert.equal(decideClaim(db, c2.id, "staff", "approved"), true);
+    assert.equal(findMatchById(db, m2.id)!.status, "forfeit");
   });
 
   it("telafi günü: sıradaki haftaya ertelenen maçlar bu haftaya döner, paylaşım bir gün ötelenir; 'şimdi at' tetikler", () => {

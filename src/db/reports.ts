@@ -366,17 +366,19 @@ export function approveReport(db: Database, id: number, decidedBy: string): bool
 
 /**
  * Süre sonu (bir sonraki hafta paylaşılırken): bu hafta OYNANACAK (ertelenip bu haftaya kayanlar dahil) sonucu bildirilmemiş
- * maçlar 0-0 kapanır ve 'unreported' işaretlenir (puan tablosunda iki takıma da puan yok). Bekleyen bildirimler dokunulmaz
- * (yetkili sonradan onaylar). Değişen maç sayısını döner.
+ * maçlar 0-0 kapanır ve 'unreported' işaretlenir (puan tablosunda iki takıma da puan yok). Bekleyen bildirimler ve açık
+ * "rakip gelmedi" talepleri dokunulmaz (yetkili sonradan karar verir). `matchId` verilirse yalnızca o maç (haftası bitmiş maçın
+ * talebi sonradan reddedilince). Değişen maç sayısını döner.
  */
-export function applyResultDeadline(db: Database, leagueId: number, playRound: number): number {
+export function applyResultDeadline(db: Database, leagueId: number, playRound: number, matchId: number | null = null): number {
   const r = db
     .prepare(
       `UPDATE matches SET status = 'played', home_score = 0, away_score = 0, unreported = 1
-       WHERE league_id = ? AND COALESCE(play_round, round) = ? AND status = 'scheduled'
-         AND id NOT IN (SELECT match_id FROM match_reports WHERE league_id = ?)`,
+       WHERE league_id = ? AND COALESCE(play_round, round) = ? AND status = 'scheduled' AND (? IS NULL OR id = ?)
+         AND id NOT IN (SELECT match_id FROM match_reports WHERE league_id = ?)
+         AND id NOT IN (SELECT match_id FROM noshow_claims WHERE status = 'open')`,
     )
-    .run(leagueId, playRound, leagueId);
+    .run(leagueId, playRound, matchId, matchId, leagueId);
   return Number(r.changes);
 }
 

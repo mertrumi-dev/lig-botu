@@ -22,6 +22,7 @@ import { log } from "../../logger.ts";
 import { noShowPayload, postponeAnsweredPayload, postponeRequestPayload } from "../../saat/images.ts";
 import { afterForfeit, applyAuto, applyStaffTime, applyUnilateralPostpone, closeProposalMessage, deleteForfeitResult, finishMatchThread, postDailyMatch, postForfeitResult, sendProposalMessage, sendToMatch } from "../../saat/flow.ts";
 import { loadMatchView, loadTeamViews } from "../../saat/state.ts";
+import { applyLateResultDeadline } from "../../saat/deadline.ts";
 import { EXTEND_BY_MS, EXTEND_WITHIN_MS, NOSHOW_WAIT_MIN, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, formatTime, middleTime, parseTimeOption } from "../../saat/time.ts";
 import { AttachmentBuilder } from "discord.js";
 import {
@@ -435,8 +436,17 @@ async function handleNoShowDecision(interaction: ButtonInteraction<"cached">, ct
   decideClaim(ctx.db, claimId, interaction.user.id, "rejected");
   log.info("Rakip gelmedi: talep reddedildi", { claimId, by: interaction.user.id });
   await editClaimMessage(interaction, ctx, claimId);
-  await interaction.followUp({ ...msg.success("Talep reddedildi", "Maç normal devam eder; sonuç bildirilebilir."), ...EPHEMERAL });
-  await audit(ctx, interaction.guild, { action: "Rakip gelmedi: talep reddedildi", actorId: interaction.user.id, lines: [`**Maç:** ${view.home.name} - ${view.away.name} (talep #${claimId})`] });
+  // Talep açıkken 02:00 geçtiyse maç 0-0 yazılmamıştı; haftası bittiyse şimdi aynı kuralla kapanır.
+  const league = findLeagueById(ctx.db, view.match.leagueId);
+  const late = league ? await applyLateResultDeadline(ctx, interaction.guild, league, view.match) : null;
+  const lateLine = `Maçın ${league?.cupId != null ? "kupa günü" : "haftası"} bitmişti; maç 02:00 kuralıyla 0-0 kapandı (sonuç bildirilmedi, puansız).`;
+  const text = late?.closed ? lateLine : view.reportExists ? "Maç normal devam eder; sonuç zaten bildirilmiş." : "Maç normal devam eder; sonuç bildirilebilir.";
+  await interaction.followUp({ embeds: [withWarnings(ui.success("Talep reddedildi", text), late?.warning ? [late.warning] : [])], ...EPHEMERAL });
+  await audit(ctx, interaction.guild, {
+    action: "Rakip gelmedi: talep reddedildi",
+    actorId: interaction.user.id,
+    lines: [`**Maç:** ${view.home.name} - ${view.away.name} (talep #${claimId})`, ...(late?.closed ? [lateLine] : [])],
+  });
 }
 
 // ---------------------------------------------------------------- Yetkili: hükmen / erteleme geri alma
