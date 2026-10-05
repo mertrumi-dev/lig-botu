@@ -52,12 +52,14 @@ export function buildPreview(plan: Plan, ligName: string | null, notes: PreviewN
       "",
       "➕ yeni açılacak · 🔗 var olana bağlanacak · ✔️ zaten ayarlı · 🔒 izinleri ayarlanacak · 🖼️ panel / görsel atılacak",
       "",
-      `**Özet:** ${n.adoptRoles} role bağlanma · ${n.createCategories} yeni kategori · ${n.createChannels} yeni kanal, ${n.adoptChannels} kanala bağlanma · ${n.permChannels} kanalın izni · ${n.panels} panel`,
+      `**Özet:** ${n.adoptRoles} role bağlanma · ${n.createCategories} yeni kategori · ${n.createChannels} yeni kanal, ${n.adoptChannels} kanala bağlanma · ${n.permChannels} kanalın izni · ${n.panels} panel${n.teamIcons > 0 ? ` · ${n.teamIcons} takım rolüne logo` : ""}`,
     ].join("\n"),
   );
 
   embed.addFields({ name: "Roller (yeni rol açılmaz)", value: clip(plan.roles.map((r) => (r.action.type === "missing" ? `⚠️ ${r.name}: bulunamadı, \`${r.ayar}\` ile seç` : `${ICON[r.action.type]} ${r.name}`))) });
-  let budget = (embed.data.description?.length ?? 0) + 400;
+  if (plan.teamIcons?.length)
+    embed.addFields({ name: "🎨 Takım rolleri (simgesi olmayanlara logo)", value: clip(plan.teamIcons.map((t) => `🎨 ${t.teamName}`)) });
+  let budget = (embed.data.description?.length ?? 0) + 400 + (embed.data.fields?.at(-1)?.value.length ?? 0);
   let hidden = 0;
   for (const cat of plan.categories) {
     const permFix = (c: (typeof cat.channels)[number]) => c.action.type !== "create" && c.permChanges.length > 0;
@@ -107,6 +109,7 @@ export function buildResult(r: ApplyResult): { embeds: EmbedBuilder[]; component
       `➕ **${r.createdCategories}** kategori, **${r.createdChannels}** kanal açıldı · 🔗 **${r.adoptedChannels}** var olan kanala bağlandı`,
       `🔒 **${r.permChannels}** var olan kanalın izinleri ayarlandı`,
       `🖼️ **${r.panels}** panel / görsel atıldı`,
+      ...(r.teamIcons > 0 ? [`🎨 **${r.teamIcons}** takım rolüne logo simgesi eklendi`] : []),
       "",
       "Kontrol için `/durum` yazabilirsin. Eksik kalan bir şey olursa `/kurulum`'u tekrar çalıştırman yeter; yalnızca eksikleri tamamlar.",
     ].join("\n"),

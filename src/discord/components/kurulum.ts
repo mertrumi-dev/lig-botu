@@ -52,6 +52,7 @@ export const kurulumHandler: ComponentHandler = {
           `**Kanal:** ${result.createdCategories} kategori, ${result.createdChannels} kanal açıldı, ${result.adoptedChannels} bağlandı`,
           `**İzin:** ${result.permChannels} kanal`,
           `**Panel:** ${result.panels}`,
+          ...(result.teamIcons > 0 ? [`**Takım rolü logosu:** ${result.teamIcons}`] : []),
           ...result.warnings.slice(0, 10).map((w) => `⚠️ ${w}`),
         ],
       });

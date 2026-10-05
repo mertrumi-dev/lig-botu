@@ -243,6 +243,8 @@ bot aynı anda yalnızca bir makinede çalışır.
   görür; Önemli/Başvuru herkese açık; Üst Yetkili yalnızca yetkili. Kanallara yalnızca bot ve yetkili yazar, `threads` kanallarında
   (saat ayarlama, sonuç onay, ELO/Ranked maç) oyuncu konuda yazar. Var olan kanalda yalnızca @everyone / Kayıtlı Oyuncu / Yetkili / bot
   hedeflerinin yalnızca bu bitleri eksikse yazılır (`permissionOverwrites.edit`); önizlemede 🔒. Kayıtlı Oyuncu rolü yoksa gizlenmez.
+  **Takım rolü logoları (kullanıcı isteği 2026-10-05, sunucu Boost'lu):** bu sezonun onaylı takımlarından rolü duran ama simgesi (resim/emoji)
+  olmayanlara logo rol simgesi olarak eklenir (`teamIconTodos`; önizlemede 🎨); simgeli role dokunulmaz; RoleIcons yoksa adım yok.
 - **Demo lig (kullanıcı isteği 2026-09-26; migration 30; `src/demo/`, `/demo`):** ana yönetici `/demo` → rol seç (ör. player) → rolün
   kaydı OLMAYAN üyelerinden 48 kişi kayıtlı sayılır (kayıtlı rolü, profil resmi, mevki), koddan çizilmiş armalarla 8 takım BEKLEYEN başvuru
   olur (`demo/art.ts`). Sonra olağan akış: `/basvuru kapat` → Onayla → Lig Ayarla → başlat. **Oynat** (hız 3/6/12 sn adım, isteğe bağlı

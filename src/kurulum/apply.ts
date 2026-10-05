@@ -2,11 +2,12 @@
 // (rol bağlama → kategoriler → kanallar + bot ayarları → paneller). Planın kendisi saf: `plan.ts`.
 // Hata yolu: bir rol/kanal açılamazsa uyarı yazılır, kalanlar sürer; tekrar çalıştırmak eksiği tamamlar (ada göre bağlanır).
 
-import { ChannelType, OverwriteType, PermissionFlagsBits, type Guild, type GuildMember, type OverwriteResolvable } from "discord.js";
+import { ChannelType, GuildFeature, OverwriteType, PermissionFlagsBits, type Guild, type GuildMember, type OverwriteResolvable } from "discord.js";
 import type { OverwriteSpec, PermName } from "./perms.ts";
 import { listCups, cupLeague } from "../db/cups.ts";
 import { listOpenLeagues, setLeagueChannels, type LeagueChannelKey } from "../db/leagues.ts";
 import { getCurrentSeason } from "../db/seasons.ts";
+import { listApplications } from "../db/teams.ts";
 import { getGuildSettings, setGuildSetting } from "../db/settings.ts";
 import { buildKayitPanel, buildTakimPanel } from "../discord/commands/panel.ts";
 import type { AppContext } from "../discord/types.ts";
@@ -17,6 +18,7 @@ import { CUP_CHANNEL_GROUPS } from "../kupa/panel.ts";
 import { upsertRulesCard } from "../kurallar/card.ts";
 import { LEAGUE_CHANNEL_SETTINGS } from "../lig/channels.ts";
 import { log } from "../logger.ts";
+import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { TEAM_SIZE_MAX, TEAM_SIZE_MIN } from "../takim/validation.ts";
 import { buildYetkiliPanel } from "../yetkili/panel.ts";
 import {
@@ -24,6 +26,7 @@ import {
   ROLE_SPECS,
   buildPlan,
   normalizeName,
+  teamIconTodos,
   type Access,
   type GuildChannelKey,
   type GuildSnapshot,
@@ -54,7 +57,7 @@ export async function takeSnapshot(guild: Guild): Promise<GuildSnapshot> {
   const roles = await guild.roles.fetch();
   const channels = await guild.channels.fetch();
   return {
-    roles: [...roles.values()].filter((r) => r.id !== guild.id && !r.managed).map((r) => ({ id: r.id, name: r.name })),
+    roles: [...roles.values()].filter((r) => r.id !== guild.id && !r.managed).map((r) => ({ id: r.id, name: r.name, hasIcon: Boolean(r.icon || r.unicodeEmoji) })),
     channels: [...channels.values()]
       .filter((c) => c !== null)
       .map((c) => ({
@@ -139,7 +142,11 @@ export function permInputOf(guild: Guild, me: GuildMember): NonNullable<PlanInpu
 
 export async function computePlan(ctx: AppContext, guild: Guild, ligName: string | null): Promise<Plan> {
   const me = guild.members.me ?? (await guild.members.fetchMe());
-  return buildPlan(planInputFor(ctx, guild.id, await takeSnapshot(guild), ligName, permInputOf(guild, me)));
+  const snapshot = await takeSnapshot(guild);
+  const plan = buildPlan(planInputFor(ctx, guild.id, snapshot, ligName, permInputOf(guild, me)));
+  const season = getCurrentSeason(ctx.db, guild.id);
+  const teams = season ? listApplications(ctx.db, season.id, "approved") : [];
+  return { ...plan, teamIcons: teamIconTodos(teams, snapshot.roles, guild.features.includes(GuildFeature.RoleIcons)) };
 }
 
 // ---------------------------------------------------------------- Uygulama
@@ -247,6 +254,7 @@ export interface ApplyResult {
   readonly adoptedChannels: number;
   readonly panels: number;
   readonly permChannels: number;
+  readonly teamIcons: number;
   readonly warnings: string[];
 }
 
@@ -254,7 +262,7 @@ export async function applyPlan(ctx: AppContext, guild: Guild, plan: Plan, actor
   const me = guild.members.me ?? (await guild.members.fetchMe());
   const reason = `TYL kurulum (/kurulum · ${actorTag})`;
   const warnings: string[] = [];
-  const r = { adoptedRoles: 0, createdCategories: 0, createdChannels: 0, adoptedChannels: 0, panels: 0, permChannels: 0 };
+  const r = { adoptedRoles: 0, createdCategories: 0, createdChannels: 0, adoptedChannels: 0, panels: 0, permChannels: 0, teamIcons: 0 };
 
   // 1) Roller: açılmaz; ayarı boş ama aynı adlı rol varsa ona bağlanılır, yoksa uyarılır.
   for (const role of plan.roles) {
@@ -329,6 +337,19 @@ export async function applyPlan(ctx: AppContext, guild: Guild, plan: Plan, actor
     } catch (err) {
       log.error("Kurulum: panel atılamadı", { err, kind });
       warnings.push(`${PANEL_LABEL[kind]} atılamadı.`);
+    }
+  }
+
+  // 4) Takım rolleri: simgesi olmayanlara logo (takım onayındaki gibi; Boost 2+ gerekir, plan bunu zaten süzdü).
+  for (const t of plan.teamIcons ?? []) {
+    try {
+      const role = await guild.roles.fetch(t.roleId);
+      if (!role || role.icon || role.unicodeEmoji) continue;
+      await role.setIcon(uploadAbsolutePath(ctx.config.dataDir, t.logoPath), reason);
+      r.teamIcons++;
+    } catch (err) {
+      log.warn("Kurulum: takım rolü simgesi ayarlanamadı", { err, teamId: t.teamId });
+      warnings.push(`${t.teamName} rolüne logo simgesi eklenemedi (dosya biçimi/boyutu ya da botun rolü takım rolünün altında).`);
     }
   }
 

@@ -88,10 +88,39 @@ export interface PlannedRole extends RoleSpec {
 export interface Plan {
   readonly roles: readonly PlannedRole[];
   readonly categories: readonly PlannedCategory[];
+  /** Simgesi olmayan takım rollerine logo (kullanıcı isteği 2026-10-05; yalnızca sunucuda rol simgeleri açıksa) */
+  readonly teamIcons?: readonly TeamIconTodo[];
+}
+
+export interface TeamIconTodo {
+  readonly teamId: number;
+  readonly teamName: string;
+  readonly roleId: string;
+  readonly logoPath: string;
+}
+
+/**
+ * Logosu rol simgesi yapılacak takımlar: bu sezonun onaylı takımlarından rolü sunucuda duran ama simgesi olmayanlar.
+ * Simgesi olan role dokunulmaz (elle konmuş simge korunur). Sunucuda rol simgeleri yoksa (Boost 2 altı) boş. (saf)
+ */
+export function teamIconTodos(
+  teams: ReadonlyArray<{ readonly id: number; readonly name: string; readonly roleId: string | null; readonly logoPath: string }>,
+  roles: GuildSnapshot["roles"],
+  roleIconsEnabled: boolean,
+): TeamIconTodo[] {
+  if (!roleIconsEnabled) return [];
+  const out: TeamIconTodo[] = [];
+  for (const t of teams) {
+    const role = t.roleId ? roles.find((r) => r.id === t.roleId) : undefined;
+    if (!role || role.hasIcon !== false || !t.logoPath) continue;
+    out.push({ teamId: t.id, teamName: t.name, roleId: role.id, logoPath: t.logoPath });
+  }
+  return out;
 }
 
 export interface GuildSnapshot {
-  readonly roles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  /** hasIcon: rolde simge (resim ya da emoji) var mı; bilinmiyorsa yok sayılmaz */
+  readonly roles: ReadonlyArray<{ readonly id: string; readonly name: string; readonly hasIcon?: boolean }>;
   readonly channels: ReadonlyArray<{
     readonly id: string;
     readonly name: string;
@@ -376,6 +405,8 @@ export interface PlanCounts {
   readonly panels: number;
   /** İzinleri değişecek var olan kanallar */
   readonly permChannels: number;
+  /** Logosu rol simgesi yapılacak takım rolleri */
+  readonly teamIcons: number;
 }
 
 export function countPlan(plan: Plan): PlanCounts {
@@ -389,11 +420,12 @@ export function countPlan(plan: Plan): PlanCounts {
     createCategories: plan.categories.filter((c) => c.categoryId === null && c.channels.some((ch) => ch.action.type === "create")).length,
     panels: chans.filter((c) => c.postPanel).length,
     permChannels: chans.filter((c) => c.action.type !== "create" && c.permChanges.length > 0).length,
+    teamIcons: plan.teamIcons?.length ?? 0,
   };
 }
 
 /** Yapılacak bir şey var mı (yeni rol/kanal, bağlanacak ayar ya da atılacak panel). */
 export function hasWork(plan: Plan): boolean {
   const n = countPlan(plan);
-  return n.adoptRoles + n.createChannels + n.adoptChannels + n.panels + n.permChannels > 0;
+  return n.adoptRoles + n.createChannels + n.adoptChannels + n.panels + n.permChannels + n.teamIcons > 0;
 }

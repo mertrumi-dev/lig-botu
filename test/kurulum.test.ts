@@ -12,6 +12,7 @@ import {
   leagueCategorySpec,
   normalizeName,
   slugFromLabel,
+  teamIconTodos,
   type GuildChannelKey,
   type GuildSnapshot,
   type LeagueInput,
@@ -332,6 +333,41 @@ describe("kanal izinleri", () => {
     assert.ok(!krallik.permChanges.some((o) => o.id === "X"), "başka rollerin izinlerine dokunulmaz");
     assert.equal(countPlan(plan).permChannels, 1);
     assert.equal(hasWork(buildPlan(simulate(first, plan))), false);
+  });
+});
+
+describe("takım rolü logoları", () => {
+  const teams = [
+    { id: 1, name: "Simgesiz", roleId: "r1", logoPath: "logos/1.png" },
+    { id: 2, name: "Simgeli", roleId: "r2", logoPath: "logos/2.png" },
+    { id: 3, name: "Rolsüz", roleId: null, logoPath: "logos/3.png" },
+    { id: 4, name: "Rolü silinmiş", roleId: "r4", logoPath: "logos/4.png" },
+  ];
+  const roles = [
+    { id: "r1", name: "Simgesiz", hasIcon: false },
+    { id: "r2", name: "Simgeli", hasIcon: true },
+  ];
+
+  it("yalnızca rolü duran ve simgesi olmayan takımlar; simgeli role dokunulmaz", () => {
+    assert.deepEqual(teamIconTodos(teams, roles, true), [{ teamId: 1, teamName: "Simgesiz", roleId: "r1", logoPath: "logos/1.png" }]);
+  });
+
+  it("sunucuda rol simgeleri yoksa (Boost 2 altı) hiçbir şey yapılmaz", () => {
+    assert.deepEqual(teamIconTodos(teams, roles, false), []);
+  });
+
+  it("simgesi bilinmeyen rol simgeli sayılır (yanlışlıkla üzerine yazılmaz)", () => {
+    assert.deepEqual(teamIconTodos(teams, [{ id: "r1", name: "Simgesiz" }], true), []);
+  });
+
+  it("önizlemede görünür ve tek başına onay butonu çıkarır", () => {
+    const first = input();
+    const done = buildPlan(simulate(first, buildPlan(first)));
+    const plan = { ...done, teamIcons: teamIconTodos(teams, roles, true) };
+    assert.equal(countPlan(plan).teamIcons, 1);
+    assert.ok(hasWork(plan));
+    const e = buildPreview(plan, null, { pendingLeague: null, noLeague: false }).embeds[0]!.toJSON();
+    assert.ok((e.fields ?? []).some((f) => f.value.includes("Simgesiz")));
   });
 });
 
