@@ -7,6 +7,7 @@ import {
   ChannelType,
   GuildFeature,
   channelMention,
+  roleMention,
   userMention,
   type ButtonInteraction,
   type ModalSubmitFields,
@@ -38,7 +39,7 @@ import { LOGO_MAX_BYTES, teamNameKey, validateLogo, validateTeamName } from "../
 import { upsertIdCard } from "../../kayit/idCard.ts";
 import { validateGameId, validateGameName } from "../../kayit/validation.ts";
 import { log } from "../../logger.ts";
-import { applyRoleChanges, roleChangesForDiff } from "../../takim/roles.ts";
+import { applyRoleChanges, ensureTeamRole, roleChangesForApproval, roleChangesForDiff } from "../../takim/roles.ts";
 import { resolveRoster, rosterDiff } from "../../takim/roster.ts";
 import { rosterLines } from "../../takim/staffMessage.ts";
 import { validateRosterSelection } from "../../takim/validation.ts";
@@ -507,6 +508,21 @@ async function refreshTeamStaffCard(interaction: ModalSubmitInteraction<"cached"
   }
 }
 
+/**
+ * Onaylı ama rolü olmayan takım (onayda rol oluşturulamadı ya da onay yarıda kaldı): rol oluşturulur, kadroya takım rolü,
+ * kaptanlara kaptan rolü verilir (zaten varsa değişmez). Sorunlar `warnings`e eklenir; oluşan rolün ID'si döner.
+ */
+async function retryTeamRole(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, app: TeamApplication, warnings: string[]): Promise<string | null> {
+  const reason = `Takım rolü yeniden denendi #${app.id} (yetkili: ${interaction.user.tag})`;
+  const created = await ensureTeamRole(interaction.guild, ctx, app, reason);
+  warnings.push(...created.warnings);
+  if (!created.roleId) return null;
+  const { captainRoleId } = getGuildSettings(ctx.db, interaction.guildId);
+  warnings.push(...(await applyRoleChanges(interaction.guild, roleChangesForApproval(getRoster(ctx.db, app.id), created.roleId, captainRoleId), reason)));
+  log.info("Takım rolü yeniden denenip oluşturuldu", { appId: app.id, roleId: created.roleId, by: interaction.user.id });
+  return created.roleId;
+}
+
 async function handleTeamIdentityForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, appId: number): Promise<void> {
   // Logo indirme + rol/emoji/duyuru ağ işlemleri; önce "bekle".
   await interaction.deferReply(EPHEMERAL);
@@ -533,8 +549,25 @@ async function handleTeamIdentityForm(interaction: ModalSubmitInteraction<"cache
     if (!image.ok) return void (await fail(image.error));
   }
   const nameChanged = name.value !== app.name;
+  // Onayda takım rolü oluşturulamadıysa (izin / ağ hatası, yarıda kalan onay) bu form rolü yeniden dener; ad/logo değişmese de.
+  const warnings: string[] = [];
   if (!nameChanged && !logoAttachment) {
-    await interaction.editReply(msg.info("Değişiklik yok", `**${app.name}** adı aynı; yeni logo yüklenmedi.`));
+    if (app.status !== "approved" || app.roleId) {
+      await interaction.editReply(msg.info("Değişiklik yok", `**${app.name}** adı aynı; yeni logo yüklenmedi.`));
+      return;
+    }
+    const createdRoleId = await retryTeamRole(interaction, ctx, app, warnings);
+    if (createdRoleId) await refreshTeamStaffCard(interaction, ctx, findApplicationById(ctx.db, app.id)!, false);
+    const done = createdRoleId
+      ? ui.success("Takım rolü oluşturuldu", `**${app.name}** — ${roleMention(createdRoleId)} kadroya verildi. Ad ve logo değişmedi.`)
+      : ui.warning("Takım rolü oluşturulamadı", `**${app.name}** — ad ve logo değişmedi.`);
+    await interaction.editReply({ embeds: [withWarnings(done, warnings)] });
+    await audit(ctx, interaction.guild, {
+      action: createdRoleId ? "Takım rolü oluşturuldu" : "Takım rolü oluşturulamadı",
+      actorId: interaction.user.id,
+      kind: createdRoleId ? "success" : "warning",
+      lines: [`**Takım:** ${app.name} (#${app.id})${createdRoleId ? ` — rol ${roleMention(createdRoleId)}` : ""}`, ...warnings.map((w) => `⚠️ ${w}`)],
+    });
     return;
   }
 
@@ -560,13 +593,15 @@ async function handleTeamIdentityForm(interaction: ModalSubmitInteraction<"cache
     throw err;
   }
   if (newLogo && newLogo.relativePath !== app.logoPath) await removeFile(uploadAbsolutePath(ctx.config.dataDir, app.logoPath));
-  const fresh = findApplicationById(ctx.db, app.id)!;
+  let fresh = findApplicationById(ctx.db, app.id)!;
+  // Eksik takım rolü yeni ad/logoyla oluşturulur; o zaman aşağıdaki rol adı/ikonu güncellemesi gerekmez.
+  const createdRoleId = fresh.status === "approved" && !fresh.roleId ? await retryTeamRole(interaction, ctx, fresh, warnings) : null;
+  if (createdRoleId) fresh = findApplicationById(ctx.db, app.id)!;
 
   // Onaylı takım: rol adı/ikonu, eski emoji (logo değiştiyse; yenisi ilk sonuç mesajında oluşur) ve duyuru. Sorunlar uyarı; değişiklik geri alınmaz.
-  const warnings: string[] = [];
   const reason = `Takım adı/logo değişikliği #${app.id} (yetkili: ${interaction.user.tag})`;
   if (fresh.status === "approved") {
-    if (fresh.roleId) {
+    if (fresh.roleId && !createdRoleId) {
       const role = await interaction.guild.roles.fetch(fresh.roleId).catch(() => null);
       if (!role) warnings.push("Takım rolü bulunamadı; rol adı/ikonu güncellenmedi.");
       else {
@@ -610,7 +645,11 @@ async function handleTeamIdentityForm(interaction: ModalSubmitInteraction<"cache
   await refreshTeamStaffCard(interaction, ctx, fresh, Boolean(newLogo));
 
   log.info("Takım adı/logo güncellendi", { appId: app.id, by: interaction.user.id, from: app.name, to: fresh.name, logoChanged: Boolean(newLogo), warnings });
-  const changes = [...(nameChanged ? [`🏷️ Ad: **${app.name}** → **${fresh.name}**`] : []), ...(newLogo ? ["🖼️ Logo yenilendi"] : [])].join("\n");
+  const changes = [
+    ...(nameChanged ? [`🏷️ Ad: **${app.name}** → **${fresh.name}**`] : []),
+    ...(newLogo ? ["🖼️ Logo yenilendi"] : []),
+    ...(createdRoleId ? [`🎭 Takım rolü oluşturuldu: ${roleMention(createdRoleId)} (kadroya verildi)`] : []),
+  ].join("\n");
   const done = ui.success("Takım güncellendi", `**${fresh.name}** (${fresh.status === "approved" ? "onaylı" : "bekleyen"})\n${changes}`);
   await interaction.editReply({ embeds: [withWarnings(done, warnings)] });
   await audit(ctx, interaction.guild, {

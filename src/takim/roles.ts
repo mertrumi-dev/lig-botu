@@ -1,8 +1,11 @@
-// Takım ve kaptan rollerinin üyelere uygulanması. Onayda ve yetkili kadro düzenlemesinde aynı yol:
+// Takım rolünün oluşturulması ve takım/kaptan rollerinin üyelere uygulanması. Onayda ve yetkili kadro düzenlemesinde aynı yol:
 // önce kadro farkından rol değişiklikleri üretilir (saf), sonra Discord'a uygulanır (uyarılar döner, hata fırlatmaz).
 
-import { userMention, type Guild } from "discord.js";
+import { GuildFeature, userMention, type Guild } from "discord.js";
+import { setTeamRoleId, type TeamApplication } from "../db/teams.ts";
+import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
+import { uploadAbsolutePath } from "../storage/uploads.ts";
 import type { ResolvedMember, RosterDiff } from "./roster.ts";
 
 export interface RoleChange {
@@ -51,6 +54,51 @@ export function roleChangesForApproval(
   captainRoleId: string | null,
 ): RoleChange[] {
   return roleChangesForDiff({ added: [...roster], removed: [], roleChanged: [] }, teamRoleId, captainRoleId);
+}
+
+/** Rolü şu an oluşturulan takımlar: aynı takım için ikinci (eşzamanlı) deneme ikinci bir rol açmasın. */
+const creatingTeamRoles = new Set<number>();
+
+/**
+ * Takım rolü: takımın kayıtlı rolü yoksa oluşturur (logo rol ikonu olur) ve veritabanına yazar; varsa dokunmaz.
+ * Onayda ve onayda oluşturulamayan rolün yeniden denenmesinde (yetkili → Takım Adı / Logo) aynı yol. Sorunlar uyarı; hata dışarı çıkmaz.
+ */
+export async function ensureTeamRole(
+  guild: Guild,
+  ctx: AppContext,
+  app: TeamApplication,
+  reason: string,
+): Promise<{ roleId: string | null; warnings: string[] }> {
+  if (app.roleId) return { roleId: app.roleId, warnings: [] };
+  if (creatingTeamRoles.has(app.id)) return { roleId: null, warnings: ["Takım rolü şu an oluşturuluyor; biraz sonra tekrar dene."] };
+  creatingTeamRoles.add(app.id);
+  const warnings: string[] = [];
+  let roleId: string | null = null;
+  try {
+    const role = await guild.roles.create({ name: app.name, mentionable: true, reason });
+    roleId = role.id;
+    setTeamRoleId(ctx.db, app.id, role.id);
+
+    // Logo → rol ikonu. Discord bunu yalnızca ROLE_ICONS özelliği olan (Boost 2+) sunucularda kabul eder.
+    if (!guild.features.includes(GuildFeature.RoleIcons)) {
+      warnings.push("Sunucu rol ikonlarını desteklemiyor (Boost seviye 2 gerekir); takım rolü logosuz oluşturuldu.");
+    } else {
+      try {
+        await role.setIcon(uploadAbsolutePath(ctx.config.dataDir, app.logoPath), reason);
+      } catch (err) {
+        log.warn("Takım rolü ikonu ayarlanamadı", { err, appId: app.id });
+        warnings.push("Takım logosu rol ikonu olarak eklenemedi (dosya biçimi/boyutu); rol logosuz kaldı.");
+      }
+    }
+  } catch (err) {
+    log.warn("Takım rolü oluşturulamadı", { err, appId: app.id });
+    warnings.push(
+      "Takım rolü oluşturulamadı. Botun 'Rolleri Yönet' izni var mı kontrol edin; sonra yetkili paneli → **Takım Adı / Logo** ile bu takımın formunu gönderince rol yeniden denenir.",
+    );
+  } finally {
+    creatingTeamRoles.delete(app.id);
+  }
+  return { roleId, warnings };
 }
 
 /** Değişiklikleri uygular. Üye bulunamazsa / izin yoksa uyarı döner; hiçbir hata dışarı çıkmaz. */

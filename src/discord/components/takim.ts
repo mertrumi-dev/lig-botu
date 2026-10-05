@@ -4,7 +4,6 @@
 
 import {
   FileUploadBuilder,
-  GuildFeature,
   LabelBuilder,
   ModalBuilder,
   TextInputBuilder,
@@ -30,7 +29,6 @@ import {
   findApplicationById,
   getRoster,
   rejectApplication,
-  setTeamRoleId,
   updateApplication,
   type RosterEntry,
   type TeamApplication,
@@ -39,7 +37,7 @@ import { imageExtension } from "../../kayit/validation.ts";
 import { log } from "../../logger.ts";
 import { isDemoUser } from "../../demo/state.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
-import { applyRoleChanges, roleChangesForApproval } from "../../takim/roles.ts";
+import { applyRoleChanges, ensureTeamRole, roleChangesForApproval } from "../../takim/roles.ts";
 import { resolveRoster } from "../../takim/roster.ts";
 import {
   TAKIM_FIELDS,
@@ -437,39 +435,27 @@ async function applyTeamApprovalSideEffects(
   roster: readonly RosterEntry[],
   captainRoleId: string | null,
 ): Promise<{ roleId: string | null; warnings: string[] }> {
-  const warnings: string[] = [];
   const reason = `Takım onayı #${app.id}`;
-  let roleId: string | null = null;
-
-  try {
-    const role = await interaction.guild.roles.create({ name: app.name, mentionable: true, reason });
-    roleId = role.id;
-    setTeamRoleId(ctx.db, app.id, role.id);
-
-    // Logo → rol ikonu. Discord bunu yalnızca ROLE_ICONS özelliği olan (Boost 2+) sunucularda kabul eder.
-    if (!interaction.guild.features.includes(GuildFeature.RoleIcons)) {
-      warnings.push("Sunucu rol ikonlarını desteklemiyor (Boost seviye 2 gerekir); takım rolü logosuz oluşturuldu.");
-    } else {
-      try {
-        await role.setIcon(uploadAbsolutePath(ctx.config.dataDir, app.logoPath), reason);
-      } catch (err) {
-        log.warn("Takım rolü ikonu ayarlanamadı", { err, appId: app.id });
-        warnings.push("Takım logosu rol ikonu olarak eklenemedi (dosya biçimi/boyutu); rol logosuz kaldı.");
-      }
-    }
-  } catch (err) {
-    log.warn("Takım rolü oluşturulamadı", { err, appId: app.id });
-    warnings.push("Takım rolü oluşturulamadı. Botun 'Rolleri Yönet' izni var mı kontrol edin.");
-  }
+  // Rol oluşturulamazsa onay geri alınmaz; yetkili sonra Takım Adı / Logo formuyla yeniden dener.
+  const { roleId, warnings } = await ensureTeamRole(interaction.guild, ctx, app, reason);
 
   if (!captainRoleId) warnings.push("Kaptan rolü ayarlı değil (`/ayar kaptan-rol`); kaptanlara kaptan rolü verilmedi.");
   warnings.push(...(await applyRoleChanges(interaction.guild, roleChangesForApproval(roster, roleId, captainRoleId), reason)));
 
+  // DM yalnızca gerçekten dağıtılan rolleri söyler (takım rolü oluşturulamadıysa / kaptan rolü ayarlı değilse yazmaz).
+  const rolesGiven =
+    roleId && captainRoleId
+      ? " Takım rolü kadroya, kaptan rolü kaptanlara verildi."
+      : roleId
+        ? " Takım rolü kadroya verildi."
+        : captainRoleId
+          ? " Kaptan rolü kaptanlara verildi."
+          : "";
   const captains = roster.filter((m) => m.role !== "player").map((m) => m.discordUserId);
   await dmUsers(ctx, captains, {
     embeds: [
       ui
-        .success("Takım başvurunuz onaylandı", `**${app.name}** bu sezon ligde! Takım rolü kadroya, kaptan rolü kaptanlara verildi.`)
+        .success("Takım başvurunuz onaylandı", `**${app.name}** bu sezon ligde!${rolesGiven}`)
         .addFields({ name: "Kadro", value: rosterLines(roster) }),
     ],
   });
