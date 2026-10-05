@@ -191,23 +191,23 @@ export function setOpponentConfirm(db: Database, id: number, by: string, confirm
 }
 
 /**
- * Yetkili "tekrar oynatılsın" kararı (kopma): bekleyen bildirim silinir, maç sıradaki haftaya kayar (erteleme hakkı düşmez).
- * Yeni oynanacak haftayı döner; bildirim bekleyen değilse ya da maç oynanmış sayılıyorsa null.
+ * Yetkili "tekrar oynatılsın" kararı (kopma): bekleyen bildirim silinir, maç verilen haftaya (sıradaki paylaşılacak hafta)
+ * kayar (erteleme hakkı düşmez). Yeni oynanacak haftayı döner; bildirim bekleyen değilse ya da maç oynanmış sayılıyorsa null.
  */
-export function rescheduleForReplay(db: Database, reportId: number): number | null {
+export function rescheduleForReplay(db: Database, reportId: number, playRound: number): number | null {
   const report = findReportById(db, reportId);
   if (!report || report.status !== "pending") return null;
   db.exec("BEGIN");
   try {
-    const m = db.prepare("SELECT COALESCE(play_round, round) AS play_round FROM matches WHERE id = ? AND status = 'scheduled'").get(report.matchId) as { play_round: number } | undefined;
+    const m = db.prepare("SELECT 1 FROM matches WHERE id = ? AND status = 'scheduled'").get(report.matchId);
     if (!m) {
       db.exec("ROLLBACK");
       return null;
     }
     db.prepare("DELETE FROM match_reports WHERE id = ?").run(reportId);
-    db.prepare("UPDATE matches SET play_round = ? WHERE id = ?").run(m.play_round + 1, report.matchId);
+    db.prepare("UPDATE matches SET play_round = ? WHERE id = ?").run(playRound, report.matchId);
     db.exec("COMMIT");
-    return m.play_round + 1;
+    return playRound;
   } catch (err) {
     db.exec("ROLLBACK");
     throw err;

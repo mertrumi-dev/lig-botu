@@ -26,7 +26,7 @@ import {
   upsertStat,
 } from "../src/db/reports.ts";
 import { createDispute, decideDispute, DisputeExistsError, findOpenDisputeByReport, listDisputeMedia, listOpenDisputes } from "../src/db/disputes.ts";
-import { findMatchById } from "../src/db/matches.ts";
+import { findMatchById, listMatchesPlayedIn, maxRound } from "../src/db/matches.ts";
 import { openScheduling, resolveForfeit } from "../src/db/scheduling.ts";
 import { getOrCreateSeason } from "../src/db/seasons.ts";
 import { approveApplication, createApplication, getRoster } from "../src/db/teams.ts";
@@ -35,7 +35,7 @@ import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
 import { computeStandings } from "../src/lig/standings.ts";
 import { FORFEIT_SCORE } from "../src/lig/validation.ts";
 import { setLevel } from "../src/logger.ts";
-import { isImageType, isVideoType, mediaExtension, ownGoals, parseScore, parseStat } from "../src/mac/validation.ts";
+import { isImageType, isVideoType, mediaExtension, ownGoals, parseScore, parseStat, replayRound } from "../src/mac/validation.ts";
 import { teamStatsBlock } from "../src/mac/view.ts";
 
 const GUILD = "1000";
@@ -70,6 +70,13 @@ describe("maç sonucu doğrulama", () => {
     assert.equal(ownGoals(5, 4), 1);
     assert.equal(ownGoals(2, 2), 0);
     assert.equal(ownGoals(1, 3), 0);
+  });
+  it("tekrar oynatılsın haftası: maçın oynandığı hafta esas; sıradaki paylaşılacak hafta; kayacak hafta yoksa null", () => {
+    assert.equal(replayRound(1, 1, 6), 2, "aynı hafta karar: bir sonraki hafta (eskisi gibi)");
+    assert.equal(replayRound(1, 2, 6), 3, "karar ertesi gün (2. hafta paylaşılmış): saat ayarlaması açılmış haftaya değil 3. haftaya");
+    assert.equal(replayRound(5, 5, 6), 6);
+    assert.equal(replayRound(6, 6, 6), null, "5. haftadan ertelenip son haftaya kaymış maç: var olmayan 7. haftaya atılmaz");
+    assert.equal(replayRound(5, 6, 6), null, "son hafta paylaşıldıktan sonraki karar");
   });
 });
 
@@ -159,14 +166,25 @@ describe("maç sonucu bildirimleri", () => {
     const m = round1Match();
     const r = createReport(db, { matchId: m.id, leagueId, round: 1, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: 1, awayScore: 0, reportedBy: "c", reporterTeamId: m.homeTeamId, media: [], interruption: "unfinished" });
     assert.equal(findReportByMatch(db, m.id)?.interruption, "unfinished");
-    assert.equal(rescheduleForReplay(db, r.id), 2);
+    assert.equal(rescheduleForReplay(db, r.id, 2), 2);
     assert.equal(findReportByMatch(db, m.id), null);
     const fresh = findMatchById(db, m.id)!;
     assert.deepEqual([fresh.status, fresh.playRound, fresh.round], ["scheduled", 2, 1]);
-    assert.equal(rescheduleForReplay(db, r.id), null, "silinmiş bildirim");
+    assert.equal(rescheduleForReplay(db, r.id, 2), null, "silinmiş bildirim");
     const r2 = createReport(db, { matchId: m.id, leagueId, round: 2, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: 1, awayScore: 0, reportedBy: "c", reporterTeamId: m.homeTeamId, media: [] });
     approveReport(db, r2.id, "staff");
-    assert.equal(rescheduleForReplay(db, r2.id), null, "onaylı bildirimde tekrar yok");
+    assert.equal(rescheduleForReplay(db, r2.id, 3), null, "onaylı bildirimde tekrar yok");
+  });
+
+  it("kopma kararı gecikirse maç geçmiş haftaya değil sıradaki paylaşılacak haftaya alınır, o haftanın saat ayarlamasına girer", () => {
+    const m = round1Match();
+    const r = createReport(db, { matchId: m.id, leagueId, round: 1, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: 1, awayScore: 0, reportedBy: "c", reporterTeamId: m.homeTeamId, media: [], interruption: "unfinished" });
+    markPosted(db, leagueId, 3, new Date()); // yetkili kararı 2. ve 3. hafta paylaşıldıktan sonra
+    const week = replayRound(findMatchById(db, m.id)!.playRound, 3, maxRound(db, leagueId));
+    assert.equal(week, 4);
+    assert.equal(rescheduleForReplay(db, r.id, week!), 4);
+    assert.ok(listMatchesPlayedIn(db, leagueId, 4).some((x) => x.id === m.id), "4. haftanın maçları arasında");
+    assert.ok(openScheduling(db, leagueId, 4, new Date()).includes(m.id), "4. hafta paylaşılınca saat ayarlaması açılır");
   });
 
   it("itiraz: bildirim başına tek açık itiraz; karar bir kez; açık itirazlar lig bazında listelenir", () => {

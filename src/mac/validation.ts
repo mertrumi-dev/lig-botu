@@ -53,6 +53,15 @@ export function mediaExtension(contentType: string | null, fallbackName: string)
   return /^[a-z0-9]{1,5}$/i.test(ext) ? ext.toLowerCase() : "bin";
 }
 
+/**
+ * Kopma, "tekrar oynatılsın": maç sıradaki paylaşılacak haftaya alınır (o haftanın saat ayarlamasına girsin). Oynandığı hafta esas
+ * (ertelenip kaymış olabilir); karar gecikip sonraki hafta(lar) paylaşıldıysa son paylaşılandan sonrası. Kayacak hafta yoksa null. (saf)
+ */
+export function replayRound(playRound: number, lastPostedRound: number, lastRound: number): number | null {
+  const round = Math.max(playRound, lastPostedRound) + 1;
+  return round > lastRound ? null : round;
+}
+
 /** Takımın KK sayısı: skor − girilen goller (negatif olamaz; olursa 0 ve uyarı). */
 export function ownGoals(teamScore: number, goalsEntered: number): number {
   return Math.max(0, teamScore - goalsEntered);

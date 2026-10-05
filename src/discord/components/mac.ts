@@ -74,6 +74,7 @@ import { findMatchById } from "../../db/matches.ts";
 import { findOpenDisputeByReport } from "../../db/disputes.ts";
 import { ITIRAZ_IDS } from "../../mac/dispute.ts";
 import type { Interruption } from "../../db/reports.ts";
+import { replayRound } from "../../mac/validation.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { audit } from "../audit.ts";
 import { captainContext, teamRef } from "../captain.ts";
@@ -649,12 +650,16 @@ async function handleReplay(interaction: ButtonInteraction<"cached">, ctx: AppCo
   if (report.status !== "pending") return void (await respond(interaction, msg.info("Bu sonuç onaylanmış; önce Onayı Geri Al")));
   const league = findLeagueById(ctx.db, report.leagueId);
   if (!league) return void (await respond(interaction, msg.error("Lig bulunamadı.")));
-  if (report.round >= maxRound(ctx.db, league.id)) return void (await respond(interaction, msg.error("Son haftada tekrar için kayacak hafta yok; skoru düzeltip onaylayın ya da hükmen kararı verin.", "Tekrar oynatılamaz")));
+  const match = findMatchById(ctx.db, report.matchId);
+  if (!match) return void (await respond(interaction, msg.error("Maç bulunamadı.")));
+  // Bildirimin haftası değil maçın oynandığı hafta esas: ertelenip son haftaya kaymış maç var olmayan haftaya atılmasın.
+  const target = replayRound(match.playRound, league.lastPostedRound, maxRound(ctx.db, league.id));
+  if (target === null) return void (await respond(interaction, msg.error("Son haftada tekrar için kayacak hafta yok; skoru düzeltip onaylayın ya da hükmen kararı verin.", "Tekrar oynatılamaz")));
   const home = teamRef(ctx, report.homeTeamId);
   const away = teamRef(ctx, report.awayTeamId);
 
   await interaction.deferUpdate();
-  const newRound = rescheduleForReplay(ctx.db, reportId);
+  const newRound = rescheduleForReplay(ctx.db, reportId, target);
   if (newRound === null) return void (await interaction.followUp({ ...msg.info("Bu bildirim az önce değişti (onaylandı ya da silindi)"), ...EPHEMERAL }));
   log.info("Kopma: maç tekrar oynatılacak", { reportId, matchId: report.matchId, newRound, by: interaction.user.id });
   try {
