@@ -25,6 +25,7 @@ import { activeCompetitionsForTeam, createLeague, findLeagueById, listLeagues, l
 import { maxRound } from "../src/db/matches.ts";
 import { cupRoundLabel, isCupKnockoutMatch, roundChip } from "../src/kupa/label.ts";
 import { approve, insertPending } from "../src/db/players.ts";
+import { approveReport, createReport, rescheduleForReplay } from "../src/db/reports.ts";
 import { getOrCreateSeason } from "../src/db/seasons.ts";
 import { approveApplication, createApplication } from "../src/db/teams.ts";
 import { renderBracketImage, renderCupChampionImage, renderCupFixtureImage, renderCupGroupsImage } from "../src/gorsel/kupa.ts";
@@ -342,6 +343,45 @@ describe("kupa veritabanı ve akış", () => {
     assert.equal(cupLeague(db, cup).nextPostAt, null);
     assert.equal(setCupTieWinner(db, t1!.legs[1]!.id, t1!.first), false, "bitmiş kupada seçim değişmez");
     assert.equal(findLeagueById(db, leagueId)!.status, "waiting", "asıl lige dokunulmaz");
+  });
+
+  it("altın gol: kopma kararıyla rövanş gününe kayan 1. maç da toplamı eşitleyemez; normal sırada ve hükmen rövanşta kontrol yok", () => {
+    const cup0 = getOrCreateCup(db, { guildId: GUILD, seasonId, kind: "ucl", createdBy: "o" });
+    const f = (validateFormat({ groupCount: "2", groupSize: "4", advance: "2", bestExtra: "0", legs: 1 }) as { value: CupFormat }).value;
+    setCupFormat(db, cup0.id, f);
+    setCupTeamsFromLeague(db, cup0.id, leagueId, teamIds.slice(0, 8));
+    setCupGroups(db, cup0.id, drawGroups(teamIds.slice(0, 8), f, seeded(7)));
+    assert.ok(startCup(db, cup0.id, groupFixtures(cupGroups(db, cup0.id), 1), 8, new Date("2026-10-04T23:00:00Z")));
+    let cup = findCupById(db, cup0.id)!;
+    for (const m of listCupMatches(db, cup.id, "group")) play(m.id, 2, 0);
+    const league = cupLeague(db, cup);
+    markPosted(db, league.id, 3, null);
+    assert.ok(openKnockoutRound(db, cup.id, "sf", drawKnockout(cupQualifiers(db, cup), "sf", seeded(2)), 2, "group", new Date("2026-10-07T23:00:00Z")));
+    cup = findCupById(db, cup.id)!;
+    const [t1, t2] = currentRound(db, cup)!.ties;
+    const report = (m: { id: number; homeTeamId: number; awayTeamId: number }, round: number, home: number, away: number, interruption: "none" | "unfinished" = "none") =>
+      createReport(db, { matchId: m.id, leagueId: league.id, round, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: home, awayScore: away, reportedBy: "c", reporterTeamId: m.homeTeamId, media: [], interruption });
+
+    // 1. maç koptu (tamamlanamadı) → Tekrar Oynatılsın → rövanş gününe (5) kayar; rövanş önce bildirilir: 1-1.
+    const [leg1, leg2] = t1!.legs;
+    assert.equal(rescheduleForReplay(db, report(leg1!, 4, 1, 0, "unfinished").id, 5), 5);
+    const rovans = report(leg2!, 5, 1, 1);
+    assert.equal(cupGoldenGoalProblem(db, leg2!.id, 1, 1), null, "1. maçın skoru yokken rövanş kontrol edilemez");
+    assert.ok(cupGoldenGoalProblem(db, leg1!.id, 1, 1), "rövanş onay beklerken: 1. maç toplamı eşitleyemez");
+    assert.equal(cupGoldenGoalProblem(db, leg1!.id, 2, 1), null);
+    assert.ok(approveReport(db, rovans.id, "staff"));
+    assert.ok(cupGoldenGoalProblem(db, leg1!.id, 1, 1), "rövanş onaylıyken de");
+    assert.equal(cupGoldenGoalProblem(db, leg1!.id, 0, 1), null);
+
+    // Normal sıra (1. maç 4. günde): rövanşın skoru bilinse de 1. maç eskisi gibi kontrol edilmez (geç onay / düzeltme).
+    const [o1, o2] = t2!.legs;
+    report(o2!, 5, 1, 1);
+    assert.equal(cupGoldenGoalProblem(db, o1!.id, 1, 1), null);
+    db.prepare("UPDATE matches SET play_round = 5 WHERE id = ?").run(o1!.id);
+    assert.ok(cupGoldenGoalProblem(db, o1!.id, 1, 1), "rövanş gününe kayınca kontrol edilir");
+    // Rövanş hükmenle bittiyse (bekleyen bildirim kalsa da) 1. maça kontrol yok: eşitlikte yetkili turu geçeni seçer.
+    db.prepare("UPDATE matches SET status = 'forfeit', home_score = 3, away_score = 0 WHERE id = ?").run(o2!.id);
+    assert.equal(cupGoldenGoalProblem(db, o1!.id, 1, 1), null, "kalan bildirimin 1-1'i sayılmaz");
   });
 });
 

@@ -120,20 +120,27 @@ export function undecidedTies(db: Database, cup: Cup): TieView[] {
 }
 
 /**
- * Bildirilen / düzeltilen skor kupa elemesinin bitirici maçında toplamı eşitliyor mu (altın gol kuralı)? Lig ya da grup maçı,
- * rövanşlı turun 1. maçı ya da 1. maçın skoru henüz bilinmiyorsa null. 1. maç onay bekliyorsa bildirilen skoru sayılır.
+ * Bildirilen / düzeltilen skor kupa elemesinin bitirici maçında toplamı eşitliyor mu (altın gol kuralı)? Lig ya da grup maçı ya da
+ * diğer ayağın skoru henüz bilinmiyorsa null. Rövanşlı turda bitirici maç rövanştır; 1. maç onay bekliyorsa bildirilen skoru sayılır.
+ * 1. maç kopma kararıyla (Tekrar Oynatılsın) rövanş gününe ya da sonrasına kaydıysa eşleşmeyi o bitirebilir: rövanşın bildirilmiş
+ * skoru (onaylı ya da onay bekleyen) varsa 1. maç da toplamı eşitleyemez. Rövanş hükmen ya da bildirilmeyip 0-0 bittiyse 1. maça
+ * kontrol yok (eşitlikte yetkili turu geçeni seçer); normal sırada 1. maç eskisi gibi kontrol edilmez.
  */
 export function cupGoldenGoalProblem(db: Database, matchId: number, homeScore: number, awayScore: number): string | null {
   const m = findCupMatchById(db, matchId);
   if (!m || m.stage === "group") return null;
   if (legsOf(m.stage) === 1) return goldenGoalProblem(m.homeTeamId, homeScore, awayScore, null);
-  if (m.leg !== 2) return null;
-  const first = listCupMatches(db, m.cupId, m.stage).find((x) => x.tieNo === m.tieNo && x.leg === 1);
-  if (!first) return null;
-  let earlier = { home: first.homeTeamId, homeScore: first.homeScore, awayScore: first.awayScore };
+  const other = listCupMatches(db, m.cupId, m.stage).find((x) => x.tieNo === m.tieNo && x.leg !== m.leg);
+  if (!other) return null;
+  if (m.leg === 1) {
+    if (m.playRound < other.playRound || other.status === "forfeit" || other.unreported) return null;
+    const r = findReportByMatch(db, other.id);
+    return r ? goldenGoalProblem(m.homeTeamId, homeScore, awayScore, { home: other.homeTeamId, homeScore: r.homeScore, awayScore: r.awayScore }) : null;
+  }
+  let earlier = { home: other.homeTeamId, homeScore: other.homeScore, awayScore: other.awayScore };
   if (earlier.homeScore === null) {
-    const r = findReportByMatch(db, first.id);
-    if (r && r.status === "pending") earlier = { home: first.homeTeamId, homeScore: r.homeScore, awayScore: r.awayScore };
+    const r = findReportByMatch(db, other.id);
+    if (r && r.status === "pending") earlier = { home: other.homeTeamId, homeScore: r.homeScore, awayScore: r.awayScore };
   }
   return goldenGoalProblem(m.homeTeamId, homeScore, awayScore, earlier);
 }
