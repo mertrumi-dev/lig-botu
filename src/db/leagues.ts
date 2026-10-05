@@ -255,15 +255,18 @@ export function slotAliases(db: Database, leagueId: number): Map<number, number>
   return resolved;
 }
 
+// Sonucu bildirilmiş (onay bekleyen) maç hükmen yazılmaz: oynanmış maçtır, olağan yetkili onayından geçer
+// (yoksa onay hükmenin üzerine yazar ve tablo tıklama sırasına göre değişir).
 const FORFEIT_DUE_SQL = `
   UPDATE matches SET status = 'forfeit',
     home_score = CASE WHEN home_team_id = ? THEN 0 ELSE ? END,
     away_score = CASE WHEN away_team_id = ? THEN 0 ELSE ? END
-  WHERE league_id = ? AND status = 'scheduled' AND round <= ? AND (home_team_id = ? OR away_team_id = ?)`;
+  WHERE league_id = ? AND status = 'scheduled' AND round <= ? AND (home_team_id = ? OR away_team_id = ?)
+    AND id NOT IN (SELECT match_id FROM match_reports WHERE league_id = ?)`;
 
 /**
- * Takımı kapatır (active → closed). Sırası gelmiş (round ≤ lastPostedRound) ve oynanmamış maçları hemen hükmen olur;
- * sonraki haftalar paylaşım sırasında (forfeitDueMatches). Kapalı olan ya da ligde olmayan takım için false.
+ * Takımı kapatır (active → closed). Sırası gelmiş (round ≤ lastPostedRound), oynanmamış ve sonucu bildirilmemiş maçları
+ * hemen hükmen olur; sonraki haftalar paylaşım sırasında (forfeitDueMatches). Kapalı olan ya da ligde olmayan takım için false.
  */
 export function closeLeagueTeam(
   db: Database,
@@ -286,7 +289,7 @@ export function closeLeagueTeam(
       return { ok: false, forfeited: 0 };
     }
     const forfeited = Number(
-      db.prepare(FORFEIT_DUE_SQL).run(teamId, forfeitScore, teamId, forfeitScore, leagueId, lastPostedRound, teamId, teamId).changes,
+      db.prepare(FORFEIT_DUE_SQL).run(teamId, forfeitScore, teamId, forfeitScore, leagueId, lastPostedRound, teamId, teamId, leagueId).changes,
     );
     db.exec("COMMIT");
     return { ok: true, forfeited };

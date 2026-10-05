@@ -80,6 +80,7 @@ import { postAnnouncement, seasonTeamsPayload, teamReplacedPayload, type Announc
 import { maxRound } from "../../db/matches.ts";
 import { getSeasonById } from "../../db/seasons.ts";
 import { setCaptainBan } from "../../db/players.ts";
+import { findReportByMatch } from "../../db/reports.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
 import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
 
@@ -505,6 +506,13 @@ async function handleTransferWindow(interaction: ButtonInteraction<"cached">, ct
 
 // ---------------------------------------------------------------- Takım kapat
 
+/** Kapatınca hemen hükmen yazılacak maçlar: sırası gelmiş, oynanmamış ve sonucu bildirilmemiş (closeLeagueTeam ile aynı koşul). */
+function dueForfeitMatches(ctx: AppContext, league: League, teamId: number) {
+  return listMatches(ctx.db, league.id).filter(
+    (m) => m.status === "scheduled" && m.round <= league.lastPostedRound && (m.homeTeamId === teamId || m.awayTeamId === teamId) && !findReportByMatch(ctx.db, m.id),
+  );
+}
+
 async function handleCloseButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
   const league = await requireActiveLeague(interaction, ctx, leagueId);
   if (!league) return;
@@ -524,9 +532,7 @@ async function handleCloseSelect(interaction: StringSelectMenuInteraction<"cache
   if (!slot || !app || slot.status !== "active") {
     return void (await interaction.reply({ ...msg.error("Bu takım ligde aktif değil."), ...EPHEMERAL }));
   }
-  const due = listMatches(ctx.db, league.id).filter(
-    (m) => m.status === "scheduled" && m.round <= league.lastPostedRound && (m.homeTeamId === teamId || m.awayTeamId === teamId),
-  ).length;
+  const due = dueForfeitMatches(ctx, league, teamId).length;
   await interaction.reply({ ...buildCloseConfirm(league, { id: app.id, name: app.name }, due), ...EPHEMERAL });
 }
 

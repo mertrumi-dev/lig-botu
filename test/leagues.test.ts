@@ -32,6 +32,7 @@ import { computeStandings } from "../src/lig/standings.ts";
 import { listMatches, maxRound } from "../src/db/matches.ts";
 import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
 import { approve, insertPending } from "../src/db/players.ts";
+import { approveReport, createReport } from "../src/db/reports.ts";
 import { getOrCreateSeason } from "../src/db/seasons.ts";
 import { approveApplication, createApplication } from "../src/db/teams.ts";
 import { setLevel } from "../src/logger.ts";
@@ -215,6 +216,31 @@ describe("ligler", () => {
     assert.equal(closedRow.points, 0);
     assert.equal(closedRow.played, 3);
     assert.equal(rows.filter((x) => x.teamId !== t).reduce((a, x) => a + x.points, 0), 9);
+  });
+
+  it("kapatma: sonucu bildirilmiş (onay bekleyen) maç hükmen yazılmaz; onaylanınca bildirilen skorla oynanmış sayılır", () => {
+    const { l, ids } = startedLeague();
+    const t = ids[0]!;
+    markPosted(db, l.id, 2, new Date());
+    const reported = listMatches(db, l.id).find((m) => m.round === 2 && (m.homeTeamId === t || m.awayTeamId === t))!;
+    const report = createReport(db, {
+      matchId: reported.id,
+      leagueId: l.id,
+      round: 2,
+      homeTeamId: reported.homeTeamId,
+      awayTeamId: reported.awayTeamId,
+      homeScore: 2,
+      awayScore: 1,
+      reportedBy: "u4",
+      reporterTeamId: reported.homeTeamId === t ? reported.awayTeamId : reported.homeTeamId,
+      media: [],
+    });
+    const r = closeLeagueTeam(db, l.id, t, "admin", 2, 3);
+    assert.equal(r.forfeited, 1, "yalnızca bildirilmemiş 1. hafta maçı hükmen");
+    assert.equal(listMatches(db, l.id).find((m) => m.id === reported.id)!.status, "scheduled", "bildirilen maç onayı bekler");
+    assert.equal(approveReport(db, report.id, "staff"), true);
+    const decided = listMatches(db, l.id).find((m) => m.id === reported.id)!;
+    assert.deepEqual([decided.status, decided.homeScore, decided.awayScore], ["played", 2, 1]);
   });
 
   it("iki tarafı da kapalı maç: hükmen ama skorsuz, tabloda sayılmaz", () => {
