@@ -39,6 +39,7 @@ import { isDemoUser } from "../../demo/state.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { applyRoleChanges, ensureTeamRole, roleChangesForApproval } from "../../takim/roles.ts";
 import { resolveRoster } from "../../takim/roster.ts";
+import { refreshTeamStaffCard } from "../../takim/staffPost.ts";
 import {
   TAKIM_FIELDS,
   TAKIM_IDS,
@@ -313,6 +314,9 @@ async function handleForm(
         return void (await fail("Başvuru artık düzenlenemiyor (durumu değişmiş)."));
       }
       if (newLogo) await removeFile(uploadAbsolutePath(ctx.config.dataDir, editing.logoPath));
+      // Başvurular yeniden açılınca düzenlenen ve kartı yetkili kanalına zaten gönderilmiş başvuru: kart yeni hâli göstersin.
+      const updated = findApplicationById(ctx.db, editing.id);
+      if (updated?.staffMessageId) await refreshTeamStaffCard(interaction.guild, ctx, updated, Boolean(newLogo));
       log.info("Takım başvurusu düzenlendi", { appId: editing.id, by: userId, season: season.number });
       await interaction.editReply({
         embeds: [

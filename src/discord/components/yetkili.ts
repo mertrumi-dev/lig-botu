@@ -32,9 +32,9 @@ import {
   type TeamApplication,
 } from "../../db/teams.ts";
 import { imageExtension } from "../../kayit/validation.ts";
-import { logoFile, postAnnouncement, teamRenamedPayload } from "../../lig/announce.ts";
+import { postAnnouncement, teamRenamedPayload } from "../../lig/announce.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
-import { buildTeamStaffEmbed, type TeamDecisionInfo } from "../../takim/staffMessage.ts";
+import { refreshTeamStaffCard } from "../../takim/staffPost.ts";
 import { LOGO_MAX_BYTES, teamNameKey, validateLogo, validateTeamName } from "../../takim/validation.ts";
 import { upsertIdCard } from "../../kayit/idCard.ts";
 import { validateGameId, validateGameName } from "../../kayit/validation.ts";
@@ -413,6 +413,8 @@ async function handleTeamForm(interaction: ModalSubmitInteraction<"cached">, ctx
       )),
     );
   }
+  // Yetkili kanalındaki başvuru kartı yeni kadroyu göstersin (onay kartından eski kadroya bakılıp karar verilmesin).
+  await refreshTeamStaffCard(interaction.guild, ctx, findApplicationById(ctx.db, app.id) ?? app, false);
 
   const changes = [
     ...diff.added.map((m) => `➕ ${userMention(m.discordUserId)} (${m.role === "player" ? "oyuncu" : m.role.toUpperCase()})`),
@@ -490,24 +492,6 @@ async function handleTeamIdentitySelect(interaction: StringSelectMenuInteraction
   await interaction.showModal(buildTeamIdentityModal(app));
 }
 
-/** Yetkili kanalındaki başvuru kartını yeni ad/logo ile günceller (butonlara dokunmaz). */
-async function refreshTeamStaffCard(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, app: TeamApplication, logoChanged: boolean): Promise<void> {
-  const { staffChannelId } = getGuildSettings(ctx.db, interaction.guildId);
-  if (!staffChannelId || !app.staffMessageId) return;
-  try {
-    const channel = await interaction.guild.channels.fetch(staffChannelId);
-    if (!channel || !channel.isTextBased()) return;
-    const message = await channel.messages.fetch(app.staffMessageId);
-    const decision: TeamDecisionInfo | undefined =
-      app.status === "approved" ? { status: "approved", decidedBy: app.decidedBy ?? interaction.user.id, ...(app.roleId ? { roleId: app.roleId } : {}) } : undefined;
-    const embed = buildTeamStaffEmbed(app, getRoster(ctx.db, app.id), decision);
-    const logo = logoChanged ? logoFile(ctx, app) : null;
-    await message.edit(logo ? { embeds: [embed], files: [logo.file], attachments: [] } : { embeds: [embed] });
-  } catch (err) {
-    log.warn("Takım yetkili kartı güncellenemedi", { err, appId: app.id });
-  }
-}
-
 /**
  * Onaylı ama rolü olmayan takım (onayda rol oluşturulamadı ya da onay yarıda kaldı): rol oluşturulur, kadroya takım rolü,
  * kaptanlara kaptan rolü verilir (zaten varsa değişmez). Sorunlar `warnings`e eklenir; oluşan rolün ID'si döner.
@@ -557,7 +541,7 @@ async function handleTeamIdentityForm(interaction: ModalSubmitInteraction<"cache
       return;
     }
     const createdRoleId = await retryTeamRole(interaction, ctx, app, warnings);
-    if (createdRoleId) await refreshTeamStaffCard(interaction, ctx, findApplicationById(ctx.db, app.id)!, false);
+    if (createdRoleId) await refreshTeamStaffCard(interaction.guild, ctx, findApplicationById(ctx.db, app.id)!, false);
     const done = createdRoleId
       ? ui.success("Takım rolü oluşturuldu", `**${app.name}** — ${roleMention(createdRoleId)} kadroya verildi. Ad ve logo değişmedi.`)
       : ui.warning("Takım rolü oluşturulamadı", `**${app.name}** — ad ve logo değişmedi.`);
@@ -642,7 +626,7 @@ async function handleTeamIdentityForm(interaction: ModalSubmitInteraction<"cache
       : "Takım bu sezon bir ligde değil; duyuru atılmadı.";
     if (w) warnings.push(w);
   }
-  await refreshTeamStaffCard(interaction, ctx, fresh, Boolean(newLogo));
+  await refreshTeamStaffCard(interaction.guild, ctx, fresh, Boolean(newLogo));
 
   log.info("Takım adı/logo güncellendi", { appId: app.id, by: interaction.user.id, from: app.name, to: fresh.name, logoChanged: Boolean(newLogo), warnings });
   const changes = [

@@ -73,7 +73,8 @@ export function buildTeamStaffEmbed(
     return embed;
   }
 
-  const when = time(new Date(), TimestampStyles.ShortDateTime);
+  // Kart sonradan yenilenince (kadro / ad-logo düzenleme) karar anı kayıttan gelir; karar anında henüz kayıtlı değil → şimdi.
+  const when = time(app.decidedAt ? new Date(app.decidedAt) : new Date(), TimestampStyles.ShortDateTime);
   if (decision.status === "approved") {
     embed.setColor(COLOR_APPROVED);
     embed.addFields({
