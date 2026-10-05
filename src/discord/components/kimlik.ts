@@ -15,7 +15,17 @@ import {
   type ButtonInteraction,
   type ModalSubmitInteraction,
 } from "discord.js";
-import { IdentityRequestExistsError, createIdentityRequest, decideIdentityRequest, findIdentityRequest, findPendingIdentityRequest, setIdentityRequestMessage, type IdentityRequest } from "../../db/identity.ts";
+import {
+  IdentityRequestExistsError,
+  createIdentityRequest,
+  decideIdentityRequest,
+  deletePendingIdentityRequest,
+  findIdentityRequest,
+  findPendingIdentityRequest,
+  reopenIdentityRequest,
+  setIdentityRequestMessage,
+  type IdentityRequest,
+} from "../../db/identity.ts";
 import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, findById, setIdentityChangeSeason, updateIdentity, type Player } from "../../db/players.ts";
 import { getCurrentSeason } from "../../db/seasons.ts";
 import { getGuildSettings } from "../../db/settings.ts";
@@ -125,6 +135,7 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
     throw err;
   }
   const settings = getGuildSettings(ctx.db, interaction.guildId);
+  let posted = false;
   try {
     const channel = await interaction.guild.channels.fetch(settings.staffChannelId!);
     if (channel && channel.isTextBased() && channel.isSendable()) {
@@ -134,9 +145,15 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
       );
       const sent = await channel.send({ embeds: [requestEmbed(req, e.player)], components: [row] });
       setIdentityRequestMessage(ctx.db, req.id, sent.id);
+      posted = true;
     }
   } catch (err) {
     log.error("Kimlik talebi yetkili kanalına gönderilemedi", { err, requestId: req.id });
+  }
+  if (!posted) {
+    // Yetkililere ulaşmayan talep açık kalsaydı kimse karar veremez, oyuncu da yeni talep açamazdı: geri al, söyle.
+    deletePendingIdentityRequest(ctx.db, req.id);
+    return void (await fail("Talebin yetkili kanalına iletilemedi. Yetkililere haber ver ve daha sonra tekrar dene."));
   }
   log.info("İsim/ID değişikliği talebi", { requestId: req.id, playerId: e.player.id, newName, newId, by: interaction.user.id });
   await interaction.editReply(msg.success("Talep gönderildi", "Yetkili onaylayınca isim/ID, takma adın ve ID kartın güncellenir. Bu sezonki tek hakkın onayla birlikte kullanılmış sayılır."));
@@ -150,13 +167,19 @@ async function handleDecision(interaction: ButtonInteraction<"cached">, ctx: App
   if (!req || !player) return void (await interaction.reply({ ...msg.error("Talep bulunamadı."), ...EPHEMERAL }));
   if (req.status !== "pending") return void (await interaction.reply({ ...msg.info("Bu talep zaten karara bağlandı"), ...EPHEMERAL }));
   await interaction.deferUpdate();
+  // Önce talep sahiplenilir: Onayla ile Reddet aynı anda basılırsa yalnızca biri işler (isim değişip talep "reddedildi" kalmasın).
+  if (!decideIdentityRequest(ctx.db, requestId, interaction.user.id, approve ? "approved" : "rejected")) return void (await interaction.followUp({ ...msg.info("Talep az önce karara bağlandı"), ...EPHEMERAL }));
   const warnings: string[] = [];
   if (approve) {
     const newName = req.newName ?? player.gameName;
     const newId = req.newId ?? player.gameId;
     try {
-      if (!updateIdentity(ctx.db, player.id, newName, newId)) return void (await interaction.followUp({ ...msg.error("Kayıt artık onaylı değil."), ...EPHEMERAL }));
+      if (!updateIdentity(ctx.db, player.id, newName, newId)) {
+        reopenIdentityRequest(ctx.db, requestId);
+        return void (await interaction.followUp({ ...msg.error("Kayıt artık onaylı değil."), ...EPHEMERAL }));
+      }
     } catch (err) {
+      reopenIdentityRequest(ctx.db, requestId);
       if (err instanceof DuplicateRegistrationError) return void (await interaction.followUp({ ...msg.error(`**${newId}** ID'si başka bir kayıtta kullanılıyor; talep uygulanamadı.`), ...EPHEMERAL }));
       throw err;
     }
@@ -173,7 +196,6 @@ async function handleDecision(interaction: ButtonInteraction<"cached">, ctx: App
     const w = await upsertIdCard(interaction.guild, ctx, settings, updated);
     if (w) warnings.push(w);
   }
-  if (!decideIdentityRequest(ctx.db, requestId, interaction.user.id, approve ? "approved" : "rejected")) return void (await interaction.followUp({ ...msg.info("Talep az önce karara bağlandı"), ...EPHEMERAL }));
   log.info("İsim/ID değişikliği talebi karara bağlandı", { requestId, approved: approve, by: interaction.user.id, warnings });
   const fresh = findIdentityRequest(ctx.db, requestId)!;
   await interaction.message.edit({ embeds: [requestEmbed(fresh, findById(ctx.db, player.id) ?? player, { by: interaction.user.id, approved: approve, warnings })], components: [] }).catch(() => null);

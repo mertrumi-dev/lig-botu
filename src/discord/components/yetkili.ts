@@ -247,7 +247,12 @@ async function handlePlayerForm(interaction: ModalSubmitInteraction<"cached">, c
   const identityChanged = newName !== player.gameName || newId !== player.gameId;
   const positionChanged = newPosition !== null && newPosition !== player.position;
   if (!identityChanged && !positionChanged) {
-    await interaction.editReply(msg.info("Değişiklik yok", `Kayıtlı bilgi zaten **${player.gameName}${player.gameId}** · ${positionLabel(player.position)}.`));
+    // Bilgi aynı olsa da ID kartına bakılır: onayda gönderilemeyen (kanal ayarsız/izinsiz) ya da silinen kart böyle yeniden gönderilir.
+    const w = await upsertIdCard(interaction.guild, ctx, getGuildSettings(ctx.db, guildId), player);
+    const same = `Kayıtlı bilgi zaten **${player.gameName}${player.gameId}** · ${positionLabel(player.position)}.`;
+    await interaction.editReply({
+      embeds: [withWarnings(ui.info("Değişiklik yok", w ? same : `${same}\nID kartı kontrol edildi (eksikse yeniden gönderildi).`), w ? [w] : [])],
+    });
     return;
   }
   // Ön kontrol: anlaşılır mesaj için. Asıl kilit veritabanı indeksinde.
@@ -516,7 +521,13 @@ async function handleTeamIdentityForm(interaction: ModalSubmitInteraction<"cache
 
   const name = validateTeamName(interaction.fields.getTextInputValue(YETKILI_FIELDS.teamName));
   if (!name.ok) return void (await fail(name.error));
-  const logoAttachment = interaction.fields.getUploadedFiles(YETKILI_FIELDS.teamLogo)?.first() ?? null;
+  // Alan hiç gelmediyse (dosya alanını göstermeyen eski Discord uygulaması) "yeni logo yok" sayılır.
+  let logoAttachment = null;
+  try {
+    logoAttachment = interaction.fields.getUploadedFiles(YETKILI_FIELDS.teamLogo)?.first() ?? null;
+  } catch {
+    logoAttachment = null;
+  }
   if (logoAttachment) {
     const image = validateLogo(logoAttachment.contentType, logoAttachment.size);
     if (!image.ok) return void (await fail(image.error));
