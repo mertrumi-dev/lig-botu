@@ -90,7 +90,7 @@ type Payload = { embeds: EmbedBuilder[]; components?: ActionRowBuilder<ButtonBui
 const FILES_PER_MESSAGE = 10;
 const NO_PERMISSION = msg.error("Bu işlem için yetkin yok.", "Yetki yok");
 const NOT_CAPTAIN = msg.error("Maç sonucu ve istatistik girişini yalnızca takım kaptanları (C1/C2) yapabilir.", "Kaptan değilsin");
-const NOT_CONFIGURED = msg.error("Maç sonuç onay kanalı ayarlı değil; yetkili panelindeki **Kanal Ayarla** ile seçilmeli.", "Sistem hazır değil");
+const NOT_CONFIGURED = msg.error("Maç sonuç onay kanalı ayarlı değil; lig kartı → **Kanallar** → Maç kanalları ile seçilmeli (kupada kupa kartı → **Maç Kanalları**).", "Sistem hazır değil");
 const DEADLINE_PASSED = msg.error("Bu haftanın süresi doldu (01:59). Sonuç bildirilmemişse maç 0-0 sayıldı; istatistik girişi kapandı.", "Süre doldu");
 
 async function respond(interaction: Replyable, payload: Payload): Promise<void> {
