@@ -10,12 +10,13 @@ import { durum } from "./durum.ts";
 import { elo } from "./elo.ts";
 import { rank } from "./rank.ts";
 import { gecmis } from "./gecmis.ts";
+import { kart } from "./kart.ts";
 import { kurulum } from "./kurulum.ts";
 import { panel } from "./panel.ts";
 import { profil } from "./profil.ts";
 import { takim } from "./takim.ts";
 
-export const slashCommands: readonly SlashCommand[] = [durum, ayar, panel, basvuru, gecmis, profil, takim, degerler, elo, rank, demo, kurulum];
+export const slashCommands: readonly SlashCommand[] = [durum, ayar, panel, basvuru, gecmis, profil, kart, takim, degerler, elo, rank, demo, kurulum];
 
 export function buildCommandMap(): ReadonlyMap<string, SlashCommand> {
   const map = new Map<string, SlashCommand>();
