@@ -65,7 +65,7 @@ import {
   reviewContent,
   type ReviewView,
 } from "../../mac/view.ts";
-import { cupGoldenGoalProblem } from "../../kupa/state.ts";
+import { cupGoldenGoalProblem, cupStageClosed } from "../../kupa/state.ts";
 import { MEDIA_MAX_BYTES, isImageType, isVideoType, mediaExtension, parseScore, parseStat } from "../../mac/validation.ts";
 import { postResultMessage } from "../../mac/post.ts";
 import { postKings } from "../../istatistik/post.ts";
@@ -233,7 +233,7 @@ async function handleReportButton(interaction: ButtonInteraction<"cached">, ctx:
   if (match.status === "played") {
     // Onaylı sonuç: haftası kapanana kadar itiraz açılabilir.
     const approved = findReportByMatch(ctx.db, match.id);
-    if (approved?.status === "approved" && !findOpenDisputeByReport(ctx.db, approved.id)) {
+    if (approved?.status === "approved" && !findOpenDisputeByReport(ctx.db, approved.id) && !cupStageClosed(ctx.db, match.id)) {
       const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder().setCustomId(ITIRAZ_IDS.open(approved.id)).setLabel("İtiraz Et").setEmoji("⚖️").setStyle(ButtonStyle.Secondary),
       );
@@ -753,6 +753,8 @@ async function handleRevoke(interaction: ButtonInteraction<"cached">, ctx: AppCo
   if (league.status === "finished") return void (await respond(interaction, msg.error("Lig kapatılıp arşivlendi; sonuçlar kilitli.", "Kilitli")));
   const match = findMatchById(ctx.db, report.matchId);
   if (!match || match.status !== "played") return void (await respond(interaction, msg.error("Bu maç başka yoldan sonuçlanmış (hükmen); onay geri alınamaz.")));
+  // Kupada sonraki tur açıldıysa turu geçenler ve eşleşmeler belli: önceki aşamanın sonucu değişmez.
+  if (cupStageClosed(ctx.db, report.matchId)) return void (await respond(interaction, msg.error("Kupanın bu aşaması kapandı (sonraki tur açıldı ya da kupa bitti); sonuç artık değiştirilemez.", "Kilitli")));
 
   await interaction.deferUpdate();
   if (!revokeApproval(ctx.db, reportId)) return void (await interaction.followUp({ ...msg.info("Onay az önce geri alınmış"), ...EPHEMERAL }));

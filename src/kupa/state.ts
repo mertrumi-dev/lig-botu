@@ -1,7 +1,7 @@
 // Kupanın o anki durumu veritabanından hesaplanır (saklanmaz): grup tabloları, güncel eleme turu, eşleşmelerin toplam skoru
 // ve galibi, turun bitip bitmediği. Panel, görseller ve akış aynı hesabı kullanır.
 
-import { cupGroups, findCupMatchById, isDecided, listCupMatches, type Cup, type CupMatch } from "../db/cups.ts";
+import { cupGroups, findCupById, findCupMatchById, isDecided, listCupMatches, type Cup, type CupMatch } from "../db/cups.ts";
 import { findReportByMatch } from "../db/reports.ts";
 import type { Database } from "../db/index.ts";
 import { findApplicationById } from "../db/teams.ts";
@@ -143,4 +143,17 @@ export function cupGoldenGoalProblem(db: Database, matchId: number, homeScore: n
     if (r && r.status === "pending") earlier = { home: other.homeTeamId, homeScore: r.homeScore, awayScore: r.awayScore };
   }
   return goldenGoalProblem(m.homeTeamId, homeScore, awayScore, earlier);
+}
+
+/**
+ * Maç kupanın kapanmış bir aşamasında mı? Grup maçı eleme kurası çekilince, eleme maçı sonraki tur açılınca ya da kupa bitince
+ * kilitlenir: sonucu artık geri alınamaz, itiraz edilemez (turu geçenler ve çekilmiş eşleşmeler değişmesin). Kupa maçı değilse false.
+ */
+export function cupStageClosed(db: Database, matchId: number): boolean {
+  const m = findCupMatchById(db, matchId);
+  if (!m) return false;
+  const cup = findCupById(db, m.cupId);
+  if (!cup) return false;
+  if (m.stage === "group") return cup.status !== "group";
+  return cup.status !== "knockout" || currentRound(db, cup)?.stage !== m.stage;
 }

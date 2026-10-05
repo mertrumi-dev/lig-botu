@@ -14,6 +14,7 @@ import { log } from "../../logger.ts";
 import { DISPUTE_EVIDENCE_MAX, DISPUTE_KINDS, ITIRAZ_FIELDS, ITIRAZ_IDS, buildDisputeButtons, buildDisputeEmbed, buildDisputeModal, disputeContent, type DisputeView } from "../../mac/dispute.ts";
 import { MEDIA_MAX_BYTES, isImageType, isVideoType, mediaExtension } from "../../mac/validation.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
+import { cupStageClosed } from "../../kupa/state.ts";
 import { audit } from "../audit.ts";
 import { captainContext, teamRef } from "../captain.ts";
 import { isStaff } from "../permissions.ts";
@@ -57,6 +58,7 @@ async function requireDisputable(interaction: Replyable, ctx: AppContext, report
   else if (report.status !== "approved") reject = msg.info("Bu sonuç henüz onaylanmadı", "İtiraz onaylı sonuca açılır; onay öncesi Skor Yanlış ile görüşünü bildir.");
   else if (cap.teamId !== report.homeTeamId && cap.teamId !== report.awayTeamId) reject = msg.error("Bu maç senin takımının maçı değil.", "Yetki yok");
   else if (league.status !== "active" || league.lastPostedRound !== report.round) reject = msg.error("Bu maçın itiraz süresi doldu (haftası kapandı).", "Süre doldu");
+  else if (cupStageClosed(ctx.db, report.matchId)) reject = msg.error("Bu maçın itiraz süresi doldu (kupada sonraki tur açıldı).", "Süre doldu");
   if (reject || !cap || !report || !league) {
     await respond(interaction, reject ?? NOT_CAPTAIN);
     return null;
@@ -198,6 +200,9 @@ async function handleDecision(interaction: ButtonInteraction<"cached">, ctx: App
   if (status === "resolved") {
     const match = findMatchById(ctx.db, report.matchId);
     if (report.status === "approved" && match?.status === "played") {
+      if (cupStageClosed(ctx.db, report.matchId)) {
+        return void (await interaction.followUp({ ...msg.error("Kupanın bu aşaması kapandı (sonraki tur açıldı ya da kupa bitti); sonuç artık değiştirilemez. İtirazı ancak reddedebilirsiniz.", "Kilitli"), ...EPHEMERAL }));
+      }
       if (!revokeApproval(ctx.db, report.id)) return void (await interaction.followUp({ ...msg.info("Onay az önce geri alınmış"), ...EPHEMERAL }));
       decision = "İtiraz kabul edildi; onay geri alındı. Yetkili skoru düzeltip yeniden onaylayacak.";
     } else {

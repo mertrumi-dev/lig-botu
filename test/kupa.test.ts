@@ -43,7 +43,7 @@ import {
   type GroupStanding,
 } from "../src/kupa/format.ts";
 import { CUP_CHANNEL_GROUPS, buildCupCardButtons, buildCupChannelsModal, buildFormatModal, buildWinnerPicker, missingCupChannels, type CupCardState } from "../src/kupa/panel.ts";
-import { currentRound, cupGroupStandings, cupQualifiers, groupStageDone, cupGoldenGoalProblem, roundDone, undecidedTies } from "../src/kupa/state.ts";
+import { currentRound, cupGroupStandings, cupQualifiers, groupStageDone, cupGoldenGoalProblem, cupStageClosed, roundDone, undecidedTies } from "../src/kupa/state.ts";
 import { setLevel } from "../src/logger.ts";
 import type { StandingRow } from "../src/lig/standings.ts";
 
@@ -382,6 +382,41 @@ describe("kupa veritabanı ve akış", () => {
     // Rövanş hükmenle bittiyse (bekleyen bildirim kalsa da) 1. maça kontrol yok: eşitlikte yetkili turu geçeni seçer.
     db.prepare("UPDATE matches SET status = 'forfeit', home_score = 3, away_score = 0 WHERE id = ?").run(o2!.id);
     assert.equal(cupGoldenGoalProblem(db, o1!.id, 1, 1), null, "kalan bildirimin 1-1'i sayılmaz");
+  });
+
+  it("aşama kilidi: grup sonuçları eleme kurası çekilince, eleme sonuçları sonraki tur açılınca ya da kupa bitince değiştirilemez", () => {
+    const cup0 = getOrCreateCup(db, { guildId: GUILD, seasonId, kind: "ucl", createdBy: "o" });
+    const f = (validateFormat({ groupCount: "2", groupSize: "4", advance: "2", bestExtra: "0", legs: 1 }) as { value: CupFormat }).value;
+    setCupFormat(db, cup0.id, f);
+    setCupTeamsFromLeague(db, cup0.id, leagueId, teamIds.slice(0, 8));
+    setCupGroups(db, cup0.id, drawGroups(teamIds.slice(0, 8), f, seeded(7)));
+    assert.ok(startCup(db, cup0.id, groupFixtures(cupGroups(db, cup0.id), 1), 8, new Date("2026-10-04T23:00:00Z")));
+    let cup = findCupById(db, cup0.id)!;
+    const groupMs = listCupMatches(db, cup.id, "group");
+    for (const m of groupMs) play(m.id, 2, 0);
+    assert.equal(cupStageClosed(db, groupMs[0]!.id), false, "kura çekilene kadar grup açık (itiraz / geri alma olur)");
+    assert.equal(cupStageClosed(db, 999_999), false, "kupa maçı değil");
+
+    markPosted(db, cupLeague(db, cup).id, 3, null);
+    assert.ok(openKnockoutRound(db, cup.id, "sf", drawKnockout(cupQualifiers(db, cup), "sf", seeded(2)), 2, "group", new Date("2026-10-07T23:00:00Z")));
+    cup = findCupById(db, cup.id)!;
+    assert.equal(cupStageClosed(db, groupMs[0]!.id), true, "kura çekildi: grup kilitli");
+    const sf = currentRound(db, cup)!.ties;
+    assert.equal(cupStageClosed(db, sf[0]!.legs[0]!.id), false, "yarı final sürüyor");
+
+    for (const t of sf) {
+      play(t.legs[0]!.id, 2, 0);
+      play(t.legs[1]!.id, 0, 1);
+    }
+    const winners = currentRound(db, cup)!.ties.map((t) => t.outcome.winner!);
+    assert.ok(openKnockoutRound(db, cup.id, "final", nextRoundTies(winners), 1, "knockout", new Date("2026-10-09T23:00:00Z")));
+    cup = findCupById(db, cup.id)!;
+    assert.equal(cupStageClosed(db, sf[0]!.legs[1]!.id), true, "final açıldı: yarı final kilitli");
+    const final = currentRound(db, cup)!.ties[0]!.legs[0]!;
+    assert.equal(cupStageClosed(db, final.id), false);
+    play(final.id, 1, 0);
+    assert.ok(finishCup(db, cup.id, winners[0]!));
+    assert.equal(cupStageClosed(db, final.id), true, "kupa bitti");
   });
 });
 
