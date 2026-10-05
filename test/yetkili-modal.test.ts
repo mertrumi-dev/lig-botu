@@ -77,6 +77,19 @@ describe("yetkili paneli", () => {
     );
   });
 
+  it("kadro formu: fesihle tek oyuncu kalan takımda dolu gelen seçim en az seçimden az olmaz (form açılır)", () => {
+    type Players = { component: { custom_id: string; min_values?: number; max_values?: number; default_values?: Array<{ id: string }> } };
+    const playersOf = (roster: Parameters<typeof buildRosterModal>[2]) =>
+      (buildRosterModal(7, "Kartal FC", roster).toJSON().components as unknown as Players[]).find((c) => c.component.custom_id === YETKILI_FIELDS.players)!.component;
+    const c1 = { playerId: 1, role: "c1" as const, discordUserId: "u1", gameName: "A", gameId: "#a" };
+    const c2 = { playerId: 2, role: "c2" as const, discordUserId: "u2", gameName: "B", gameId: "#b" };
+    const one = playersOf([c1, c2, { playerId: 3, role: "player", discordUserId: "u3", gameName: "C", gameId: "#c" }]);
+    assert.deepEqual([one.min_values, one.max_values, (one.default_values ?? []).map((d) => d.id)], [1, 5, ["u3"]]);
+    const none = playersOf([c1, c2]);
+    assert.deepEqual([none.min_values, none.default_values ?? []], [2, []], "boş kadroda kural aynı");
+    for (const p of [one, none]) assert.ok((p.default_values ?? []).length === 0 || (p.default_values ?? []).length >= p.min_values!);
+  });
+
   it("oyuncu formu: oyuncu zorunlu; isim, ID ve mevki isteğe bağlı", () => {
     const comps = buildPlayerModal().toJSON().components as unknown as LabelJson[];
     assert.deepEqual(

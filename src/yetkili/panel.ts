@@ -253,8 +253,14 @@ export function buildRosterModal(appId: number, teamName: string, roster: readon
   if (ids("c1").length) c1.setDefaultUsers(...ids("c1"));
   const c2 = new UserSelectMenuBuilder().setCustomId(YETKILI_FIELDS.c2).setMinValues(1).setMaxValues(1);
   if (ids("c2").length) c2.setDefaultUsers(...ids("c2"));
-  const players = new UserSelectMenuBuilder().setCustomId(YETKILI_FIELDS.players).setMinValues(PLAYERS_MIN).setMaxValues(PLAYERS_MAX);
-  if (ids("player").length) players.setDefaultUsers(...ids("player"));
+  // Fesihlerle kadroda tek oyuncu kalmış olabilir: Discord en az seçimden az dolu gelen menüyü kabul etmez (form hiç açılmaz).
+  // O zaman en az seçim mevcut sayıya iner; 2-5 kuralını gönderimde validateRosterSelection denetler.
+  const current = ids("player");
+  const players = new UserSelectMenuBuilder()
+    .setCustomId(YETKILI_FIELDS.players)
+    .setMinValues(current.length > 0 && current.length < PLAYERS_MIN ? current.length : PLAYERS_MIN)
+    .setMaxValues(PLAYERS_MAX);
+  if (current.length) players.setDefaultUsers(...current);
 
   return new ModalBuilder()
     .setCustomId(YETKILI_IDS.teamForm(appId))
