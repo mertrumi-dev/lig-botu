@@ -50,6 +50,7 @@ export const kurulumHandler: ComponentHandler = {
         lines: [
           `**Rol:** ${result.adoptedRoles} bağlandı`,
           `**Kanal:** ${result.createdCategories} kategori, ${result.createdChannels} kanal açıldı, ${result.adoptedChannels} bağlandı`,
+          `**İzin:** ${result.permChannels} kanal`,
           `**Panel:** ${result.panels}`,
           ...result.warnings.slice(0, 10).map((w) => `⚠️ ${w}`),
         ],

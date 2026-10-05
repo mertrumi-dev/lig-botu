@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { PermissionFlagsBits } from "discord.js";
 import { renderChannelBanner } from "../src/gorsel/afis.ts";
+import { desiredOverwrites, missingOverwrites, type CurrentOverwrite, type OverwriteSpec } from "../src/kurulum/perms.ts";
 import {
   GUILD_CATEGORIES,
   ROLE_SPECS,
@@ -39,8 +41,21 @@ function input(over: Partial<PlanInput> = {}): PlanInput {
     guildChannelIds: emptyGuildIds(),
     postedPanels: new Set(),
     leagues: [],
+    perm: null,
     ...over,
   };
+}
+
+/** permissionOverwrites.edit gibi: yalnızca verilen bitler değişir. */
+function applyPerms(current: readonly CurrentOverwrite[], changes: readonly OverwriteSpec[]): CurrentOverwrite[] {
+  const out = current.map((c) => ({ ...c }));
+  for (const o of changes) {
+    let cur = out.find((c) => c.id === o.id);
+    if (!cur) out.push((cur = { id: o.id, allow: 0n, deny: 0n }));
+    for (const n of o.allow) { cur.allow |= PermissionFlagsBits[n]; cur.deny &= ~PermissionFlagsBits[n]; }
+    for (const n of o.deny) { cur.deny |= PermissionFlagsBits[n]; cur.allow &= ~PermissionFlagsBits[n]; }
+  }
+  return out;
 }
 
 /** Planı "uygular": açılacakları sahte ID'lerle anlık görüntüye ve ayarlara yazar; ikinci çalıştırma için girdi döner. */
@@ -63,7 +78,11 @@ function simulate(prev: PlanInput, plan: Plan): PlanInput {
     }
     for (const ch of cat.channels) {
       const id = ch.action.type === "create" ? `c${++n}` : ch.action.id;
-      if (ch.action.type === "create") channels.push({ id, name: ch.name, type: "text", parentId });
+      if (ch.action.type === "create") channels.push({ id, name: ch.name, type: "text", parentId, overwrites: applyPerms([], ch.permChanges) });
+      else if (ch.permChanges.length > 0) {
+        const i = channels.findIndex((c) => c.id === id);
+        channels[i] = { ...channels[i]!, overwrites: applyPerms(channels[i]!.overwrites ?? [], ch.permChanges) };
+      }
       if (ch.binding.kind === "guild") guildIds[ch.binding.key] = id;
       if (ch.binding.kind === "league") leagueCurrent.set(`${ch.binding.leagueId}:${ch.binding.key}`, id);
       if (ch.postPanel && ch.panel) posted.add(ch.panel);
@@ -74,6 +93,7 @@ function simulate(prev: PlanInput, plan: Plan): PlanInput {
     roleIds,
     guildChannelIds: guildIds,
     postedPanels: posted,
+    perm: prev.perm,
     leagues: prev.leagues.map((l) => ({ ...l, channels: l.channels.map((c) => ({ ...c, current: leagueCurrent.get(`${l.leagueId}:${c.key}`) ?? c.current })) })),
   };
 }
@@ -265,6 +285,53 @@ describe("kurulum önizlemesi", () => {
     const second = buildPlan(simulate(first, buildPlan(first)));
     const preview = buildPreview(second, null, { pendingLeague: null, noLeague: false });
     assert.equal(preview.components.length, 0);
+  });
+});
+
+describe("kanal izinleri", () => {
+  const perm = { everyoneId: "G", botId: "B", botIsAdmin: false, botPerms: "all" as const };
+  const ids = (roles: Record<string, string>) => ({ ...emptyRoleIds(), ...roles });
+
+  it("lig kanalını yalnızca Kayıtlı Oyuncu ve yetkili görür; oyuncu kanala yazamaz, konuda yazar", () => {
+    const d = desiredOverwrites("registered", "threads", { ...perm, registeredRoleId: "REG", staffRoleId: "STF" });
+    const by = (id: string) => d.find((o) => o.id === id)!;
+    assert.deepEqual(by("G").deny, ["ViewChannel"]);
+    assert.ok(by("REG").allow.includes("ViewChannel") && by("REG").allow.includes("SendMessagesInThreads"));
+    assert.ok(by("REG").deny.includes("SendMessages"));
+    assert.ok(by("STF").allow.includes("SendMessages"));
+    assert.ok(by("B").allow.includes("ManageMessages"));
+  });
+
+  it("Kayıtlı Oyuncu rolü yoksa kanal gizlenmez (herkese açık, yazılamaz)", () => {
+    const d = desiredOverwrites("registered", "readonly", { ...perm, registeredRoleId: null, staffRoleId: null });
+    assert.deepEqual(d.find((o) => o.id === "G")!.deny, ["SendMessages", "CreatePublicThreads", "CreatePrivateThreads"]);
+  });
+
+  it("bot yalnızca kendisinde olan izinleri yazar; Yönetici bota üzerine yazma eklenmez", () => {
+    const d = desiredOverwrites("public", "readonly", { ...perm, registeredRoleId: null, staffRoleId: null, botPerms: new Set(["ViewChannel", "SendMessages"]) });
+    assert.deepEqual(d.find((o) => o.id === "B")!.allow, ["ViewChannel", "SendMessages"]);
+    assert.ok(!desiredOverwrites("public", "readonly", { ...perm, botIsAdmin: true, registeredRoleId: null, staffRoleId: null }).some((o) => o.id === "B"));
+  });
+
+  it("var olan izinler zaten doğruysa değişiklik yok; eksik bit varsa yalnızca o bit", () => {
+    const d = desiredOverwrites("staff", "staff", { ...perm, botIsAdmin: true, registeredRoleId: null, staffRoleId: null });
+    assert.deepEqual(missingOverwrites(d, [{ id: "G", allow: 0n, deny: PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages }]), []);
+    assert.deepEqual(missingOverwrites(d, [{ id: "G", allow: 0n, deny: 0n }]), [{ id: "G", type: "role", allow: [], deny: ["ViewChannel"] }]);
+  });
+
+  it("planda var olan lig kanalları 🔒 olarak çıkar, uygulandıktan sonra tekrar çıkmaz", () => {
+    const snap: GuildSnapshot = {
+      roles: [{ id: "REG", name: "Kayıtlı Oyuncu" }],
+      channels: [{ id: "C1", name: "⚛ | 1. Lig", type: "category", parentId: null }, { id: "K", name: "👑 · krallık", type: "text", parentId: "C1", overwrites: [{ id: "X", allow: 1n, deny: 0n }] }],
+    };
+    const first = input({ snapshot: snap, roleIds: ids({ registeredRoleId: "REG" }), perm, leagues: [league(7)] });
+    const plan = buildPlan(first);
+    const krallik = plan.categories.flatMap((c) => c.channels).find((c) => c.action.type !== "create" && c.binding.kind === "league" && c.binding.key === "kingsChannelId")!;
+    assert.equal(krallik.audience, "registered");
+    assert.ok(krallik.permChanges.some((o) => o.id === "G" && o.deny.includes("ViewChannel")));
+    assert.ok(!krallik.permChanges.some((o) => o.id === "X"), "başka rollerin izinlerine dokunulmaz");
+    assert.equal(countPlan(plan).permChannels, 1);
+    assert.equal(hasWork(buildPlan(simulate(first, plan))), false);
   });
 });
 

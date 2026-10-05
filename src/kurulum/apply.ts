@@ -3,6 +3,7 @@
 // Hata yolu: bir rol/kanal açılamazsa uyarı yazılır, kalanlar sürer; tekrar çalıştırmak eksiği tamamlar (ada göre bağlanır).
 
 import { ChannelType, OverwriteType, PermissionFlagsBits, type Guild, type GuildMember, type OverwriteResolvable } from "discord.js";
+import type { OverwriteSpec, PermName } from "./perms.ts";
 import { listCups, cupLeague } from "../db/cups.ts";
 import { listOpenLeagues, setLeagueChannels, type LeagueChannelKey } from "../db/leagues.ts";
 import { getCurrentSeason } from "../db/seasons.ts";
@@ -56,7 +57,13 @@ export async function takeSnapshot(guild: Guild): Promise<GuildSnapshot> {
     roles: [...roles.values()].filter((r) => r.id !== guild.id && !r.managed).map((r) => ({ id: r.id, name: r.name })),
     channels: [...channels.values()]
       .filter((c) => c !== null)
-      .map((c) => ({ id: c.id, name: c.name, type: c.type === ChannelType.GuildText ? "text" : c.type === ChannelType.GuildCategory ? "category" : "other", parentId: c.parentId })),
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        type: c.type === ChannelType.GuildText ? "text" : c.type === ChannelType.GuildCategory ? "category" : "other",
+        parentId: c.parentId,
+        overwrites: [...c.permissionOverwrites.cache.values()].map((o) => ({ id: o.id, allow: o.allow.bitfield, deny: o.deny.bitfield })),
+      })),
   };
 }
 
@@ -108,7 +115,7 @@ export function leagueInputs(ctx: AppContext, guildId: string, ligName: string |
   return out;
 }
 
-export function planInputFor(ctx: AppContext, guildId: string, snapshot: GuildSnapshot, ligName: string | null): PlanInput {
+export function planInputFor(ctx: AppContext, guildId: string, snapshot: GuildSnapshot, ligName: string | null, perm: PlanInput["perm"]): PlanInput {
   const s = getGuildSettings(ctx.db, guildId);
   const guildChannelIds = Object.fromEntries(
     GUILD_CATEGORIES.flatMap((c) => c.channels).flatMap((ch) => (ch.binding.kind === "guild" ? [[ch.binding.key, s[ch.binding.key]] as const] : [])),
@@ -120,43 +127,42 @@ export function planInputFor(ctx: AppContext, guildId: string, snapshot: GuildSn
   if (s.eloLeaderboardMessageId) posted.add("eloLiderlik");
   if (s.rankedMessageId) posted.add("rankedPanel");
   if (s.rankedLeaderboardMessageId) posted.add("rankedLiderlik");
-  return { snapshot, roleIds, guildChannelIds, postedPanels: posted, leagues: leagueInputs(ctx, guildId, ligName) };
+  return { snapshot, roleIds, guildChannelIds, postedPanels: posted, leagues: leagueInputs(ctx, guildId, ligName), perm };
+}
+
+/** İzin hedefleri: @everyone ve bot (rol ID'leri plandan). Bot yalnızca kendisinde olan izinleri yazabilir. */
+export function permInputOf(guild: Guild, me: GuildMember): NonNullable<PlanInput["perm"]> {
+  const isAdmin = me.permissions.has(PermissionFlagsBits.Administrator);
+  const names = Object.keys(PermissionFlagsBits) as PermName[];
+  return { everyoneId: guild.id, botId: me.id, botIsAdmin: isAdmin, botPerms: isAdmin ? "all" : new Set(names.filter((n) => me.permissions.has(PermissionFlagsBits[n]))) };
 }
 
 export async function computePlan(ctx: AppContext, guild: Guild, ligName: string | null): Promise<Plan> {
-  return buildPlan(planInputFor(ctx, guild.id, await takeSnapshot(guild), ligName));
+  const me = guild.members.me ?? (await guild.members.fetchMe());
+  return buildPlan(planInputFor(ctx, guild.id, await takeSnapshot(guild), ligName, permInputOf(guild, me)));
 }
 
 // ---------------------------------------------------------------- Uygulama
 
-const BOT_BITS = [
-  PermissionFlagsBits.ViewChannel,
-  PermissionFlagsBits.SendMessages,
-  PermissionFlagsBits.EmbedLinks,
-  PermissionFlagsBits.AttachFiles,
-  PermissionFlagsBits.ReadMessageHistory,
-  PermissionFlagsBits.ManageMessages,
-  PermissionFlagsBits.CreatePublicThreads,
-  PermissionFlagsBits.SendMessagesInThreads,
-  PermissionFlagsBits.ManageThreads,
-];
-const STAFF_ROOM_BITS = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles];
+/** İzin tanımı → discord.js üzerine yazması (yeni kanal/kategori). */
+function toOverwrite(o: OverwriteSpec): OverwriteResolvable {
+  return { id: o.id, type: o.type === "role" ? OverwriteType.Role : OverwriteType.Member, allow: o.allow.map((n: PermName) => PermissionFlagsBits[n]), deny: o.deny.map((n: PermName) => PermissionFlagsBits[n]) };
+}
 
-/** Kanal izinleri. Bot yalnızca kendi sahip olduğu izinleri yazabilir; olmayanlar atlanır. */
-function overwrites(access: Access, guild: Guild, me: GuildMember, staffRoleId: string | null): OverwriteResolvable[] {
-  const own = (bits: readonly bigint[]) => bits.filter((b) => me.permissions.has(b));
-  const list: OverwriteResolvable[] = [];
-  if (access === "staff") list.push({ id: guild.roles.everyone.id, type: OverwriteType.Role, deny: own([PermissionFlagsBits.ViewChannel]) });
-  else
-    list.push({
-      id: guild.roles.everyone.id,
-      type: OverwriteType.Role,
-      deny: own([PermissionFlagsBits.SendMessages, PermissionFlagsBits.CreatePublicThreads, PermissionFlagsBits.CreatePrivateThreads]),
-      allow: access === "threads" ? own([PermissionFlagsBits.SendMessagesInThreads]) : [],
-    });
-  if (staffRoleId) list.push({ id: staffRoleId, type: OverwriteType.Role, allow: own(access === "staff" ? STAFF_ROOM_BITS : [PermissionFlagsBits.SendMessages]) });
-  list.push({ id: me.id, type: OverwriteType.Member, allow: own(BOT_BITS) });
-  return list;
+/** Var olan kanalda yalnızca verilen izinleri değiştirir; aynı hedefin başka izinleri ve başka hedefler olduğu gibi kalır. */
+async function editPerms(guild: Guild, channelId: string, changes: readonly OverwriteSpec[], reason: string): Promise<boolean> {
+  const ch = await guild.channels.fetch(channelId).catch(() => null);
+  if (!ch || ch.isThread()) return false;
+  try {
+    for (const o of changes) {
+      const flags = Object.fromEntries([...o.allow.map((n) => [n, true] as const), ...o.deny.map((n) => [n, false] as const)]);
+      await ch.permissionOverwrites.edit(o.id, flags, { reason, type: o.type === "role" ? OverwriteType.Role : OverwriteType.Member });
+    }
+    return true;
+  } catch (err) {
+    log.error("Kurulum: kanal izinleri yazılamadı", { err, channelId });
+    return false;
+  }
 }
 
 const PANEL_ORDER: readonly PanelKind[] = ["yetkili", "kurallar", "kayit", "takim", "eloKuyruk", "eloLiderlik", "rankedPanel", "rankedLiderlik"];
@@ -240,6 +246,7 @@ export interface ApplyResult {
   readonly createdChannels: number;
   readonly adoptedChannels: number;
   readonly panels: number;
+  readonly permChannels: number;
   readonly warnings: string[];
 }
 
@@ -247,7 +254,7 @@ export async function applyPlan(ctx: AppContext, guild: Guild, plan: Plan, actor
   const me = guild.members.me ?? (await guild.members.fetchMe());
   const reason = `TYL kurulum (/kurulum · ${actorTag})`;
   const warnings: string[] = [];
-  const r = { adoptedRoles: 0, createdCategories: 0, createdChannels: 0, adoptedChannels: 0, panels: 0 };
+  const r = { adoptedRoles: 0, createdCategories: 0, createdChannels: 0, adoptedChannels: 0, panels: 0, permChannels: 0 };
 
   // 1) Roller: açılmaz; ayarı boş ama aynı adlı rol varsa ona bağlanılır, yoksa uyarılır.
   for (const role of plan.roles) {
@@ -256,7 +263,6 @@ export async function applyPlan(ctx: AppContext, guild: Guild, plan: Plan, actor
       r.adoptedRoles++;
     } else if (role.action.type === "missing") warnings.push(`${role.name} rolü bulunamadı; \`${role.ayar}\` ile seçin.`);
   }
-  const staffRoleId = getGuildSettings(ctx.db, guild.id).staffRoleId;
 
   // 2) Kategoriler ve kanallar; her kanal açılır açılmaz ayara yazılır (yarıda kalırsa tekrar çalıştırmak kaldığı yerden sürer).
   const panelChannels = new Map<PanelKind, string>();
@@ -267,7 +273,7 @@ export async function applyPlan(ctx: AppContext, guild: Guild, plan: Plan, actor
         const created = await guild.channels.create({
           name: cat.name,
           type: ChannelType.GuildCategory,
-          permissionOverwrites: cat.staffOnly ? overwrites("staff", guild, me, staffRoleId) : [],
+          permissionOverwrites: cat.categoryPerms.map(toOverwrite),
           reason,
         });
         parentId = created.id;
@@ -286,7 +292,7 @@ export async function applyPlan(ctx: AppContext, guild: Guild, plan: Plan, actor
             type: ChannelType.GuildText,
             topic: ch.topic.slice(0, 1024),
             ...(parentId ? { parent: parentId } : {}),
-            permissionOverwrites: overwrites(ch.access, guild, me, staffRoleId),
+            permissionOverwrites: ch.permChanges.map(toOverwrite),
             reason,
           });
           id = created.id;
@@ -296,7 +302,13 @@ export async function applyPlan(ctx: AppContext, guild: Guild, plan: Plan, actor
           warnings.push(`${ch.name} kanalı açılamadı.`);
           continue;
         }
-      } else if (ch.action.type === "adopt") r.adoptedChannels++;
+      } else {
+        if (ch.action.type === "adopt") r.adoptedChannels++;
+        if (ch.permChanges.length > 0) {
+          if (await editPerms(guild, ch.action.id, ch.permChanges, reason)) r.permChannels++;
+          else warnings.push(`${ch.name} kanalının izinleri ayarlanamadı.`);
+        }
+      }
 
       if (id && ch.action.type !== "keep") {
         if (ch.binding.kind === "guild") setGuildSetting(ctx.db, guild.id, ch.binding.key, id);

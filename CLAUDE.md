@@ -239,6 +239,10 @@ bot aynı anda yalnızca bir makinede çalışır.
   yok sayılır, `aliases`) kanal/rol varsa ona bağlanır; tekrar çalıştırılabilir. Lig kanalı önce ligin kategorisinde (ad sonu yeter:
   "yl-fikstür"), yoksa sunucuda tek aynı adlı kanal (ör. transfer/fesh) aranır. Lig kataloğuna eklenen yeni kanallar (hak kanalları) da
   açılır. `lig:` henüz oluşturulmamış ligin kanallarını açar (bağlamaz). Kanal adları `kurulum/plan.ts`.
+  **İzinler (kullanıcı isteği 2026-10-05; `kurulum/perms.ts`):** lig, kupa, ELO ve Ranked kanallarını yalnızca Kayıtlı Oyuncu (+ yetkili)
+  görür; Önemli/Başvuru herkese açık; Üst Yetkili yalnızca yetkili. Kanallara yalnızca bot ve yetkili yazar, `threads` kanallarında
+  (saat ayarlama, sonuç onay, ELO/Ranked maç) oyuncu konuda yazar. Var olan kanalda yalnızca @everyone / Kayıtlı Oyuncu / Yetkili / bot
+  hedeflerinin yalnızca bu bitleri eksikse yazılır (`permissionOverwrites.edit`); önizlemede 🔒. Kayıtlı Oyuncu rolü yoksa gizlenmez.
 - **Demo lig (kullanıcı isteği 2026-09-26; migration 30; `src/demo/`, `/demo`):** ana yönetici `/demo` → rol seç (ör. player) → rolün
   kaydı OLMAYAN üyelerinden 48 kişi kayıtlı sayılır (kayıtlı rolü, profil resmi, mevki), koddan çizilmiş armalarla 8 takım BEKLEYEN başvuru
   olur (`demo/art.ts`). Sonra olağan akış: `/basvuru kapat` → Onayla → Lig Ayarla → başlat. **Oynat** (hız 3/6/12 sn adım, isteğe bağlı

@@ -23,7 +23,7 @@ export async function previewFor(ctx: AppContext, guild: Guild, member: GuildMem
   const plan = await computePlan(ctx, guild, ligName);
   const leagues = listOpenLeagues(ctx.db, guild.id);
   const pendingLeague = ligName && !leagues.some((l) => normalizeName(l.name) === normalizeName(ligName)) ? ligName : null;
-  return buildPreview(plan, ligName, { pendingLeague, noLeague: leagues.length === 0 && !ligName });
+  return buildPreview(plan, ligName, { pendingLeague, noLeague: leagues.length === 0 && !ligName, noRegisteredRole: plan.roles.some((r) => r.key === "registeredRoleId" && r.action.type === "missing") });
 }
 
 export const kurulum: SlashCommand = {
