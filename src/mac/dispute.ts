@@ -60,7 +60,8 @@ export function buildDisputeModal(report: MatchReport, home: TeamRef, away: Team
       new LabelBuilder()
         .setLabel("Kanıt")
         .setDescription(`Ekran görüntüsü / video (1-${DISPUTE_EVIDENCE_MAX} dosya, zorunlu).`)
-        .setFileUploadComponent(new FileUploadBuilder().setCustomId(ITIRAZ_FIELDS.evidence).setMinValues(1).setMaxValues(DISPUTE_EVIDENCE_MAX).setRequired(true)),
+        // Discord'da zorunlu değil (eski uygulamalar dosya alanını göstermiyor); dosya sayısını bot denetler.
+        .setFileUploadComponent(new FileUploadBuilder().setCustomId(ITIRAZ_FIELDS.evidence).setMinValues(0).setMaxValues(DISPUTE_EVIDENCE_MAX).setRequired(false)),
     );
 }
 

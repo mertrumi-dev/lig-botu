@@ -106,7 +106,9 @@ export function buildScoreModal(matchId: number, home: TeamRef, away: TeamRef): 
         .setLabel("İlk yarı ve ikinci yarı ekran görüntüleri")
         .setDescription("İki yarının da görüntüsü zorunlu (2 dosya). Elinde yoksa oyundaki maç geçmişinden al.")
         .setFileUploadComponent(
-          new FileUploadBuilder().setCustomId(MAC_FIELDS.screenshots).setMinValues(SCREENSHOTS_REQUIRED).setMaxValues(SCREENSHOTS_REQUIRED).setRequired(true),
+          // Discord'da zorunlu değil: dosya alanını göstermeyen eski Discord uygulamalarında zorunlu alan formu "Bir hata oluştu"
+          // diye takıyordu (kayıtta 2026-10-04 yaşandı). İki görüntü zorunluluğunu bot denetler.
+          new FileUploadBuilder().setCustomId(MAC_FIELDS.screenshots).setMinValues(0).setMaxValues(SCREENSHOTS_REQUIRED).setRequired(false),
         ),
       new LabelBuilder()
         .setLabel("Kopma oldu mu?")
@@ -145,7 +147,8 @@ export function buildVideoModal(reportId: number, team: TeamRef): ModalBuilder {
       new LabelBuilder()
         .setLabel("KK sayılan gol videoları")
         .setDescription(`Kendi kalesine sayılan goller için video (en fazla ${VIDEOS_MAX}; MP4/MOV/WEBM).`)
-        .setFileUploadComponent(new FileUploadBuilder().setCustomId(MAC_FIELDS.videos).setMinValues(1).setMaxValues(VIDEOS_MAX).setRequired(true)),
+        // Discord'da zorunlu değil (eski uygulamalar dosya alanını göstermiyor); en az bir video şartını bot denetler.
+        .setFileUploadComponent(new FileUploadBuilder().setCustomId(MAC_FIELDS.videos).setMinValues(0).setMaxValues(VIDEOS_MAX).setRequired(false)),
     );
 }
 

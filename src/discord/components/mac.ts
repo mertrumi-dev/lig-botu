@@ -74,7 +74,7 @@ import { findMatchById } from "../../db/matches.ts";
 import { findOpenDisputeByReport } from "../../db/disputes.ts";
 import { ITIRAZ_IDS } from "../../mac/dispute.ts";
 import type { Interruption } from "../../db/reports.ts";
-import { replayRound } from "../../mac/validation.ts";
+import { SCREENSHOTS_REQUIRED, replayRound } from "../../mac/validation.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { audit } from "../audit.ts";
 import { captainContext, teamRef } from "../captain.ts";
@@ -96,6 +96,18 @@ const DEADLINE_PASSED = msg.error("Bu haftanın süresi doldu (01:59). Sonuç bi
 async function respond(interaction: Replyable, payload: Payload): Promise<void> {
   if (interaction.deferred || interaction.replied) await interaction.editReply(payload);
   else await interaction.reply({ ...payload, ...EPHEMERAL });
+}
+
+/** Dosya alanları Discord'da zorunlu değil (eski uygulamalar alanı göstermiyor); eksik dosyada bu ipucu da yazılır. İtiraz da kullanır. */
+export const FILE_FIELD_HINT = "Formda dosya alanını görmüyorsan Discord uygulamanı güncelle ya da bilgisayardan / tarayıcıdan gönder.";
+
+/** Formdaki dosyalar; alan hiç gelmediyse (dosya alanını göstermeyen eski uygulama) ya da boşsa boş liste. İtiraz da kullanır. */
+export function uploadedFiles(interaction: ModalSubmitInteraction<"cached">, fieldId: string): Attachment[] {
+  try {
+    return [...(interaction.fields.getUploadedFiles(fieldId)?.values() ?? [])];
+  } catch {
+    return [];
+  }
 }
 
 export const macHandler: ComponentHandler = {
@@ -333,8 +345,8 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
 
   const interruption = (interaction.fields.getStringSelectValues(MAC_FIELDS.interruption)[0] ?? "none") as Interruption;
   if (!(interruption in INTERRUPTION_LABEL)) return void (await fail("Kopma seçimi geçersiz."));
-  const screenshots = [...(interaction.fields.getUploadedFiles(MAC_FIELDS.screenshots)?.values() ?? [])];
-  if (screenshots.length !== 2) return void (await fail("İlk yarı ve ikinci yarı için iki ekran görüntüsü gerekli."));
+  const screenshots = uploadedFiles(interaction, MAC_FIELDS.screenshots);
+  if (screenshots.length !== SCREENSHOTS_REQUIRED) return void (await fail(`İlk yarı ve ikinci yarı için iki ekran görüntüsü gerekli. ${FILE_FIELD_HINT}`));
   if (!screenshots.every((a) => isImageType(a.contentType))) return void (await fail("Ekran görüntüleri resim olmalı (PNG/JPG)."));
 
   let media: SavedMedia[];
@@ -508,8 +520,8 @@ async function handleAddVideoForm(interaction: ModalSubmitInteraction<"cached">,
   if (!reportOpen(ctx, report)) return void (await respond(interaction, DEADLINE_PASSED));
 
   const fail = (text: string) => respond(interaction, msg.error(text, "Video eklenemedi"));
-  const videos = [...(interaction.fields.getUploadedFiles(MAC_FIELDS.videos)?.values() ?? [])];
-  if (videos.length === 0) return void (await fail("Video seçilmedi."));
+  const videos = uploadedFiles(interaction, MAC_FIELDS.videos);
+  if (videos.length === 0) return void (await fail(`Video seçilmedi. ${FILE_FIELD_HINT}`));
   if (!videos.every((a) => isVideoType(a.contentType))) return void (await fail("Dosyalar video olmalı (MP4/MOV/WEBM)."));
 
   let media: SavedMedia[];

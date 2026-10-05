@@ -18,7 +18,7 @@ import { cupStageClosed } from "../../kupa/state.ts";
 import { audit } from "../audit.ts";
 import { captainContext, teamRef } from "../captain.ts";
 import { isStaff } from "../permissions.ts";
-import { refreshReviewCard } from "./mac.ts";
+import { FILE_FIELD_HINT, refreshReviewCard, uploadedFiles } from "./mac.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
 import { EPHEMERAL, msg, ui } from "../ui.ts";
 
@@ -84,8 +84,8 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
   const kind = interaction.fields.getStringSelectValues(ITIRAZ_FIELDS.kind)[0] ?? "";
   if (!(kind in DISPUTE_KINDS)) return void (await fail("İtiraz türü seçilmedi."));
   const description = interaction.fields.getTextInputValue(ITIRAZ_FIELDS.description).trim();
-  const files = [...(interaction.fields.getUploadedFiles(ITIRAZ_FIELDS.evidence)?.values() ?? [])];
-  if (files.length === 0 || files.length > DISPUTE_EVIDENCE_MAX) return void (await fail(`1-${DISPUTE_EVIDENCE_MAX} kanıt dosyası gerekli.`));
+  const files = uploadedFiles(interaction, ITIRAZ_FIELDS.evidence);
+  if (files.length === 0 || files.length > DISPUTE_EVIDENCE_MAX) return void (await fail(`1-${DISPUTE_EVIDENCE_MAX} kanıt dosyası gerekli. ${FILE_FIELD_HINT}`));
   if (!files.every((a) => isImageType(a.contentType) || isVideoType(a.contentType))) return void (await fail("Kanıt resim ya da video olmalı."));
   const settings = getGuildSettings(ctx.db, interaction.guildId);
   if (!r.league.resultReviewChannelId) return void (await fail("Ligin maç sonuç onay kanalı ayarlı değil (lig kartı → Kanallar)."));
