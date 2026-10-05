@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { PermissionFlagsBits } from "discord.js";
 import { renderChannelBanner } from "../src/gorsel/afis.ts";
-import { desiredOverwrites, missingOverwrites, type CurrentOverwrite, type OverwriteSpec } from "../src/kurulum/perms.ts";
+import { desiredOverwrites, everyoneLast, missingOverwrites, type CurrentOverwrite, type OverwriteSpec } from "../src/kurulum/perms.ts";
 import {
   GUILD_CATEGORIES,
   ROLE_SPECS,
@@ -312,6 +312,15 @@ describe("kanal izinleri", () => {
     const d = desiredOverwrites("public", "readonly", { ...perm, registeredRoleId: null, staffRoleId: null, botPerms: new Set(["ViewChannel", "SendMessages"]) });
     assert.deepEqual(d.find((o) => o.id === "B")!.allow, ["ViewChannel", "SendMessages"]);
     assert.ok(!desiredOverwrites("public", "readonly", { ...perm, botIsAdmin: true, registeredRoleId: null, staffRoleId: null }).some((o) => o.id === "B"));
+  });
+
+  it("var olan kanalda @everyone izni en son yazılır (Yönetici olmayan bot önce kendini kilitlemesin)", () => {
+    const d = desiredOverwrites("registered", "threads", { ...perm, registeredRoleId: "REG", staffRoleId: "STF" });
+    assert.equal(d[0]!.id, "G", "plan @everyone'ı önce üretiyor; sıralama yazarken düzeltilmeli");
+    const order = everyoneLast(d, "G").map((o) => o.id);
+    assert.equal(order.at(-1), "G");
+    assert.deepEqual(order.slice(0, -1), d.filter((o) => o.id !== "G").map((o) => o.id), "diğerlerinin sırası korunur");
+    assert.deepEqual(d.map((o) => o.id)[0], "G", "girdi değişmez");
   });
 
   it("var olan izinler zaten doğruysa değişiklik yok; eksik bit varsa yalnızca o bit", () => {

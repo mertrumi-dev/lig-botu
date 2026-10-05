@@ -3,7 +3,7 @@
 // Hata yolu: bir rol/kanal açılamazsa uyarı yazılır, kalanlar sürer; tekrar çalıştırmak eksiği tamamlar (ada göre bağlanır).
 
 import { ChannelType, GuildFeature, OverwriteType, PermissionFlagsBits, type Guild, type GuildMember, type OverwriteResolvable } from "discord.js";
-import type { OverwriteSpec, PermName } from "./perms.ts";
+import { everyoneLast, type OverwriteSpec, type PermName } from "./perms.ts";
 import { listCups, cupLeague } from "../db/cups.ts";
 import { listOpenLeagues, setLeagueChannels, type LeagueChannelKey } from "../db/leagues.ts";
 import { getCurrentSeason } from "../db/seasons.ts";
@@ -161,7 +161,7 @@ async function editPerms(guild: Guild, channelId: string, changes: readonly Over
   const ch = await guild.channels.fetch(channelId).catch(() => null);
   if (!ch || ch.isThread()) return false;
   try {
-    for (const o of changes) {
+    for (const o of everyoneLast(changes, guild.id)) {
       const flags = Object.fromEntries([...o.allow.map((n) => [n, true] as const), ...o.deny.map((n) => [n, false] as const)]);
       await ch.permissionOverwrites.edit(o.id, flags, { reason, type: o.type === "role" ? OverwriteType.Role : OverwriteType.Member });
     }
