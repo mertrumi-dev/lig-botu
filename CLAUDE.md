@@ -277,6 +277,10 @@ bot aynı anda yalnızca bir makinede çalışır.
   ya da hükmenle eşitlik kalırsa yetkili kupa kartından **Turu Geçeni Seç** (`cup_match_info.winner_team_id`). Tur geçişleri butonla
   (Eleme Kurasını Çek / Sonraki Turu Başlat / Kupayı Bitir); tur bitince günlük paylaşım durur, yeni tur açılınca sıradaki 02:00'de sürer.
   Kupa maç istatistikleri profil/değer hesabına da girer (bilinen yan etki; kullanıcıya bildirildi).
+- **FIFA tarzı oyuncu kartı (kullanıcı isteği 2026-10-05; yol haritası 2. madde; `src/kart/`, `src/gorsel/kart.ts`, `/kart [oyuncu|isim]`):**
+  herkese açık; kart saklanmaz, her açılışta bu sezonun onaylı maçlarından hesaplanır (profil ile aynı maç sayımı). Altı özellik
+  GOL/AST/SAV/FRM/ETK/TEC (0-99; az maçta 50'ye çekilir), genel = mevkiye göre ağırlıklı ortalama; derece Bronz < 60, Gümüş 60-74,
+  Altın 75-84, Elit 85+ (kırmızı-siyah). Fotoğraf Discord avatarı (kayıttaki ekran görüntüsü kullanılmaz). Formül `kart/rating.ts`.
 - **Sezon sonu görselleri (2026-09-26, `src/gorsel/sezon.ts`):** lig kapatılınca puan kanalına şampiyon (logo, karne, kadro G/A/CS, tebrik)
   + sezon ödülleri (kürsü, krallar, sezonun takımı, en çok maçın adamı) + final tablo; duyuru kanalına şampiyon görseli ve tebrik
   (takım rolü + kaptanlar etiketli). Çizilemezse eski yazılı özet.
