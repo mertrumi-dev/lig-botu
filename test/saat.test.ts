@@ -34,7 +34,7 @@ import { approveApplication, createApplication } from "../src/db/teams.ts";
 import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
 import { FORFEIT_SCORE } from "../src/lig/validation.ts";
 import { setLevel } from "../src/logger.ts";
-import { buildCaptainPanel, buildProposalMessage, buildThreadClosing, canAct, noShowAvailable, statusLine, turnTeamId, type MatchView } from "../src/saat/view.ts";
+import { buildCaptainPanel, buildProposalMessage, buildThreadClosing, buildThreadOpening, canAct, noShowAvailable, statusLine, turnTeamId, type MatchView } from "../src/saat/view.ts";
 import { roundClosed } from "../src/saat/deadline.ts";
 import {
   EXTEND_BY_MS,
@@ -47,6 +47,7 @@ import {
   middleTime,
   parseTimeOption,
   scheduleDeadline,
+  NOSHOW_WAIT_MIN,
   NOSHOW_WAIT_MS,
 } from "../src/saat/time.ts";
 
@@ -164,6 +165,15 @@ describe("sıra kuralı (görünüm)", () => {
     const thirdText = buildProposalMessage(third, third.proposals[2]!, null).embeds[0]!.toJSON().description ?? "";
     assert.match(thirdText, /cevapsız kalırsa ilk tekliflerin ortası \(\*\*22:00\*\*\) yazılır/, "21:00 ile 23:00'ün ortası");
     assert.doesNotMatch(thirdText, /hükmen kaybeder/);
+  });
+
+  it("konu açılışı Rakip Gelmedi'nin yerini doğru söyler: konuda buton yok, saat kanalındaki Saat Ayarla panelinde", () => {
+    const opening = buildThreadOpening(view([]));
+    const text = opening.embeds[0]!.toJSON().description ?? "";
+    assert.match(text, new RegExp(`\\*\\*Rakip Gelmedi\\*\\* ise maç saatinden ${NOSHOW_WAIT_MIN} dk sonra saat kanalındaki \\*\\*Saat Ayarla\\*\\* panelinde çıkar`));
+    assert.doesNotMatch(text, /'rakip gelmedi' bu konuda/);
+    const ids = opening.components.flatMap((r) => r.toJSON().components.map((c) => ("custom_id" in c ? c.custom_id : "")));
+    assert.ok(!ids.some((id) => id.startsWith("saat:gelmedi")), "konuda Rakip Gelmedi butonu yok");
   });
 
   it("kaptan panelinde sıra rakipteyken buton yok, uyarı var; sıra bendeyken Kabul Et + 3 buton", () => {

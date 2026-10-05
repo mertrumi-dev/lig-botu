@@ -139,7 +139,7 @@ export function threadOpeningPayload(ctx: AppContext, v: MatchView): Promise<Car
     lines: {
       title: "Bu konu",
       items: [
-        "Saat teklifi, kabul, erteleme talebi ve rakip gelmedi burada yapılır",
+        `Saat teklifi, kabul ve erteleme talebi burada · Rakip gelmedi: saat kanalındaki Saat Ayarla panelinden (maç saatinden ${NOSHOW_WAIT_MIN} dk sonra)`,
         "Butonlar iki takımın kaptanları içindir · anlaşma olmazsa yetkili Saat Ata ile belirler",
         `Son saat ${clockTR(new Date(s.deadlineAt))} · tek taraf teklif verip cevap alamazsa cevapsız taraf hükmen ${FORFEIT_SCORE}-0 kaybeder`,
         THREAD_RULE,

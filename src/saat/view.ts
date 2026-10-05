@@ -467,7 +467,7 @@ export function buildThreadOpening(v: MatchView) {
     .setDescription(
       [
         `**${v.leagueName}** · ${weekLabel(v)}`,
-        "Saat teklifleri, kabul, erteleme talebi ve 'rakip gelmedi' bu konuda konuşulur. Butonlar iki takımın kaptanları içindir; taraflar anlaşamazsa yetkili **Saat Ata** ile saati belirler.",
+        `Saat teklifleri, kabul ve erteleme talebi bu konuda konuşulur. Butonlar iki takımın kaptanları içindir; taraflar anlaşamazsa yetkili **Saat Ata** ile saati belirler. **Rakip Gelmedi** ise maç saatinden ${NOSHOW_WAIT_MIN} dk sonra saat kanalındaki **Saat Ayarla** panelinde çıkar.`,
         statusLine(v),
         `-# ${THREAD_RULE}`,
       ].join("\n"),
