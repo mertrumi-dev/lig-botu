@@ -4,6 +4,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type EmbedBuilder } from 
 import { ui, withWarnings } from "../discord/ui.ts";
 import type { ApplyResult } from "./apply.ts";
 import { PANEL_LABEL } from "./apply.ts";
+import { AUDIENCE_LABEL } from "./perms.ts";
 import { countPlan, hasWork, type Action, type Plan } from "./plan.ts";
 
 export const KURULUM_IDS = {
@@ -37,6 +38,8 @@ export interface PreviewNotes {
   readonly pendingLeague: string | null;
   /** Sunucuda bitmemiş lig yok ve lig adı verilmedi */
   readonly noLeague: boolean;
+  /** Kayıtlı Oyuncu rolü yok (kanallar gizlenemez) */
+  readonly noRegisteredRole?: boolean;
 }
 
 export function buildPreview(plan: Plan, ligName: string | null, notes: PreviewNotes) {
@@ -44,26 +47,31 @@ export function buildPreview(plan: Plan, ligName: string | null, notes: PreviewN
   const embed = ui.info(
     "🧰 Sunucu Kurulumu",
     [
-      "Aşağıdakiler yapılacak. **Hiçbir kanal ya da rol silinmez veya değiştirilmez, yeni rol açılmaz**; botun ayarında olmayan bir kanal/rol aynı adla zaten varsa ona bağlanılır.",
+      "Aşağıdakiler yapılacak. **Hiçbir kanal ya da rol silinmez, yeniden adlandırılmaz, yeni rol açılmaz**; botun ayarında olmayan bir kanal/rol aynı adla zaten varsa ona bağlanılır.",
+      "🔒 işaretli var olan kanallarda yalnızca **@everyone, Kayıtlı Oyuncu, Yetkili ve bot** için kim görür / kim yazar izinleri değişir; başka rollerin izinlerine dokunulmaz.",
       "",
-      "➕ yeni açılacak · 🔗 var olana bağlanacak · ✔️ zaten ayarlı · 🖼️ panel / görsel atılacak",
+      "➕ yeni açılacak · 🔗 var olana bağlanacak · ✔️ zaten ayarlı · 🔒 izinleri ayarlanacak · 🖼️ panel / görsel atılacak",
       "",
-      `**Özet:** ${n.adoptRoles} role bağlanma · ${n.createCategories} yeni kategori · ${n.createChannels} yeni kanal, ${n.adoptChannels} kanala bağlanma · ${n.panels} panel`,
+      `**Özet:** ${n.adoptRoles} role bağlanma · ${n.createCategories} yeni kategori · ${n.createChannels} yeni kanal, ${n.adoptChannels} kanala bağlanma · ${n.permChannels} kanalın izni · ${n.panels} panel${n.teamIcons > 0 ? ` · ${n.teamIcons} takım rolüne logo` : ""}`,
     ].join("\n"),
   );
 
   embed.addFields({ name: "Roller (yeni rol açılmaz)", value: clip(plan.roles.map((r) => (r.action.type === "missing" ? `⚠️ ${r.name}: bulunamadı, \`${r.ayar}\` ile seç` : `${ICON[r.action.type]} ${r.name}`))) });
-  let budget = (embed.data.description?.length ?? 0) + 400;
+  if (plan.teamIcons?.length)
+    embed.addFields({ name: "🎨 Takım rolleri (simgesi olmayanlara logo)", value: clip(plan.teamIcons.map((t) => `🎨 ${t.teamName}`)) });
+  let budget = (embed.data.description?.length ?? 0) + 400 + (embed.data.fields?.at(-1)?.value.length ?? 0);
   let hidden = 0;
   for (const cat of plan.categories) {
-    const shown = cat.channels.filter((c) => c.action.type !== "keep" || c.postPanel);
+    const permFix = (c: (typeof cat.channels)[number]) => c.action.type !== "create" && c.permChanges.length > 0;
+    const shown = cat.channels.filter((c) => c.action.type !== "keep" || c.postPanel || permFix(c));
     const kept = cat.channels.length - shown.length;
     const lines = [
-      ...shown.map((c) => `${ICON[c.action.type]} \`${c.name}\`${c.postPanel && c.panel ? ` · 🖼️ ${PANEL_LABEL[c.panel]}` : ""}`),
+      ...shown.map((c) => `${ICON[c.action.type]} \`${c.name}\`${permFix(c) ? " · 🔒" : ""}${c.postPanel && c.panel ? ` · 🖼️ ${PANEL_LABEL[c.panel]}` : ""}`),
       ...(kept > 0 ? [`✔️ ${kept} kanal zaten ayarlı`] : []),
     ];
     const isNew = cat.categoryId === null && cat.channels.some((c) => c.action.type === "create");
-    const field = { name: `${cat.name}${isNew ? " · yeni kategori" : ""}`.slice(0, 256), value: clip(lines) };
+    const audience = cat.channels[0]?.audience;
+    const field = { name: `${cat.name}${isNew ? " · yeni kategori" : ""}${audience ? ` · ${AUDIENCE_LABEL[audience]}` : ""}`.slice(0, 256), value: clip(lines) };
     if (budget + field.name.length + field.value.length > EMBED_BUDGET || (embed.data.fields?.length ?? 0) >= 23) {
       hidden++;
       continue;
@@ -73,8 +81,9 @@ export function buildPreview(plan: Plan, ligName: string | null, notes: PreviewN
   }
 
   const info: string[] = [
-        "🔒 Yeni açılan kanallara yalnızca bot ve yetkililer yazar; saat ayarlama, sonuç onay ve ELO/Ranked maç kanallarındaki konularda (thread) herkes yazar. Üst Yetkili kanallarını yalnızca yetkililer görür.",
+    "🔒 Lig, kupa, ELO ve Ranked kanallarını yalnızca **Kayıtlı Oyuncu** ve yetkililer görür; kurallar, kayıt ve takım başvurusu herkese açık; Üst Yetkili kanallarını yalnızca yetkililer görür. Bu kanallara yalnızca bot ve yetkililer yazar; saat ayarlama, sonuç onay ve ELO/Ranked maç konularında (thread) oyuncular da yazar.",
   ];
+  if (notes.noRegisteredRole) info.push("⚠️ **Kayıtlı Oyuncu** rolü bulunamadı: lig/ELO/Ranked kanalları gizlenmez, herkese açık kalır. Önce `/ayar kayitli-rol` ile seç.");
   if (notes.pendingLeague)
     info.push(`🏆 **${notes.pendingLeague}** henüz oluşturulmadı: kanalları açılır ama lige bağlanmaz. Lig Ayarla'da fikstür ve puan kanallarını seçip ligi oluşturduktan sonra \`/kurulum\`'u tekrar çalıştır; kalan kanallar lige bağlanır.`);
   if (notes.noLeague)
@@ -98,7 +107,9 @@ export function buildResult(r: ApplyResult): { embeds: EmbedBuilder[]; component
     [
       `🔗 **${r.adoptedRoles}** var olan role bağlandı`,
       `➕ **${r.createdCategories}** kategori, **${r.createdChannels}** kanal açıldı · 🔗 **${r.adoptedChannels}** var olan kanala bağlandı`,
+      `🔒 **${r.permChannels}** var olan kanalın izinleri ayarlandı`,
       `🖼️ **${r.panels}** panel / görsel atıldı`,
+      ...(r.teamIcons > 0 ? [`🎨 **${r.teamIcons}** takım rolüne logo simgesi eklendi`] : []),
       "",
       "Kontrol için `/durum` yazabilirsin. Eksik kalan bir şey olursa `/kurulum`'u tekrar çalıştırman yeter; yalnızca eksikleri tamamlar.",
     ].join("\n"),

@@ -7,6 +7,7 @@
 //   - Böylece komut tekrar çalıştırılabilir: ikinci çalıştırmada her şey keep/adopt çıkar.
 
 import type { SettingKey } from "../db/settings.ts";
+import { desiredOverwrites, missingOverwrites, type Audience, type CurrentOverwrite, type OverwriteSpec, type PermTargets } from "./perms.ts";
 
 export type RoleKey = Extract<SettingKey, "staffRoleId" | "registeredRoleId" | "captainRoleId">;
 export type GuildChannelKey = Extract<
@@ -45,6 +46,8 @@ export interface CategorySpec {
   /** Kategori adında bunlardan biri geçiyorsa aynı kategori sayılır (ör. lig adı "Yüce Lig" → "⚛ | Yüce Lig") */
   readonly matchWords?: readonly string[];
   readonly staffOnly: boolean;
+  /** Kategorideki kanalları kim görür (izinler) */
+  readonly audience: Audience;
   readonly channels: readonly ChannelSpec[];
 }
 
@@ -63,6 +66,9 @@ export interface PlannedChannel extends ChannelSpec {
   readonly action: Action;
   /** Panel bu çalıştırmada atılacak mı */
   readonly postPanel: boolean;
+  readonly audience: Audience;
+  /** İzinler: yeni kanalda tamamı, var olanda yalnızca eksik olanlar (boş → zaten doğru ya da izin ayarı kapalı) */
+  readonly permChanges: readonly OverwriteSpec[];
 }
 
 export interface PlannedCategory {
@@ -70,6 +76,8 @@ export interface PlannedCategory {
   readonly staffOnly: boolean;
   /** Var olan kategori; yoksa (ve açılacak kanal varsa) açılır */
   readonly categoryId: string | null;
+  /** Yeni açılacak kategorinin izinleri (var olan kategoriye dokunulmaz) */
+  readonly categoryPerms: readonly OverwriteSpec[];
   readonly channels: readonly PlannedChannel[];
 }
 
@@ -80,11 +88,46 @@ export interface PlannedRole extends RoleSpec {
 export interface Plan {
   readonly roles: readonly PlannedRole[];
   readonly categories: readonly PlannedCategory[];
+  /** Simgesi olmayan takım rollerine logo (kullanıcı isteği 2026-10-05; yalnızca sunucuda rol simgeleri açıksa) */
+  readonly teamIcons?: readonly TeamIconTodo[];
+}
+
+export interface TeamIconTodo {
+  readonly teamId: number;
+  readonly teamName: string;
+  readonly roleId: string;
+  readonly logoPath: string;
+}
+
+/**
+ * Logosu rol simgesi yapılacak takımlar: bu sezonun onaylı takımlarından rolü sunucuda duran ama simgesi olmayanlar.
+ * Simgesi olan role dokunulmaz (elle konmuş simge korunur). Sunucuda rol simgeleri yoksa (Boost 2 altı) boş. (saf)
+ */
+export function teamIconTodos(
+  teams: ReadonlyArray<{ readonly id: number; readonly name: string; readonly roleId: string | null; readonly logoPath: string }>,
+  roles: GuildSnapshot["roles"],
+  roleIconsEnabled: boolean,
+): TeamIconTodo[] {
+  if (!roleIconsEnabled) return [];
+  const out: TeamIconTodo[] = [];
+  for (const t of teams) {
+    const role = t.roleId ? roles.find((r) => r.id === t.roleId) : undefined;
+    if (!role || role.hasIcon !== false || !t.logoPath) continue;
+    out.push({ teamId: t.id, teamName: t.name, roleId: role.id, logoPath: t.logoPath });
+  }
+  return out;
 }
 
 export interface GuildSnapshot {
-  readonly roles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
-  readonly channels: ReadonlyArray<{ readonly id: string; readonly name: string; readonly type: "text" | "category" | "other"; readonly parentId: string | null }>;
+  /** hasIcon: rolde simge (resim ya da emoji) var mı; bilinmiyorsa yok sayılmaz */
+  readonly roles: ReadonlyArray<{ readonly id: string; readonly name: string; readonly hasIcon?: boolean }>;
+  readonly channels: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly type: "text" | "category" | "other";
+    readonly parentId: string | null;
+    readonly overwrites?: readonly CurrentOverwrite[];
+  }>;
 }
 
 // ---------------------------------------------------------------- Katalog
@@ -105,6 +148,7 @@ const NONE: Binding = { kind: "none" };
 export const GUILD_CATEGORIES: readonly CategorySpec[] = [
   {
     name: "⚛ | Önemli",
+    audience: "public",
     staffOnly: false,
     channels: [
       { name: "⚛・lig・kuralları", aliases: ["kurallar"], topic: "TYL kuralları (bot tarafından güncellenen kural kartı).", access: "readonly", binding: guild("rulesChannelId"), panel: "kurallar" },
@@ -112,6 +156,7 @@ export const GUILD_CATEGORIES: readonly CategorySpec[] = [
   },
   {
     name: "⚛ | Başvuru",
+    audience: "public",
     staffOnly: false,
     channels: [
       { name: "⚛・takım・başvuruları", aliases: ["takım başvuru"], topic: "Sezonun takım başvuruları (yalnızca C1/C2 kaptan).", access: "readonly", binding: NONE, panel: "takim" },
@@ -120,6 +165,7 @@ export const GUILD_CATEGORIES: readonly CategorySpec[] = [
   },
   {
     name: "⚛ | Üst Yetkili",
+    audience: "staff",
     staffOnly: true,
     channels: [
       { name: "♛・bot・paneli", aliases: ["yetkili paneli"], topic: "Yetkili paneli (butonlar).", access: "staff", binding: NONE, panel: "yetkili" },
@@ -130,6 +176,7 @@ export const GUILD_CATEGORIES: readonly CategorySpec[] = [
   },
   {
     name: "⚛ | ELO",
+    audience: "registered",
     staffOnly: false,
     channels: [
       { name: "🎮・elo・kuyruk", topic: "ELO kuyruğu: Kaleci / Hücum olarak gir, 8 kişi dolunca maç kurulur.", access: "readonly", binding: guild("eloQueueChannelId"), panel: "eloKuyruk" },
@@ -140,6 +187,7 @@ export const GUILD_CATEGORIES: readonly CategorySpec[] = [
   },
   {
     name: "⚛ | Ranked",
+    audience: "registered",
     staffOnly: false,
     channels: [
       { name: "🎯・ranked・lobi", topic: "Ranked lobileri: 1v1, 2v2, 3v3 ve 4v4 hazırlık maçı.", access: "readonly", binding: guild("rankedChannelId"), panel: "rankedPanel" },
@@ -211,6 +259,7 @@ export function leagueCategorySpec(input: LeagueInput): CategorySpec {
   return {
     name: input.categoryName,
     staffOnly: false,
+    audience: "registered",
     matchWords: input.categoryWords,
     channels: input.channels.map((c) => {
       const known = (input.isCup ? CUP_CHANNEL_NAME_OVERRIDES[c.key] : undefined) ?? LEAGUE_CHANNEL_NAMES[c.key];
@@ -238,6 +287,8 @@ export interface PlanInput {
   readonly postedPanels: ReadonlySet<PanelKind>;
   /** Lig ve kupa kategorileri */
   readonly leagues: readonly LeagueInput[];
+  /** Kanal izinleri de ayarlansın mı: @everyone, bot (rol ID'leri plandan gelir); null → izinlere dokunulmaz */
+  readonly perm: Omit<PermTargets, "registeredRoleId" | "staffRoleId"> | null;
 }
 
 /** Kaydı ayrı tutulan paneller: mesaj ID'si saklandığı için kanal eskiyse de (atılmamışsa) atılır. Diğerleri yalnızca yeni kanala. */
@@ -274,6 +325,12 @@ export function buildPlan(input: PlanInput): Plan {
     }
     return { ...spec, action: { type: "missing" } };
   });
+
+  const roleId = (key: RoleKey): string | null => {
+    const a = roles.find((r) => r.key === key)!.action;
+    return a.type === "missing" ? null : a.id;
+  };
+  const targets: PermTargets | null = input.perm ? { ...input.perm, registeredRoleId: roleId("registeredRoleId"), staffRoleId: roleId("staffRoleId") } : null;
 
   const currentOf = (b: Binding, leagueCurrent: ReadonlyMap<string, string | null>): string | null => {
     if (b.kind === "guild") return input.guildChannelIds[b.key];
@@ -324,9 +381,15 @@ export function buildPlan(input: PlanInput): Plan {
         } else action = { type: "create" };
       }
       const postPanel = ch.panel !== undefined && (STORED_PANELS.has(ch.panel) ? !input.postedPanels.has(ch.panel) : action.type === "create");
-      return { ...ch, action, postPanel };
+      let permChanges: readonly OverwriteSpec[] = [];
+      if (targets) {
+        const desired = desiredOverwrites(cat.audience, ch.access, targets);
+        permChanges = action.type === "create" ? desired : missingOverwrites(desired, snapshot.channels.find((c) => c.id === action.id)?.overwrites ?? []);
+      }
+      return { ...ch, action, postPanel, audience: cat.audience, permChanges };
     });
-    return { name: cat.name, staffOnly: cat.staffOnly, categoryId: category?.id ?? null, channels };
+    const categoryPerms = targets && !category ? desiredOverwrites(cat.audience, "readonly", targets) : [];
+    return { name: cat.name, staffOnly: cat.staffOnly, categoryId: category?.id ?? null, categoryPerms, channels };
   });
 
   return { roles, categories };
@@ -340,6 +403,10 @@ export interface PlanCounts {
   readonly keepChannels: number;
   readonly createCategories: number;
   readonly panels: number;
+  /** İzinleri değişecek var olan kanallar */
+  readonly permChannels: number;
+  /** Logosu rol simgesi yapılacak takım rolleri */
+  readonly teamIcons: number;
 }
 
 export function countPlan(plan: Plan): PlanCounts {
@@ -352,11 +419,13 @@ export function countPlan(plan: Plan): PlanCounts {
     keepChannels: chans.filter((c) => c.action.type === "keep").length,
     createCategories: plan.categories.filter((c) => c.categoryId === null && c.channels.some((ch) => ch.action.type === "create")).length,
     panels: chans.filter((c) => c.postPanel).length,
+    permChannels: chans.filter((c) => c.action.type !== "create" && c.permChanges.length > 0).length,
+    teamIcons: plan.teamIcons?.length ?? 0,
   };
 }
 
 /** Yapılacak bir şey var mı (yeni rol/kanal, bağlanacak ayar ya da atılacak panel). */
 export function hasWork(plan: Plan): boolean {
   const n = countPlan(plan);
-  return n.adoptRoles + n.createChannels + n.adoptChannels + n.panels > 0;
+  return n.adoptRoles + n.createChannels + n.adoptChannels + n.panels + n.permChannels + n.teamIcons > 0;
 }
