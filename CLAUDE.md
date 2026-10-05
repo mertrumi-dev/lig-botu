@@ -217,7 +217,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   kartı: **Onayla / İtiraz** (maçtaki oyuncular), **Kesinleştir Kırmızı/Mavi** ve **Maçı İptal Et** (yetkili). Bildirenin rakibinden
   2 onay ya da 10 dk itirazsız → otomatik kesinleşir (scheduler `runEloTicks`, her dakika); itiraz varsa yalnızca yetkili karar verir.
   Kesinleşince puanlar tek işlemde (`elo_match_players.rating_before/after`, seri, en iyi), sonuç kartı (SS'li) konuya + SİSTEMİN sonuç
-  kanalına, konu arşivlenir, sistemin liderlik tablosu yenilenir (ELO: Rush ilk 15; Ranked: mod başına ilk 10). Kuyrukta 60 dk
+  kanalına, konu arşivlenir (Ranked/Hazırlık konusu 10 sn sonra silinir — kullanıcı kararı 2026-10-06; iptalde de), sistemin liderlik tablosu yenilenir (ELO: Rush ilk 15; Ranked: mod başına ilk 10). Kuyrukta 60 dk
   hareketsiz → düşer. **Ranked:** yetkili paneli → **Ranked Panellerini Kur** → Ranked lobi kanalındaki panel → 1v1/2v2/3v3/4v4
   **Lobi Kur** (**1v1/2v2/3v3 rekabetçi**; **4v4 = "Hazırlık Maçı"**, kullanıcı kararı 2026-10-05: **PUANSIZ** — `isRated`, `finalizeEloMatch`
   puan/maç sayısı yazmaz — ve **tek kendi kanalından** yürür: `guild_settings.scrim_channel_id` (migration 35; Kanal Ayarla → Ranked'ın 5.

@@ -349,3 +349,24 @@ it("buildLeavePartyRow: görünmeyen lobiden ayrılma butonu lobi kartındakiyle
   const json = buildLeavePartyRow(5).toJSON() as { components: { custom_id: string }[] };
   assert.equal(json.components[0]!.custom_id, ELO_IDS.leaveParty(5));
 });
+
+it("closeMatchThread: Ranked maç konusu arşivlenip kısa süre sonra silinir, ELO konusu yalnızca arşivlenir", async (t) => {
+  const { closeMatchThread, RANKED_THREAD_DELETE_MS } = await import("../src/elo/flow.ts");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const fake = () => {
+    const calls: string[] = [];
+    const thread = { setArchived: async () => void calls.push("archive"), delete: async () => void calls.push("delete") };
+    return { calls, thread: thread as unknown as import("discord.js").ThreadChannel };
+  };
+  const ranked = fake();
+  await closeMatchThread(ranked.thread, { id: 1, mode: "r2v2" } as never);
+  assert.deepEqual(ranked.calls, ["archive"]);
+  t.mock.timers.tick(RANKED_THREAD_DELETE_MS);
+  await Promise.resolve();
+  assert.deepEqual(ranked.calls, ["archive", "delete"]);
+  const elo = fake();
+  await closeMatchThread(elo.thread, { id: 2, mode: "rush" } as never);
+  t.mock.timers.tick(RANKED_THREAD_DELETE_MS);
+  await Promise.resolve();
+  assert.deepEqual(elo.calls, ["archive"]);
+});
