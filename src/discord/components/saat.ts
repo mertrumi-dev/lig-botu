@@ -22,7 +22,7 @@ import { log } from "../../logger.ts";
 import { noShowPayload, postponeAnsweredPayload, postponeRequestPayload } from "../../saat/images.ts";
 import { afterForfeit, applyAuto, applyStaffTime, applyUnilateralPostpone, closeProposalMessage, deleteForfeitResult, finishMatchThread, postDailyMatch, postForfeitResult, sendProposalMessage, sendToMatch } from "../../saat/flow.ts";
 import { loadMatchView, loadTeamViews } from "../../saat/state.ts";
-import { applyLateResultDeadline } from "../../saat/deadline.ts";
+import { applyLateResultDeadline, roundClosed } from "../../saat/deadline.ts";
 import { EXTEND_BY_MS, EXTEND_WITHIN_MS, NOSHOW_WAIT_MIN, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, formatTime, middleTime, parseTimeOption } from "../../saat/time.ts";
 import { AttachmentBuilder } from "discord.js";
 import {
@@ -458,6 +458,10 @@ async function handleUndoForfeit(interaction: ButtonInteraction<"cached">, ctx: 
   const league = view ? findLeagueById(ctx.db, view.match.leagueId) : null;
   if (!view || !league) return void (await respond(interaction, msg.error("Maç bulunamadı.")));
   if (view.scheduling.status !== "forfeit" || view.match.status !== "forfeit") return void (await respond(interaction, msg.info("Bu maç hükmenle bitmemiş.", statusLine(view))));
+  // Haftası (kupa günü) bitmiş maç geri açılırsa onu kapatacak bir adım kalmaz (bildirim yalnızca açık haftada, 02:00 yalnızca o haftayı kapatır).
+  if (roundClosed(league, view.scheduling.playRound)) {
+    return void (await respond(interaction, msg.error(`Maçın ${league.cupId !== null ? "kupa günü" : "haftası"} kapandı; hükmen artık geri alınamaz.`, "Geri alınamaz")));
+  }
   const weekOpen = league.status === "active" && league.lastPostedRound === view.scheduling.playRound && Date.now() < new Date(view.scheduling.deadlineAt).getTime();
   await interaction.deferUpdate();
   if (!undoForfeit(ctx.db, matchId, weekOpen)) return void (await interaction.followUp({ ...msg.info("Hükmen az önce geri alınmış"), ...EPHEMERAL }));
@@ -467,7 +471,7 @@ async function handleUndoForfeit(interaction: ButtonInteraction<"cached">, ctx: 
   const fresh = loadMatchView(ctx, matchId)!;
   await interaction.message.edit({ components: [] }).catch(() => null);
   await closeMatchThread(ctx, interaction.guild, fresh, false);
-  await interaction.followUp({ ...msg.success("Hükmen geri alındı", weekOpen ? "Maç yeniden oynanmamış sayıldı; saat ayarlaması yeniden açık, hak iade edildi." : "Maç yeniden oynanmamış sayıldı (haftası kapalı: sonuç ancak yetkili aracılığıyla girilir); hak iade edildi."), ...EPHEMERAL });
+  await interaction.followUp({ ...msg.success("Hükmen geri alındı", weekOpen ? "Maç yeniden oynanmamış sayıldı; saat ayarlaması yeniden açık, hak iade edildi." : "Maç yeniden oynanmamış sayıldı (saat ayarlama süresi geçmişti). Kaptanlar sonucu 01:59'a kadar bildirebilir, gerekirse yetkili konudaki Saat Ata ile saat belirler; bildirilmezse 02:00'de 0-0 kapanır. Hak iade edildi."), ...EPHEMERAL });
   await audit(ctx, interaction.guild, { action: "Hükmen geri alındı", actorId: interaction.user.id, kind: "warning", lines: [`**Lig:** ${league.name} · ${view.match.playRound}. hafta`, `**Maç:** ${view.home.name} - ${view.away.name}`] });
 }
 
