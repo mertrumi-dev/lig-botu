@@ -48,7 +48,7 @@ import {
   tryStartRush,
 } from "../../elo/flow.ts";
 import { penaltyPayload } from "../../elo/images.ts";
-import { BAN_OPTIONS, ELO_FIELDS, ELO_IDS, buildLobbyModal, buildPenaltyModal, buildReportModal, buildResetConfirm, buildRushQueueMessage } from "../../elo/view.ts";
+import { BAN_OPTIONS, ELO_FIELDS, ELO_IDS, buildLeavePartyRow, buildLobbyModal, buildPenaltyModal, buildReportModal, buildResetConfirm, buildRushQueueMessage } from "../../elo/view.ts";
 import { log } from "../../logger.ts";
 import { MEDIA_MAX_BYTES, isImageType, mediaExtension } from "../../mac/validation.ts";
 import { UploadError, saveUploadFromUrl } from "../../storage/uploads.ts";
@@ -249,7 +249,11 @@ async function handleLobbyButton(interaction: ButtonInteraction<"cached">, ctx: 
   const p = await requirePlayer(interaction, ctx);
   if (!p) return;
   const existing = activePartyOf(ctx.db, p.id);
-  if (existing) return void (await respond(interaction, msg.error(`Zaten #${existing.id} lobisindesin (${MODES[existing.mode].label}); önce ondan ayrıl.`, "Lobi kurulamadı")));
+  if (existing) {
+    // Lobi kartı silinmiş ya da atılamamış olabilir: oyuncu takılı kalmasın, ayrılma butonu burada da verilir.
+    const components = existing.status === "matched" ? [] : [buildLeavePartyRow(existing.id)];
+    return void (await respond(interaction, { ...msg.error(`Zaten #${existing.id} lobisindesin (${MODES[existing.mode].label}); önce ondan ayrıl.`, "Lobi kurulamadı"), components }));
+  }
   if (MODES[mode].scrim && !getGuildSettings(ctx.db, interaction.guildId).scrimChannelId)
     return void (await respond(interaction, msg.error("Hazırlık maçı kanalı henüz ayarlanmadı; bir yetkiliye haber ver.", "Lobi kurulamadı")));
   await interaction.showModal(buildLobbyModal(mode));

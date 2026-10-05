@@ -343,3 +343,9 @@ it("errorReason: Discord hata kodu ve açıklaması uyarıya yazılır", async (
   assert.equal(errorReason(err), "Discord 50013: Missing Permissions");
   assert.equal(errorReason(new Error("getaddrinfo ENOTFOUND discord.com")), "getaddrinfo ENOTFOUND discord.com");
 });
+
+it("buildLeavePartyRow: görünmeyen lobiden ayrılma butonu lobi kartındakiyle aynı customId'yi taşır", async () => {
+  const { buildLeavePartyRow, ELO_IDS } = await import("../src/elo/view.ts");
+  const json = buildLeavePartyRow(5).toJSON() as { components: { custom_id: string }[] };
+  assert.equal(json.components[0]!.custom_id, ELO_IDS.leaveParty(5));
+});
