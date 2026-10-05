@@ -464,7 +464,8 @@ async function handleAddPlayerForm(interaction: ModalSubmitInteraction<"cached">
 
   const teamScore = teamId === report.homeTeamId ? report.homeScore : report.awayScore;
   const others = teamGoalsEntered(ctx.db, report.id, teamId, playerId);
-  if (others + goals.value > teamScore) {
+  // Yetkili skoru sonradan düşürdüyse girilenler zaten skoru aşıyor olabilir: toplamı artırmayan düzeltme (gol düşürmek) serbest.
+  if (others + goals.value > teamScore && others + goals.value > teamGoalsEntered(ctx.db, report.id, teamId)) {
     return void (await fail(`Girilen goller (${others + goals.value}) takımın skorunu (${teamScore}) aşıyor. Diğer oyuncuların golleriyle birlikte toplam ${teamScore} olmalı.`));
   }
 
@@ -576,6 +577,17 @@ export async function publishApproval(ctx: AppContext, guild: Guild, reportId: n
   return { warning, late };
 }
 
+/** Skor sonradan düşürüldüyse (Skoru Düzelt) girilen goller skoru aşabilir: aşan her takım için bir satır. */
+function goalsOverScore(ctx: AppContext, report: MatchReport): string[] {
+  return [
+    { teamId: report.homeTeamId, score: report.homeScore },
+    { teamId: report.awayTeamId, score: report.awayScore },
+  ].flatMap(({ teamId, score }) => {
+    const goals = teamGoalsEntered(ctx.db, report.id, teamId);
+    return goals > score ? [`**${teamRef(ctx, teamId).name}** için girilen gol (${goals}) skoru (${score}) aşıyor`] : [];
+  });
+}
+
 /** Onay olmadıysa nedeni: bildirim az önce onaylandı / silindi ya da maç başka yoldan (hükmen, süre sonu 0-0) sonuçlandı. */
 function approveRefused(ctx: AppContext, reportId: number): Payload {
   const report = findReportById(ctx.db, reportId);
@@ -599,6 +611,11 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   if (!league) return void (await respond(interaction, msg.error("Lig bulunamadı.")));
   const golden = cupGoldenGoalProblem(ctx.db, report.matchId, report.homeScore, report.awayScore);
   if (golden) return void (await respond(interaction, msg.error(`${golden}\nEkran görüntüsüne bakıp **Skoru Düzelt** ile altın golle biten skoru yaz, sonra onayla.`, "Onaylanamadı")));
+  // Girilen goller skoru aşıyorsa: kaptan hâlâ düzeltebiliyorken onay yok; istatistik girişi kapandıysa onaylanır, uyarı kalır.
+  const over = goalsOverScore(ctx, report);
+  if (over.length > 0 && reportOpen(ctx, report)) {
+    return void (await respond(interaction, msg.error(`${over.join("\n")}\nKaptan oyuncunun golünü düşürüp istatistiği düzeltmeden onaylanamaz.`, "Onaylanamadı")));
+  }
 
   await interaction.deferUpdate();
   if (!approveReport(ctx.db, reportId, interaction.user.id)) {
@@ -611,9 +628,10 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
   const missing = states.filter((t) => !t.submittedAt).map((t) => teamRef(ctx, t.teamId).name);
 
   const view = reviewView(ctx, fresh, league);
+  const overLine = over.length > 0 ? `⚠️ ${over.join("; ")}; istatistik girişi kapandığı için goller girildiği gibi işlendi` : null;
   await interaction.followUp({
     embeds: [
-      ui.success("Sonuç onaylandı", `**${view.home.name} ${fresh.homeScore} - ${fresh.awayScore} ${view.away.name}** puan tablosuna işlendi${warning ? `\n⚠️ ${warning}` : ""}${missing.length > 0 ? `\nℹ️ İstatistik girmeyen: ${missing.join(", ")}` : ""}`),
+      ui.success("Sonuç onaylandı", `**${view.home.name} ${fresh.homeScore} - ${fresh.awayScore} ${view.away.name}** puan tablosuna işlendi${warning ? `\n⚠️ ${warning}` : ""}${missing.length > 0 ? `\nℹ️ İstatistik girmeyen: ${missing.join(", ")}` : ""}${overLine ? `\n${overLine}` : ""}`),
     ],
     ...EPHEMERAL,
   });
@@ -626,6 +644,7 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
       `**Maç:** ${view.home.name} ${fresh.homeScore} - ${fresh.awayScore} ${view.away.name} (bildirim #${fresh.id})`,
       ...(late ? ["🔁 Geç onay: haftanın krallık görselleri yeniden atıldı"] : []),
       ...(missing.length > 0 ? [`ℹ️ İstatistik girmeyen: ${missing.join(", ")}`] : []),
+      ...(overLine ? [overLine] : []),
       ...(warning ? [`⚠️ ${warning}`] : []),
     ],
   });
@@ -779,11 +798,18 @@ async function handleFixForm(interaction: ModalSubmitInteraction<"cached">, ctx:
   if (!updateReportScore(ctx.db, reportId, score.value[0], score.value[1])) {
     return void (await respond(interaction, msg.info("Onaylanmış sonuç düzeltilemez")));
   }
+  // Skor düştüyse kaptanların daha önce girdiği goller yeni skoru aşabilir.
+  const fixed = findReportById(ctx.db, reportId)!;
+  const over = goalsOverScore(ctx, fixed);
+  const overNote =
+    over.length === 0
+      ? ""
+      : `\n${over.map((l) => `⚠️ ${l}`).join("\n")}\n${reportOpen(ctx, fixed) ? "Kaptan istatistiği düzeltmeden onaylanamaz." : "İstatistik girişi kapandığı için kaptan düzeltemez; onaylanırsa goller girildiği gibi işlenir."}`;
   log.info("Maç skoru düzeltildi", { reportId, by: interaction.user.id, from: [report.homeScore, report.awayScore], to: score.value });
   await refreshReview(ctx, interaction.guild, reportId);
   const home = teamRef(ctx, report.homeTeamId).name;
   const away = teamRef(ctx, report.awayTeamId).name;
-  await respond(interaction, msg.success("Skor düzeltildi", `${home} **${score.value[0]} - ${score.value[1]}** ${away} (önce ${report.homeScore}-${report.awayScore})`));
+  await respond(interaction, msg.success("Skor düzeltildi", `${home} **${score.value[0]} - ${score.value[1]}** ${away} (önce ${report.homeScore}-${report.awayScore})${overNote}`));
   await audit(ctx, interaction.guild, {
     action: "Maç skoru düzeltildi",
     actorId: interaction.user.id,
