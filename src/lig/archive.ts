@@ -62,7 +62,12 @@ export function closeBlockers(db: Database, league: League): string[] {
   if (league.nextPostAt !== null) blockers.push("Tüm haftalar henüz paylaşılmadı (son hafta ve final puan tablosu atılmalı).");
   const open = listMatches(db, league.id).filter((m) => m.status === "scheduled").length;
   if (open > 0) blockers.push(`${open} maç hâlâ oynanmamış/karara bağlanmamış görünüyor.`);
-  const pending = (db.prepare("SELECT COUNT(*) AS n FROM match_reports WHERE league_id = ? AND status = 'pending'").get(league.id) as { n: number }).n;
+  // Maçı başka yoldan (hükmen / süre sonu 0-0) sonuçlanmış bekleyen bildirim onaylanamaz; kapanışı sonsuza kadar kilitlemesin.
+  const pending = (
+    db
+      .prepare("SELECT COUNT(*) AS n FROM match_reports r JOIN matches m ON m.id = r.match_id WHERE r.league_id = ? AND r.status = 'pending' AND m.status = 'scheduled'")
+      .get(league.id) as { n: number }
+  ).n;
   if (pending > 0) blockers.push(`${pending} sonuç bildirimi onay bekliyor.`);
   const disputes = listOpenDisputes(db, league.id).length;
   if (disputes > 0) blockers.push(`${disputes} itiraz karara bağlanmadı.`);

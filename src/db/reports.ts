@@ -116,6 +116,11 @@ export class ReportExistsError extends Error {
   override readonly name = "ReportExistsError";
 }
 
+/** Bildirim yazılırken maç artık oynanmamış değil: bu arada hükmenle ya da süre sonu 0-0 ile sonuçlandı. */
+export class MatchClosedError extends Error {
+  override readonly name = "MatchClosedError";
+}
+
 export function findReportById(db: Database, id: number): MatchReport | null {
   const row = db.prepare(`SELECT ${COLUMNS} FROM match_reports WHERE id = ?`).get(id) as Row | undefined;
   return row ? toReport(row) : null;
@@ -140,10 +145,16 @@ export interface NewReport {
   readonly interruption?: Interruption;
 }
 
-/** Bildirimi ve kanıt dosyalarını tek işlemde yazar; maç için bildirim varsa ReportExistsError. */
+/**
+ * Bildirimi ve kanıt dosyalarını tek işlemde yazar; maç için bildirim varsa ReportExistsError, maç bu arada sonuçlandıysa
+ * (hükmen / süre sonu 0-0) MatchClosedError.
+ */
 export function createReport(db: Database, input: NewReport): MatchReport {
   db.exec("BEGIN");
   try {
+    // Form gönderilip ekran görüntüleri inerken maç sonuçlanmış olabilir (02:00'de 0-0, hükmen): bildirim artık yazılmaz.
+    const match = db.prepare("SELECT status FROM matches WHERE id = ?").get(input.matchId) as { status: string } | undefined;
+    if (match?.status !== "scheduled") throw new MatchClosedError("Bu maç bu arada sonuçlandı; sonuç bildirilemez.");
     const result = db
       .prepare(
         `INSERT INTO match_reports (match_id, league_id, round, home_team_id, away_team_id, home_score, away_score, reported_by, reporter_team_id, status, interruption)
@@ -311,7 +322,10 @@ export function listMedia(db: Database, reportId: number): MediaRow[] {
   return rows.map((r) => ({ id: r.id, kind: r.kind, path: r.path, uploadedBy: r.uploaded_by }));
 }
 
-/** Onay: bildirim 'approved', maç 'played' ve skorlar yazılır. Tek işlem; ikinci onay false. */
+/**
+ * Onay: bildirim 'approved', maç 'played' ve skorlar yazılır. Tek işlem; ikinci onay false. Maç bu arada başka yoldan
+ * sonuçlandıysa (hükmen, süre sonu 0-0) da false: o sonucun üzerine yazılmaz, bildirim beklemede kalır.
+ */
 export function approveReport(db: Database, id: number, decidedBy: string): boolean {
   const report = findReportById(db, id);
   if (!report || report.status !== "pending") return false;
@@ -328,7 +342,13 @@ export function approveReport(db: Database, id: number, decidedBy: string): bool
       db.exec("ROLLBACK");
       return false;
     }
-    db.prepare("UPDATE matches SET status = 'played', home_score = ?, away_score = ? WHERE id = ?").run(report.homeScore, report.awayScore, report.matchId);
+    const m = db
+      .prepare("UPDATE matches SET status = 'played', home_score = ?, away_score = ?, unreported = 0 WHERE id = ? AND status = 'scheduled'")
+      .run(report.homeScore, report.awayScore, report.matchId);
+    if (m.changes !== 1) {
+      db.exec("ROLLBACK");
+      return false;
+    }
     db.exec("COMMIT");
     return true;
   } catch (err) {

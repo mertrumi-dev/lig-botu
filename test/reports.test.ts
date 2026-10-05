@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { openDatabase, type Database } from "../src/db/index.ts";
-import { createLeague, findActiveLeagueForTeam, getLeagueTeamIds, markPosted, startLeague } from "../src/db/leagues.ts";
+import { createLeague, findActiveLeagueForTeam, findLeagueById, getLeagueTeamIds, markPosted, startLeague } from "../src/db/leagues.ts";
 import { listMatches } from "../src/db/matches.ts";
 import { approve, insertPending } from "../src/db/players.ts";
 import {
+  MatchClosedError,
   ReportExistsError,
   applyResultDeadline,
   approveReport,
@@ -26,10 +27,13 @@ import {
 } from "../src/db/reports.ts";
 import { createDispute, decideDispute, DisputeExistsError, findOpenDisputeByReport, listDisputeMedia, listOpenDisputes } from "../src/db/disputes.ts";
 import { findMatchById } from "../src/db/matches.ts";
+import { openScheduling, resolveForfeit } from "../src/db/scheduling.ts";
 import { getOrCreateSeason } from "../src/db/seasons.ts";
 import { approveApplication, createApplication, getRoster } from "../src/db/teams.ts";
+import { closeBlockers } from "../src/lig/archive.ts";
 import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
 import { computeStandings } from "../src/lig/standings.ts";
+import { FORFEIT_SCORE } from "../src/lig/validation.ts";
 import { setLevel } from "../src/logger.ts";
 import { isImageType, isVideoType, mediaExtension, ownGoals, parseScore, parseStat } from "../src/mac/validation.ts";
 import { teamStatsBlock } from "../src/mac/view.ts";
@@ -232,6 +236,36 @@ describe("maç sonucu bildirimleri", () => {
     const rows = computeStandings(teamIds, listMatches(db, leagueId).map((x) => ({ home: x.homeTeamId, away: x.awayTeamId, homeScore: x.homeScore, awayScore: x.awayScore, status: x.status })), new Map());
     assert.equal(rows.find((x) => x.teamId === m.homeTeamId)?.points, 3);
     assert.equal(rows.find((x) => x.teamId === m.awayTeamId)?.points, 0);
+  });
+
+  it("başka yoldan sonuçlanan maç: hükmenin / süre sonu 0-0'ın üzerine onay yazılmaz, sonradan bildirim kaydedilmez, kapanışı kilitlemez", () => {
+    const [m1, m2] = listMatches(db, leagueId, 1) as [ReturnType<typeof round1Match>, ReturnType<typeof round1Match>];
+    // Bildirim onay beklerken maç hükmenle biter (ör. rakip gelmedi talebi onaylandı).
+    const r = report(m1, 1, 2);
+    openScheduling(db, leagueId, 1, new Date(Date.now() + 3600_000));
+    assert.equal(resolveForfeit(db, m1.id, m1.awayTeamId, null, FORFEIT_SCORE), true);
+    assert.equal(approveReport(db, r.id, "staff"), false, "hükmenin üzerine yazılmaz");
+    const f = findMatchById(db, m1.id)!;
+    assert.deepEqual([f.status, f.homeScore, f.awayScore], ["forfeit", FORFEIT_SCORE, 0]);
+    assert.equal(findReportByMatch(db, m1.id)?.status, "pending", "bildirim onaylanmış sayılmaz");
+    // 02:00 yarışı: süre sonu 0-0 yazıldıktan sonra gelen bildirim kaydedilmez.
+    assert.equal(applyResultDeadline(db, leagueId, 1), 1);
+    assert.throws(() => report(m2, 3, 0), MatchClosedError);
+    assert.equal(findReportByMatch(db, m2.id), null);
+    assert.equal(findMatchById(db, m2.id)?.unreported, true);
+    // Kapanış: sonuçlanmış maçın bekleyen bildirimi engel değil; oynanmamış maçınki engel.
+    assert.ok(!closeBlockers(db, findLeagueById(db, leagueId)!).some((b) => b.includes("onay bekliyor")));
+    report(listMatches(db, leagueId, 2)[0]!, 1, 0);
+    assert.ok(closeBlockers(db, findLeagueById(db, leagueId)!).includes("1 sonuç bildirimi onay bekliyor."));
+  });
+
+  it("onay maçın 'bildirilmedi' işaretini kaldırır (puan tablosuna normal işlenir)", () => {
+    const m = round1Match();
+    const r = report(m, 3, 0);
+    db.prepare("UPDATE matches SET unreported = 1 WHERE id = ?").run(m.id);
+    assert.equal(approveReport(db, r.id, "staff"), true);
+    const played = findMatchById(db, m.id)!;
+    assert.deepEqual([played.status, played.homeScore, played.awayScore, played.unreported], ["played", 3, 0, false]);
   });
 
   it("süre sonu: bildirilmemiş maçlar 0-0, bekleyen bildirim dokunulmaz, tekrar çağrı sıfır", () => {

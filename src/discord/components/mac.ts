@@ -25,6 +25,7 @@ import { activeCompetitionsForTeam, findLeagueById, type League } from "../../db
 import { maxRound } from "../../db/matches.ts";
 import { listMatchesPlayedIn, type Match } from "../../db/matches.ts";
 import {
+  MatchClosedError,
   ReportExistsError,
   addMedia,
   approveReport,
@@ -332,6 +333,7 @@ async function handleScoreForm(interaction: ModalSubmitInteraction<"cached">, ct
     });
   } catch (err) {
     if (err instanceof ReportExistsError) return void (await fail("Bu maç için sonuç az önce bildirildi; **İstatistik Gir** ile devam et."));
+    if (err instanceof MatchClosedError) return void (await fail("Sen formu gönderirken maç sonuçlandı (hükmen ya da süre doldu ve 0-0 yazıldı); bildirimin kaydedilmedi."));
     throw err;
   }
   log.info("Maç sonucu bildirildi", { reportId: report.id, matchId: match.id, leagueId: league.id, by: interaction.user.id, score: score.value });
@@ -532,6 +534,19 @@ export async function publishApproval(ctx: AppContext, guild: Guild, reportId: n
   return { warning, late };
 }
 
+/** Onay olmadıysa nedeni: bildirim az önce onaylandı / silindi ya da maç başka yoldan (hükmen, süre sonu 0-0) sonuçlandı. */
+function approveRefused(ctx: AppContext, reportId: number): Payload {
+  const report = findReportById(ctx.db, reportId);
+  if (!report) return msg.info("Bu bildirim az önce silindi");
+  if (report.status !== "pending") return msg.info("Bu sonuç az önce onaylandı");
+  const match = findMatchById(ctx.db, report.matchId);
+  if (match?.status === "forfeit") {
+    return msg.error("Maç hükmenle sonuçlanmış; bu bildirim onaylanamaz. Bildirilen skor geçerliyse önce maç konusundaki **Hükmeni Geri Al** ile hükmeni geri alın, sonra onaylayın.", "Onaylanamadı");
+  }
+  if (match?.unreported) return msg.error("Maç süre sonunda sonucu bildirilmedi sayılıp 0-0 kapanmış; bu bildirim onaylanamaz.", "Onaylanamadı");
+  return msg.error("Bu maç başka yoldan sonuçlanmış; bu bildirim onaylanamaz.", "Onaylanamadı");
+}
+
 async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppContext, reportId: number): Promise<void> {
   const settings = getGuildSettings(ctx.db, interaction.guildId);
   if (!isStaff(interaction.member, settings)) return void (await respond(interaction, NO_PERMISSION));
@@ -545,7 +560,7 @@ async function handleApprove(interaction: ButtonInteraction<"cached">, ctx: AppC
 
   await interaction.deferUpdate();
   if (!approveReport(ctx.db, reportId, interaction.user.id)) {
-    return void (await interaction.followUp({ ...msg.info("Bu sonuç az önce onaylandı"), ...EPHEMERAL }));
+    return void (await interaction.followUp({ ...approveRefused(ctx, reportId), ...EPHEMERAL }));
   }
   const fresh = findReportById(ctx.db, reportId)!;
   log.info("Maç sonucu onaylandı", { reportId, matchId: report.matchId, by: interaction.user.id });
