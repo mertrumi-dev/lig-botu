@@ -23,6 +23,7 @@ import { noShowPayload, postponeAnsweredPayload, postponeRequestPayload } from "
 import { afterForfeit, applyAuto, applyStaffTime, applyUnilateralPostpone, closeProposalMessage, deleteForfeitResult, finishMatchThread, postDailyMatch, postForfeitResult, sendProposalMessage, sendToMatch } from "../../saat/flow.ts";
 import { loadMatchView, loadTeamViews } from "../../saat/state.ts";
 import { applyLateResultDeadline, roundClosed } from "../../saat/deadline.ts";
+import { cupStageClosed } from "../../kupa/state.ts";
 import { findReportByMatch } from "../../db/reports.ts";
 import { EXTEND_BY_MS, EXTEND_WITHIN_MS, NOSHOW_WAIT_MIN, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, formatTime, middleTime, parseTimeOption } from "../../saat/time.ts";
 import { AttachmentBuilder } from "discord.js";
@@ -481,6 +482,7 @@ async function handleUndoForfeit(interaction: ButtonInteraction<"cached">, ctx: 
   if (roundClosed(league, view.scheduling.playRound)) {
     return void (await respond(interaction, msg.error(`Maçın ${league.cupId !== null ? "kupa günü" : "haftası"} kapandı; hükmen artık geri alınamaz.`, "Geri alınamaz")));
   }
+  if (cupStageClosed(ctx.db, matchId)) return void (await respond(interaction, msg.error("Kupanın bu aşaması kapandı (sonraki tur açıldı ya da kupa bitti); hükmen artık geri alınamaz.", "Kilitli")));
   const weekOpen = league.status === "active" && league.lastPostedRound === view.scheduling.playRound && Date.now() < new Date(view.scheduling.deadlineAt).getTime();
   await interaction.deferUpdate();
   if (!undoForfeit(ctx.db, matchId, weekOpen)) return void (await interaction.followUp({ ...msg.info("Hükmen az önce geri alınmış"), ...EPHEMERAL }));
