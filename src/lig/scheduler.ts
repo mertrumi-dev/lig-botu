@@ -16,13 +16,12 @@ import { refreshLiveBoards } from "./live.ts";
 import { postScheduleStart, settleDueScheduling, settleOpenForRound } from "../saat/flow.ts";
 import { runEloTicks } from "../elo/flow.ts";
 import { archiveRoundThreads, openMatchThreads } from "../saat/thread.ts";
-import { scheduleDeadline } from "../saat/time.ts";
 import { postResultMessage } from "../mac/post.ts";
 import { postCupRound } from "../kupa/post.ts";
 import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { postWeek, postWeekDivider } from "./post.ts";
-import { nextPeriod } from "./schedule.ts";
+import { weekWindow } from "./schedule.ts";
 import { FORFEIT_SCORE } from "./validation.ts";
 
 const TICK_MS = 60_000;
@@ -167,20 +166,22 @@ async function postDue(ctx: AppContext, league: League, now: Date): Promise<void
     return;
   }
 
-  // Kadans takvime bağlı (now'a değil): telafi paylaşımı sonraki günü kaydırmaz.
-  markPosted(ctx.db, league.id, plan.round, nextPeriod(scheduled));
+  // Saat ayarlama süresi paylaşımdan sonraki ilk 20:00'dir (TR); sıradaki paylaşım ondan sonraki ilk 02:00. Elle "Şimdi At" ya da
+  // kaçırılmış 02:00 telafisi kadansı kaydırmaz: hafta yine 20:00–02:00 maç aralığını kapsar, sonraki paylaşım yine 02:00'de.
+  const { deadline, next } = weekWindow(now);
+  markPosted(ctx.db, league.id, plan.round, next);
+  // Saat ayarlama paylaşım kaydıyla hemen (araya await girmeden) açılır: arada yeniden başlatma olursa hafta saat ayarlamasız kalmasın.
+  const opened = openScheduling(ctx.db, league.id, plan.round, deadline);
 
   // Krallık: biten haftanın (ve sezonun) istatistik görselleri fikstürle birlikte.
   if (league.lastPostedRound > 0) await postKingsSafely(ctx, guild, league, league.lastPostedRound);
   // Canlı puan tablosu, takım hakları (devre değişmiş olabilir) ve krallık yeni haftayı göstersin.
   await refreshLiveBoards(ctx, guild, league.id);
 
-  // Saat ayarlama: bu hafta oynanacak maçlar (ertelenenler dahil) açılır; süre paylaşım gününün 20:00'si (TR).
-  const deadline = scheduleDeadline(now, nextPeriod(scheduled));
-  const opened = openScheduling(ctx.db, league.id, plan.round, deadline);
+  // Saat ayarlama: bu hafta oynanacak maçlar (ertelenenler dahil) açıldı; mesaj ve maç konuları.
   const w3 = await postScheduleStart(ctx, guild, league, plan.round, deadline);
   if (w3) log.warn("Saat ayarlama mesajı gönderilemedi", { leagueId: league.id, round: plan.round, warning: w3 });
   await openMatchThreads(ctx, guild, league.id, plan.round);
   log.info("Saat ayarlama açıldı", { leagueId: league.id, round: plan.round, matches: opened.length, deadline: deadline.toISOString() });
-  log.info("Haftanın fikstürü paylaşıldı", { leagueId: league.id, round: plan.round, next: nextPeriod(scheduled).toISOString() });
+  log.info("Haftanın fikstürü paylaşıldı", { leagueId: league.id, round: plan.round, next: next.toISOString() });
 }

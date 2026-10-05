@@ -623,7 +623,7 @@ async function handlePostNowAsk(interaction: ButtonInteraction<"cached">, ctx: A
     new ButtonBuilder().setCustomId(LIG_IDS.postNowConfirm(league.id)).setLabel("Evet, şimdi at").setEmoji("⏩").setStyle(ButtonStyle.Danger),
   );
   await interaction.reply({
-    ...msg.warning("Sıradaki hafta şimdi atılsın mı?", `Bu, ${league.lastPostedRound > 0 ? `**${league.lastPostedRound}. haftayı kapatır** (bildirilmemiş maçlar 0-0/puansız, açık saat ayarlamaları karara bağlanır) ve ` : ""}sıradaki haftayı 1 dakika içinde paylaşır. Günlük kadans bugünkü saate göre devam eder.`),
+    ...msg.warning("Sıradaki hafta şimdi atılsın mı?", `Bu, ${league.lastPostedRound > 0 ? `**${league.lastPostedRound}. haftayı kapatır** (bildirilmemiş maçlar 0-0/puansız, açık saat ayarlamaları karara bağlanır) ve ` : ""}sıradaki haftayı 1 dakika içinde paylaşır. Sonraki paylaşım yine 02:00'de.`),
     components: [row],
     ...EPHEMERAL,
   });

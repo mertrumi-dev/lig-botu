@@ -636,7 +636,7 @@ async function handlePostNowAsk(interaction: ButtonInteraction<"cached">, ctx: A
   await interaction.reply({
     ...msg.warning(
       "Sıradaki gün şimdi atılsın mı?",
-      `Bu, ${league.lastPostedRound > 0 ? "**bugünün kupa maçlarını kapatır** (bildirilmemiş maçlar 0-0, açık saat ayarlamaları karara bağlanır) ve " : ""}sıradaki günü 1 dakika içinde paylaşır. Günlük kadans bugünkü saate göre devam eder.`,
+      `Bu, ${league.lastPostedRound > 0 ? "**bugünün kupa maçlarını kapatır** (bildirilmemiş maçlar 0-0, açık saat ayarlamaları karara bağlanır) ve " : ""}sıradaki günü 1 dakika içinde paylaşır. Sonraki paylaşım yine 02:00'de.`,
     ),
     components: [row],
     ...EPHEMERAL,

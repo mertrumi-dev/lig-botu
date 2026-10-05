@@ -42,7 +42,7 @@ export function standingsText(league: League, playedRounds: number, totalRounds:
 }
 
 export function startedLine(nextPostAt: Date, rounds: number): string {
-  return `${rounds} hafta sürecek (1 hafta = 1 gün). 1. hafta ${time(nextPostAt, TimestampStyles.LongDateTime)} tarihinde paylaşılacak; sonra her gün aynı saatte sıradaki hafta ve güncel puan tablosu.`;
+  return `${rounds} hafta sürecek (1 hafta = 1 gün). 1. hafta ${time(nextPostAt, TimestampStyles.LongDateTime)} tarihinde paylaşılacak; sonra her gün 02:00'de sıradaki hafta (puan tablosu canlı mesajda güncellenir).`;
 }
 
 /** Fikstür mesajının metni: yalnızca o hafta oynayan (ve bay geçen) takımların rol etiketleri; maçlar görselde. Rolü olmayan takım yazılmaz. */
