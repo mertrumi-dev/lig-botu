@@ -547,6 +547,8 @@ async function handleCloseConfirm(interaction: ButtonInteraction<"cached">, ctx:
     // Aynı anda ikinci tıklama ya da takım zaten kapalı.
     return void (await interaction.reply({ ...msg.info("Bu takım zaten kapatılmış"), ...EPHEMERAL }));
   }
+  // Canlı puan tablosu ağ işlemi (görsel çizimi + yükleme); önce "bekle" (3 sn sınırı).
+  await interaction.deferReply(EPHEMERAL);
   log.info("Lig takımı kapatıldı", { leagueId: league.id, teamId, by: interaction.user.id, forfeited: result.forfeited });
   // Dağıtan kaptanlara sonraki sezon kaptanlık yasağı (kullanıcı kararı 2026-09-20).
   const seasonNumber = getSeasonById(ctx.db, league.seasonId)?.number ?? 0;
@@ -562,7 +564,7 @@ async function handleCloseConfirm(interaction: ButtonInteraction<"cached">, ctx:
       "Yerine takım almak için lig kartındaki **Takım Geçir** butonunu kullan.",
     ].join("\n"),
   );
-  await interaction.reply({ embeds: [done, buildLeagueCard(league, leagueTeamViews(ctx, league.id))], ...EPHEMERAL });
+  await interaction.editReply({ embeds: [done, buildLeagueCard(league, leagueTeamViews(ctx, league.id))] });
   await audit(ctx, interaction.guild, {
     action: "Lig takımı kapatıldı",
     actorId: interaction.user.id,
@@ -725,6 +727,8 @@ async function handleReplaceForm(interaction: ModalSubmitInteraction<"cached">, 
     if (err instanceof SlotReplaceError) return void (await fail(err.message));
     throw err;
   }
+  // Duyuru görseli çizilip yükleniyor; önce "bekle" (3 sn sınırı).
+  await interaction.deferReply(EPHEMERAL);
   log.info("Lig takımı geçirildi", { leagueId: league.id, closedId, newId, by: interaction.user.id, transferred });
   // Duyuru: "X takımı yerine Y takımı lige dahil olmuştur" (yeni takımın kaptanları etiketli, logo ekli).
   const newView = leagueTeamViews(ctx, league.id).find((v) => v.id === newId);
@@ -742,7 +746,7 @@ async function handleReplaceForm(interaction: ModalSubmitInteraction<"cached">, 
       "Geçmiş sonuçlar ve hükmenler slota bağlı kalır; bir sonraki paylaşımdan itibaren yeni takım görünür.",
     ].join("\n"),
   );
-  await interaction.reply({ embeds: [withWarnings(done, wa ? [wa] : []), buildLeagueCard(league, leagueTeamViews(ctx, league.id))], ...EPHEMERAL });
+  await interaction.editReply({ embeds: [withWarnings(done, wa ? [wa] : []), buildLeagueCard(league, leagueTeamViews(ctx, league.id))] });
   await audit(ctx, interaction.guild, {
     action: "Lig takımı geçirildi",
     actorId: interaction.user.id,
