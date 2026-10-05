@@ -299,6 +299,6 @@ export function goldenGoalProblem(
   const aggHome = ownEarlier + homeScore;
   const aggAway = theirEarlier + awayScore;
   if (aggHome !== aggAway) return null;
-  return `Bu skorla eşleşme toplamda **${aggHome}-${aggAway}** berabere kalıyor. Kupa elemesinde rövanş berabere bitemez: Mamoball'da altın golle biter. Altın golle biten skoru yaz.`;
+  return `Bu skorla eşleşme toplamda **${aggHome}-${aggAway}** berabere kalıyor. Kupa elemesinde toplam eşitken rövanş bitemez: Mamoball'da altın golle biter. Altın golle biten skoru yaz.`;
 }
 

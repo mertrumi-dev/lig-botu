@@ -142,7 +142,7 @@ async function roundImage(ctx: AppContext, cup: Cup, round: number, matches: rea
     title: cupName(cup),
     chip: `${short(cup)} · ${STAGE_LABEL[stage]}${legsOf(stage) === 2 ? ` · ${legLabel(stage, first.leg)}` : ""}`,
     rows,
-    note: legsOf(stage) === 2 ? `${STAGE_LABEL[stage]} · rövanşlı, toplam skor; rövanş berabere bitmez, altın gol` : `${STAGE_LABEL[stage]} · tek maç; berabere bitmez, altın gol`,
+    note: legsOf(stage) === 2 ? `${STAGE_LABEL[stage]} · rövanşlı; toplam eşitse rövanşta altın gol` : `${STAGE_LABEL[stage]} · tek maç; berabere bitmez, altın gol`,
   });
 }
 

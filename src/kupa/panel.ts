@@ -428,7 +428,7 @@ export function buildWinnerPicker(
     .setColor(CUP_COLOR)
     .setTitle(`⚖️ ${cupTitle(cup.kind)} — Turu Geçeni Seç`)
     .setDescription(
-      "Kupa elemesinde maç berabere bitmez, altın golle biter; skor formu berabere sonucu kabul etmez. Eşleşmeyi bitiren maç bildirilmeyip 0-0 kapandıysa ya da hükmenle toplam eşitlendiyse turu geçen takımı buradan seç. Seçim yeniden yapılarak değiştirilebilir.",
+      "Kupa elemesinde eşleşmeyi bitiren maç toplam eşitken bitmez, altın golle biter; skor formu toplamı eşitleyen sonucu kabul etmez. Eşleşmeyi bitiren maç bildirilmeyip 0-0 kapandıysa ya da hükmenle toplam eşitlendiyse turu geçen takımı buradan seç. Seçim yeniden yapılarak değiştirilebilir.",
     )
     .setFooter({ text: "TYL Lig Botu · Kupa" });
   if (ties.length === 0) return { embeds: [embed.setDescription("Şu an turu geçeni seçilecek eşleşme yok.")], components: [] };
