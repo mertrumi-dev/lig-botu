@@ -231,6 +231,14 @@ bot aynı anda yalnızca bir makinede çalışır.
   **Profillerde rekabet:** `/profil` başlığında en iyi puan, "⚡ Rekabet — Rush / Ranked" alanında oynanmış modlar (puan, seviye, sıra,
   G-M, en yüksek); `/takim` kadro bölümünde "⚡ Rush (ELO)" özeti (kadro ortalaması, en yüksek oyuncu).
 
+- **Sunucu kurulumu (kullanıcı isteği 2026-10-04; `src/kurulum/`, `/kurulum [lig]`):** sunucu sahibi / Yönetici. Önce önizleme
+  (➕ açılacak · 🔗 bağlanacak · ✔️ zaten ayarlı · 🖼️ panel), **Onayla** ile: rol AÇMAZ (sunucuda var; ayar boşsa Yetkili/Kaptan/Kayıtlı Oyuncu adlı role bağlanır, yoksa uyarır), kanallar,
+  bot ayarları, paneller (kural kartı, kayıt/takım afişi + paneli, yetkili paneli, ELO kuyruğu, Ranked paneli, liderlikler). Adlar TYL
+  sunucusunun düzeninde (kategori "⚛ | Ad", kanal "emoji・kelime・kelime"; kullanıcının kanal listesi): ⚛ | Önemli, Başvuru, Üst Yetkili
+  (gizli), ELO, Ranked; her bitmemiş lig/kupa "⚛ | <ad>". Hiçbir şey silinmez/değiştirilmez; ayarda olmayan ama aynı adlı (emoji/ayraç
+  yok sayılır, `aliases`) kanal/rol varsa ona bağlanır; tekrar çalıştırılabilir. Lig kanalı önce ligin kategorisinde (ad sonu yeter:
+  "yl-fikstür"), yoksa sunucuda tek aynı adlı kanal (ör. transfer/fesh) aranır. Lig kataloğuna eklenen yeni kanallar (hak kanalları) da
+  açılır. `lig:` henüz oluşturulmamış ligin kanallarını açar (bağlamaz). Kanal adları `kurulum/plan.ts`.
 - **Demo lig (kullanıcı isteği 2026-09-26; migration 30; `src/demo/`, `/demo`):** ana yönetici `/demo` → rol seç (ör. player) → rolün
   kaydı OLMAYAN üyelerinden 48 kişi kayıtlı sayılır (kayıtlı rolü, profil resmi, mevki), koddan çizilmiş armalarla 8 takım BEKLEYEN başvuru
   olur (`demo/art.ts`). Sonra olağan akış: `/basvuru kapat` → Onayla → Lig Ayarla → başlat. **Oynat** (hız 3/6/12 sn adım, isteğe bağlı

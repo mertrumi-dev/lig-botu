@@ -36,7 +36,7 @@ import type { AppContext } from "../discord/types.ts";
 import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { CONFIRMS_TO_FINAL, MODES, roomName, QUEUE_IDLE_MS, RANKED_MODES, REPORT_AUTO_FINAL_MS, RUSH_GOALKEEPERS, RUSH_SIZE, SYSTEMS, SYSTEM_KEYS, balancedTeams, matchRange, systemOf, type EloMode, type EloSystem, type Team } from "./rating.ts";
-import { cancelledPayload, leaderboardPayload, lobbyPayload, matchCardPayload, resultPayload, rushQueuePayload } from "./images.ts";
+import { cancelledPayload, leaderboardPayload, lobbyPayload, matchCardPayload, rankedPanelPayload, resultPayload, rushQueuePayload } from "./images.ts";
 import {
   buildReportCard,
   screenshotName,
@@ -131,6 +131,13 @@ export function rushQueueLite(ctx: AppContext): PlayerLite[] {
 export async function refreshRushQueue(ctx: AppContext, guild: Guild): Promise<string | null> {
   const settings = getGuildSettings(ctx.db, guild.id);
   return upsertPinned(ctx, guild, settings.eloQueueChannelId, "eloQueueMessageId", await rushQueuePayload(rushQueueLite(ctx)), "ELO kuyruk");
+}
+
+/** Ranked lobi kanalındaki sabit panel: varsa düzenlenir, yoksa atılıp sabitlenir. Uyarı metni döner (null → tamam). */
+export async function refreshRankedPanel(ctx: AppContext, guild: Guild): Promise<string | null> {
+  const settings = getGuildSettings(ctx.db, guild.id);
+  if (!settings.rankedChannelId) return "Ranked lobi kanalı ayarlı değil (Kanal Ayarla → Ranked kanalları).";
+  return upsertPinned(ctx, guild, settings.rankedChannelId, "rankedMessageId", await rankedPanelPayload(), "Ranked paneli");
 }
 
 /** Kuyruk dolduysa (8 kişi, 2 kaleci) maçı kurar; kurulduysa maç döner. */
