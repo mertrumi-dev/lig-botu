@@ -379,7 +379,7 @@ export function listPendingPostponeRequests(db: Database): MatchScheduling[] {
 }
 
 /**
- * Karşılıklı erteleme (rakip kabul etti): maç sıradaki haftaya kayar, KİMSENİN hakkı düşmez. Ertelenmiş maç tekrar ertelenemez.
+ * Karşılıklı erteleme (rakip kabul etti): maç sıradaki haftaya kayar; hak talebi AÇAN takımdan düşer. Ertelenmiş maç tekrar ertelenemez.
  */
 export function resolveMutualPostpone(db: Database, matchId: number, acceptedBy: string): boolean {
   db.exec("BEGIN");
