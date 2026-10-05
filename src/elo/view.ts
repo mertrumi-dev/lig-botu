@@ -512,3 +512,10 @@ export function buildProfileCard(v: ProfileView) {
   }
   return { embeds: [embed] };
 }
+
+/** Lobi kartı görünmese de lobiden ayrılabilmek için tek butonluk satır (kişiye özel cevaplarda). */
+export function buildLeavePartyRow(partyId: number): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(ELO_IDS.leaveParty(partyId)).setLabel("Lobiden Ayrıl / Kapat").setEmoji("🚪").setStyle(ButtonStyle.Danger),
+  );
+}
