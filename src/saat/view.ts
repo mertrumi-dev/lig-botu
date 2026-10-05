@@ -28,7 +28,7 @@ import type { MatchScheduling, Proposal } from "../db/scheduling.ts";
 import type { TeamRef } from "../discord/captain.ts";
 import { UI_COLORS } from "../discord/ui.ts";
 import { FORFEIT_RIGHTS_PER_HALF, FORFEIT_SCORE, POSTPONE_RIGHTS_PER_HALF } from "../lig/validation.ts";
-import { NOSHOW_WAIT_MIN, NOSHOW_WAIT_MS, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, TIME_OPTIONS, formatTime, kickoffAt } from "./time.ts";
+import { NOSHOW_WAIT_MIN, NOSHOW_WAIT_MS, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, TIME_OPTIONS, decideSettlement, formatTime, kickoffAt } from "./time.ts";
 
 export const SAAT_IDS = {
   panel: (leagueId: number) => `saat:ayarla:${leagueId}`,
@@ -258,6 +258,8 @@ export function buildProposalMessage(v: MatchView, proposal: Proposal, extendedT
   const from = teamOf(v, proposal.teamId);
   const to = opponentOf(v, proposal.teamId);
   const mentions = to.captainIds.map(userMention).join(" ");
+  // Süre dolunca verilecek karar: rakip de teklif verdiyse ilk tekliflerin ortası, vermediyse hükmen.
+  const ifSilent = decideSettlement(v.proposals, v.match.homeTeamId, v.match.awayTeamId);
   const embed = new EmbedBuilder()
     .setColor(UI_COLORS.warning)
     .setTitle(`🕘 ${v.home.name} 🆚 ${v.away.name}`)
@@ -269,7 +271,7 @@ export function buildProposalMessage(v: MatchView, proposal: Proposal, extendedT
         `**${to.name}** kaptanları: **Kabul Et** ya da **Saat Teklifi Gönder** ile yeni saat verin.`,
         "",
         `Teklif hakkı: ${v.home.name} ${v.rights.home.proposalsUsed}/${PROPOSALS_PER_TEAM} · ${v.away.name} ${v.rights.away.proposalsUsed}/${PROPOSALS_PER_TEAM}`,
-        `⏱️ Süre: ${time(new Date(v.scheduling.deadlineAt), TimestampStyles.ShortTime)}${extendedTo ? " *(ilk teklif geç geldi, 30 dk uzatıldı)*" : ""} — cevapsız kalırsa **${to.name}** hükmen kaybeder.`,
+        `⏱️ Süre: ${time(new Date(v.scheduling.deadlineAt), TimestampStyles.ShortTime)}${extendedTo ? " *(ilk teklif geç geldi, 30 dk uzatıldı)*" : ""} — ${ifSilent.kind === "auto" ? `cevapsız kalırsa ilk tekliflerin ortası (**${formatTime(ifSilent.timeMin)}**) yazılır.` : `cevapsız kalırsa **${to.name}** hükmen kaybeder.`}`,
       ].join("\n"),
     )
     .setFooter({ text: FOOTER })

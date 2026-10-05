@@ -34,7 +34,7 @@ import { approveApplication, createApplication } from "../src/db/teams.ts";
 import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
 import { FORFEIT_SCORE } from "../src/lig/validation.ts";
 import { setLevel } from "../src/logger.ts";
-import { buildCaptainPanel, buildThreadClosing, canAct, noShowAvailable, statusLine, turnTeamId, type MatchView } from "../src/saat/view.ts";
+import { buildCaptainPanel, buildProposalMessage, buildThreadClosing, canAct, noShowAvailable, statusLine, turnTeamId, type MatchView } from "../src/saat/view.ts";
 import { roundClosed } from "../src/saat/deadline.ts";
 import {
   EXTEND_BY_MS,
@@ -154,6 +154,16 @@ describe("sıra kuralı (görünüm)", () => {
     assert.match(JSON.stringify(forfeit.components[0]!.toJSON()), /saat:hukmengeri:1/);
     const played = buildThreadClosing({ ...base, scheduling: { ...base.scheduling, status: "agreed", timeMin: 60 }, match: { ...base.match, status: "played" } });
     assert.equal(played.components.length, 0, "oynanmış maçta Saat Ata yok");
+  });
+
+  it("teklif mesajı süre sonunu doğru söyler: yalnız teklif veren varsa cevapsız taraf hükmen, iki taraf da verdiyse ilk tekliflerin ortası", () => {
+    const first = view([{ teamId: 1, timeMin: 60 }]);
+    const firstText = buildProposalMessage(first, first.proposals[0]!, null).embeds[0]!.toJSON().description ?? "";
+    assert.match(firstText, /cevapsız kalırsa \*\*T2\*\* hükmen kaybeder/);
+    const third = view([{ teamId: 1, timeMin: 60 }, { teamId: 2, timeMin: 180 }, { teamId: 1, timeMin: 120 }]);
+    const thirdText = buildProposalMessage(third, third.proposals[2]!, null).embeds[0]!.toJSON().description ?? "";
+    assert.match(thirdText, /cevapsız kalırsa ilk tekliflerin ortası \(\*\*22:00\*\*\) yazılır/, "21:00 ile 23:00'ün ortası");
+    assert.doesNotMatch(thirdText, /hükmen kaybeder/);
   });
 
   it("kaptan panelinde sıra rakipteyken buton yok, uyarı var; sıra bendeyken Kabul Et + 3 buton", () => {

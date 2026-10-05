@@ -17,7 +17,7 @@ import { log } from "../logger.ts";
 import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { clockTR } from "./daily.ts";
 import { cupRoundLabel } from "../kupa/label.ts";
-import { NOSHOW_WAIT_MIN, PROPOSALS_PER_TEAM, formatTime, kickoffAt } from "./time.ts";
+import { NOSHOW_WAIT_MIN, PROPOSALS_PER_TEAM, decideSettlement, formatTime, kickoffAt } from "./time.ts";
 import {
   THREAD_RULE,
   buildNoShowMessage,
@@ -141,7 +141,7 @@ export function threadOpeningPayload(ctx: AppContext, v: MatchView): Promise<Car
       items: [
         "Saat teklifi, kabul, erteleme talebi ve rakip gelmedi burada yapılır",
         "Butonlar iki takımın kaptanları içindir · anlaşma olmazsa yetkili Saat Ata ile belirler",
-        `Son saat ${clockTR(new Date(s.deadlineAt))} · teklifi cevapsız bırakan taraf hükmen ${FORFEIT_SCORE}-0 kaybeder`,
+        `Son saat ${clockTR(new Date(s.deadlineAt))} · tek taraf teklif verip cevap alamazsa cevapsız taraf hükmen ${FORFEIT_SCORE}-0 kaybeder`,
         THREAD_RULE,
       ],
     },
@@ -156,6 +156,8 @@ export function threadClosingPayload(ctx: AppContext, v: MatchView): Promise<Car
 export function proposalPayload(ctx: AppContext, v: MatchView, proposal: Proposal, extendedTo: Date | null): Promise<CardPayload> {
   const from = teamOf(v, proposal.teamId);
   const to = opponentOf(v, proposal.teamId);
+  // Süre dolunca verilecek karar: rakip de teklif verdiyse ilk tekliflerin ortası, vermediyse hükmen.
+  const ifSilent = decideSettlement(v.proposals, v.match.homeTeamId, v.match.awayTeamId);
   const body: Body = {
     title: "SAAT TEKLİFİ",
     center: { kicker: "TEKLİF", big: formatTime(proposal.timeMin), small: "Türkiye saati", tone: "hot" },
@@ -167,7 +169,7 @@ export function proposalPayload(ctx: AppContext, v: MatchView, proposal: Proposa
         `${to.name} kaptanları: Kabul Et ya da Saat Teklifi Gönder ile yeni saat`,
         `${from.name}, rakip yanıtlayana kadar bu maçta işlem yapamaz`,
         `Teklif hakkı: ${v.home.name} ${v.rights.home.proposalsUsed}/${PROPOSALS_PER_TEAM} · ${v.away.name} ${v.rights.away.proposalsUsed}/${PROPOSALS_PER_TEAM}`,
-        `Son saat ${clockTR(new Date(v.scheduling.deadlineAt))}${extendedTo ? " (ilk teklif geç geldi, 30 dk uzadı)" : ""} · cevapsız kalırsa ${to.name} hükmen kaybeder`,
+        `Son saat ${clockTR(new Date(v.scheduling.deadlineAt))}${extendedTo ? " (ilk teklif geç geldi, 30 dk uzadı)" : ""} · ${ifSilent.kind === "auto" ? `cevapsız kalırsa ilk tekliflerin ortası (${formatTime(ifSilent.timeMin)}) yazılır` : `cevapsız kalırsa ${to.name} hükmen kaybeder`}`,
       ],
     },
   };
