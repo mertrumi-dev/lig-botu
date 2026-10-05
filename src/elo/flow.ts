@@ -2,7 +2,7 @@
 // ranked eşleşme. İki sistem ayrı kanallara yazar (maç / sonuç / liderlik sisteme göre seçilir).
 // Veritabanı kararı her zaman önce yazılır; gönderim hataları uyarı olarak döner / loga yazılır.
 
-import { AttachmentBuilder, ChannelType, DiscordAPIError, ThreadAutoArchiveDuration, type Guild, type Message, type MessageCreateOptions, type MessageEditOptions } from "discord.js";
+import { AttachmentBuilder, ChannelType, DiscordAPIError, ThreadAutoArchiveDuration, type Guild, type Message, type MessageCreateOptions, type MessageEditOptions, type ThreadChannel } from "discord.js";
 import { existsSync } from "node:fs";
 import {
   banUntil,
@@ -289,7 +289,7 @@ export async function finalizeAndAnnounce(ctx: AppContext, guild: Guild, matchId
   const ch = await matchChannel(ctx, guild, r.match);
   if (ch) {
     await ch.send(payload).catch((err: unknown) => log.warn("Sonuç konuya yazılamadı", { err, matchId }));
-    if (ch.isThread()) await ch.setArchived(true).catch(() => null);
+    if (ch.isThread()) await closeMatchThread(ch, r.match);
   }
   const chans = modeChannels(getGuildSettings(ctx.db, guild.id), r.match.mode);
   const res = await sendTo(guild, chans.results, `${chans.label} sonuç`, payload);
@@ -304,6 +304,21 @@ export async function finalizeAndAnnounce(ctx: AppContext, guild: Guild, matchId
   return { ok: true, warning: warnings.join(" · ") || null };
 }
 
+/** Ranked (Hazırlık dahil) maç konusu silinmeden önce beklenen süre: konudaki butona basanın cevabı yerine ulaşsın. */
+export const RANKED_THREAD_DELETE_MS = 10_000;
+
+/**
+ * Biten maçın konusu: önce arşivlenir. Ranked'da (kullanıcı kararı 2026-10-06) kısa süre sonra silinir; sonuç, sistemin sonuç
+ * kanalında kalır. Bot bu arada yeniden başlarsa konu yalnızca arşivli kalır. ELO konuları arşivde kalır.
+ */
+export async function closeMatchThread(thread: ThreadChannel, m: EloMatch): Promise<void> {
+  await thread.setArchived(true).catch(() => null);
+  if (systemOf(m.mode) !== "ranked") return;
+  setTimeout(() => {
+    thread.delete(`Ranked maç #${m.id} bitti`).catch((err: unknown) => log.warn("Ranked maç konusu silinemedi", { err, matchId: m.id }));
+  }, RANKED_THREAD_DELETE_MS).unref();
+}
+
 export async function cancelAndAnnounce(ctx: AppContext, guild: Guild, matchId: number, by: string): Promise<boolean> {
   const m = findEloMatch(ctx.db, matchId);
   if (!m || !cancelEloMatch(ctx.db, matchId, by)) return false;
@@ -313,7 +328,7 @@ export async function cancelAndAnnounce(ctx: AppContext, guild: Guild, matchId: 
   if (ch) {
     if (m.cardMessageId) await editIn(guild, ch.id, m.cardMessageId, { components: [] });
     await ch.send(await cancelledPayload(ctx, guild, m, by)).catch(() => null);
-    if (ch.isThread()) await ch.setArchived(true).catch(() => null);
+    if (ch.isThread()) await closeMatchThread(ch, m);
   }
   for (const pid of [m.redPartyId, m.bluePartyId]) if (pid) await refreshLobbyCard(ctx, guild, pid);
   return true;
