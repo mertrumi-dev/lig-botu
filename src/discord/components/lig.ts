@@ -15,6 +15,7 @@ import {
   ChannelType,
   channelMention,
   type ButtonInteraction,
+  type Guild,
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
 } from "discord.js";
@@ -81,6 +82,7 @@ import { maxRound } from "../../db/matches.ts";
 import { getSeasonById } from "../../db/seasons.ts";
 import { setCaptainBan } from "../../db/players.ts";
 import { findReportByMatch } from "../../db/reports.ts";
+import { postResultMessage } from "../../mac/post.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
 import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
 
@@ -513,6 +515,17 @@ function dueForfeitMatches(ctx: AppContext, league: League, teamId: number) {
   );
 }
 
+/** Kapatmada hemen hükmen yazılan maçlar sonuç kanalına "( Hükmen )" olarak düşer (sonraki haftalarda paylaşımın yaptığı gibi). */
+async function announceCloseForfeits(ctx: AppContext, guild: Guild, league: League, matchIds: ReadonlySet<number>): Promise<string[]> {
+  const warnings = new Set<string>();
+  for (const m of listMatches(ctx.db, league.id)) {
+    if (!matchIds.has(m.id) || m.status !== "forfeit" || m.homeScore === null || m.awayScore === null) continue;
+    const r = await postResultMessage(ctx, guild, league.resultsChannelId, { leagueId: m.leagueId, round: m.round, homeTeamId: m.homeTeamId, awayTeamId: m.awayTeamId, homeScore: m.homeScore, awayScore: m.awayScore, stats: [], note: "Hükmen" });
+    if (r.warning) warnings.add(r.warning);
+  }
+  return [...warnings];
+}
+
 async function handleCloseButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, leagueId: number): Promise<void> {
   const league = await requireActiveLeague(interaction, ctx, leagueId);
   if (!league) return;
@@ -542,12 +555,13 @@ async function handleCloseConfirm(interaction: ButtonInteraction<"cached">, ctx:
   const app = findApplicationById(ctx.db, teamId);
   if (!app) return void (await interaction.reply({ ...msg.error("Takım bulunamadı."), ...EPHEMERAL }));
 
+  const dueIds = new Set(dueForfeitMatches(ctx, league, teamId).map((m) => m.id));
   const result = closeLeagueTeam(ctx.db, league.id, teamId, interaction.user.id, league.lastPostedRound, FORFEIT_SCORE);
   if (!result.ok) {
     // Aynı anda ikinci tıklama ya da takım zaten kapalı.
     return void (await interaction.reply({ ...msg.info("Bu takım zaten kapatılmış"), ...EPHEMERAL }));
   }
-  // Canlı puan tablosu ağ işlemi (görsel çizimi + yükleme); önce "bekle" (3 sn sınırı).
+  // Canlı tablo ve sonuç görselleri ağ işlemi; önce "bekle" (3 sn sınırı).
   await interaction.deferReply(EPHEMERAL);
   log.info("Lig takımı kapatıldı", { leagueId: league.id, teamId, by: interaction.user.id, forfeited: result.forfeited });
   // Dağıtan kaptanlara sonraki sezon kaptanlık yasağı (kullanıcı kararı 2026-09-20).
@@ -564,7 +578,8 @@ async function handleCloseConfirm(interaction: ButtonInteraction<"cached">, ctx:
       "Yerine takım almak için lig kartındaki **Takım Geçir** butonunu kullan.",
     ].join("\n"),
   );
-  await interaction.editReply({ embeds: [done, buildLeagueCard(league, leagueTeamViews(ctx, league.id))] });
+  const warnings = await announceCloseForfeits(ctx, interaction.guild, league, dueIds);
+  await interaction.editReply({ embeds: [withWarnings(done, warnings), buildLeagueCard(league, leagueTeamViews(ctx, league.id))] });
   await audit(ctx, interaction.guild, {
     action: "Lig takımı kapatıldı",
     actorId: interaction.user.id,
