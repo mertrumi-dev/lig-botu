@@ -335,3 +335,11 @@ describe("elo deposu", () => {
     assert.match(rpen.embeds[0]!.toJSON().footer?.text ?? "", /Ranked/);
   });
 });
+
+it("errorReason: Discord hata kodu ve açıklaması uyarıya yazılır", async () => {
+  const { errorReason } = await import("../src/elo/flow.ts");
+  const { DiscordAPIError } = await import("discord.js");
+  const err = new DiscordAPIError({ code: 50013, message: "Missing Permissions" }, 50013, 403, "POST", "/channels/1/messages", {});
+  assert.equal(errorReason(err), "Discord 50013: Missing Permissions");
+  assert.equal(errorReason(new Error("getaddrinfo ENOTFOUND discord.com")), "getaddrinfo ENOTFOUND discord.com");
+});

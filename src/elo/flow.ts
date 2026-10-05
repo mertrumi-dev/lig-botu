@@ -2,7 +2,7 @@
 // ranked eşleşme. İki sistem ayrı kanallara yazar (maç / sonuç / liderlik sisteme göre seçilir).
 // Veritabanı kararı her zaman önce yazılır; gönderim hataları uyarı olarak döner / loga yazılır.
 
-import { AttachmentBuilder, ChannelType, ThreadAutoArchiveDuration, type Guild, type Message, type MessageCreateOptions, type MessageEditOptions } from "discord.js";
+import { AttachmentBuilder, ChannelType, DiscordAPIError, ThreadAutoArchiveDuration, type Guild, type Message, type MessageCreateOptions, type MessageEditOptions } from "discord.js";
 import { existsSync } from "node:fs";
 import {
   banUntil,
@@ -97,6 +97,13 @@ export function matchView(ctx: AppContext, m: EloMatch): MatchView & { players: 
   };
 }
 
+/** Discord'un hata kodu ve kısa açıklaması; uyarıda gösterilir ki sebep log'a bakmadan görülsün. (saf) */
+export function errorReason(err: unknown): string {
+  if (err instanceof DiscordAPIError) return `Discord ${err.code}: ${err.message}`.slice(0, 200);
+  if (err instanceof Error) return err.message.slice(0, 200);
+  return String(err).slice(0, 200);
+}
+
 async function sendTo(guild: Guild, channelId: string | null, what: string, payload: MessageCreateOptions): Promise<{ message: Message | null; warning: string | null }> {
   if (!channelId) return { message: null, warning: `${what} kanalı ayarlı değil (yetkili paneli → Kanal Ayarla).` };
   try {
@@ -105,7 +112,7 @@ async function sendTo(guild: Guild, channelId: string | null, what: string, payl
     return { message: await channel.send(payload), warning: null };
   } catch (err) {
     log.error("ELO mesajı gönderilemedi", { err, channelId, what });
-    return { message: null, warning: `${what} kanalına yazılamadı (<#${channelId}>).` };
+    return { message: null, warning: `${what} kanalına yazılamadı (<#${channelId}>): ${errorReason(err)}` };
   }
 }
 
