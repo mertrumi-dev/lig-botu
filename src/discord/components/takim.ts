@@ -213,11 +213,9 @@ export function buildTeamModal(customId: string, title: string, d: ModalDefaults
           (d.logoOptional ? "Boş bırakırsan mevcut logo kalır. " : "") + `PNG/JPG, en fazla ${LOGO_MAX_BYTES / 1024} KB; takım rolünün ikonu olur.`,
         )
         .setFileUploadComponent(
-          new FileUploadBuilder()
-            .setCustomId(TAKIM_FIELDS.logo)
-            .setMinValues(d.logoOptional ? 0 : 1)
-            .setMaxValues(1)
-            .setRequired(!d.logoOptional),
+          // Discord'da hiç zorunlu değil: dosya alanını göstermeyen eski Discord uygulamalarında zorunlu alan formu
+          // "Bir hata oluştu" diye takıyordu (kayıtta 2026-10-04 yaşandı). Yeni başvuruda logo zorunluluğunu bot denetler.
+          new FileUploadBuilder().setCustomId(TAKIM_FIELDS.logo).setMinValues(0).setMaxValues(1).setRequired(false),
         ),
       new LabelBuilder().setLabel("C1 Kaptan").setDescription("Başvuruyu gönderen C1 veya C2 olmalı.").setUserSelectMenuComponent(c1),
       new LabelBuilder().setLabel("C2 Kaptan").setUserSelectMenuComponent(c2),
@@ -226,6 +224,18 @@ export function buildTeamModal(customId: string, title: string, d: ModalDefaults
         .setDescription(`Kaptanlar hariç ${PLAYERS_MIN}-${PLAYERS_MAX} oyuncu. Herkes lige kayıtlı olmalı.`)
         .setUserSelectMenuComponent(players),
     );
+}
+
+const MISSING_LOGO =
+  "Takım logosu yüklenmemiş. Formda logo alanını görmüyorsan Discord uygulamanı güncelle ya da bilgisayardan / tarayıcıdan başvur.";
+
+/** Formdaki dosya; alan hiç gelmediyse (dosya alanını göstermeyen eski uygulama) ya da boşsa null. */
+function uploadedFile(interaction: ModalSubmitInteraction<"cached">, fieldId: string) {
+  try {
+    return interaction.fields.getUploadedFiles(fieldId)?.first() ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Hem yeni başvuru (editAppId=null) hem düzenleme aynı doğrulamadan geçer. */
@@ -264,8 +274,8 @@ async function handleForm(
   });
   if (!roster.ok) return void (await fail(roster.errors.map((e) => `• ${e}`).join("\n")));
 
-  const logoAttachment = interaction.fields.getUploadedFiles(TAKIM_FIELDS.logo)?.first() ?? null;
-  if (!logoAttachment && !editing) return void (await fail("Takım logosu yüklenmemiş."));
+  const logoAttachment = uploadedFile(interaction, TAKIM_FIELDS.logo);
+  if (!logoAttachment && !editing) return void (await fail(MISSING_LOGO));
   if (logoAttachment) {
     const image = validateLogo(logoAttachment.contentType, logoAttachment.size);
     if (!image.ok) return void (await fail(image.error));

@@ -516,7 +516,13 @@ async function handleTeamIdentityForm(interaction: ModalSubmitInteraction<"cache
 
   const name = validateTeamName(interaction.fields.getTextInputValue(YETKILI_FIELDS.teamName));
   if (!name.ok) return void (await fail(name.error));
-  const logoAttachment = interaction.fields.getUploadedFiles(YETKILI_FIELDS.teamLogo)?.first() ?? null;
+  // Alan hiç gelmediyse (dosya alanını göstermeyen eski Discord uygulaması) "yeni logo yok" sayılır.
+  let logoAttachment = null;
+  try {
+    logoAttachment = interaction.fields.getUploadedFiles(YETKILI_FIELDS.teamLogo)?.first() ?? null;
+  } catch {
+    logoAttachment = null;
+  }
   if (logoAttachment) {
     const image = validateLogo(logoAttachment.contentType, logoAttachment.size);
     if (!image.ok) return void (await fail(image.error));
