@@ -565,8 +565,9 @@ export async function publishApproval(ctx: AppContext, guild: Guild, reportId: n
   let warning = posted.warning;
   await refreshLiveStandings(ctx, guild, league.id);
 
-  // Geç onay: bu haftanın krallık görselleri zaten atıldıysa (sıradaki hafta paylaşılmış ya da lig bitmiş) yeniden hesapla ve at.
-  const late = league.status === "finished" || league.lastPostedRound > fresh.round;
+  // Geç onay: bu haftanın krallık görselleri zaten atıldıysa (sıradaki hafta paylaşılmış, ligin son haftası 02:00'de kapanmış —
+  // paylaşım bitti, nextPostAt boş — ya da lig bitmiş) yeniden hesapla ve at. Kupada krallık yok.
+  const late = league.status === "finished" || league.lastPostedRound > fresh.round || (league.cupId === null && league.nextPostAt === null);
   if (late) {
     const kingsWarnings = await postKings(ctx, guild, league, fresh.round, { late: true }).catch((err: unknown) => {
       log.error("Geç onay: krallık güncellenemedi", { err, reportId });
