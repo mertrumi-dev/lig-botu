@@ -72,7 +72,7 @@ export interface MatchView {
   readonly home: TeamRef;
   readonly away: TeamRef;
   readonly rights: { readonly home: TeamRights; readonly away: TeamRights };
-  /** Önceki haftadan ertelenip bu haftaya kaydı (tekrar ertelenemez). */
+  /** Önceki haftadan ertelenip bu haftaya kaydı ya da telafi günüyle kendi haftasına geri alındı (tekrar ertelenemez). */
   readonly isPostponed: boolean;
   /** Ertele butonu çıkar mı: ertelenmiş değil ve son hafta değil. */
   readonly canPostpone: boolean;

@@ -2,7 +2,7 @@
 
 import { findLeagueById, type League } from "../db/leagues.ts";
 import { findMatchById, listMatchesPlayedIn, maxRound, type Match } from "../db/matches.ts";
-import { findScheduling, listProposals, rightsUsed, type MatchScheduling, type Proposal } from "../db/scheduling.ts";
+import { findScheduling, listProposals, rightsUsed, wasPostponed, type MatchScheduling, type Proposal } from "../db/scheduling.ts";
 import { findOpenClaimByMatch } from "../db/noshow.ts";
 import { findReportByMatch } from "../db/reports.ts";
 import { teamRef } from "../discord/captain.ts";
@@ -20,7 +20,8 @@ function rights(ctx: AppContext, leagueId: number, match: Match, proposals: read
 
 function build(ctx: AppContext, league: League, match: Match, scheduling: MatchScheduling): MatchView {
   const proposals = listProposals(ctx.db, match.id);
-  const isPostponed = match.playRound > match.round;
+  // Telafi günü maçı kendi haftasına geri alsa da (playRound = round) ertelenmiş sayılır: tekrar ertelenemez.
+  const isPostponed = match.playRound > match.round || wasPostponed(ctx.db, match.id);
   return {
     leagueName: league.name,
     match,

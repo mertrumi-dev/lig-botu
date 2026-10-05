@@ -72,6 +72,8 @@ interface ProposalRow {
 const COLUMNS =
   "match_id, league_id, play_round, status, deadline_at, time_min, resolved_team_id, resolved_by, resolved_at, message_channel_id, message_id, thread_id, result_message_id, postpone_requested_by, postpone_requested_at, postpone_requested_user, staff_set";
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+/** Maç daha önce ertelenmedi: telafi günü maçı kendi haftasına geri alsa da (play_round = round) erteleme kaydı durur. */
+const NEVER_POSTPONED = (matchIdSql: string) => `NOT EXISTS (SELECT 1 FROM team_rights_used r WHERE r.match_id = ${matchIdSql} AND r.kind = 'ertele')`;
 
 function toScheduling(r: Row): MatchScheduling {
   return {
@@ -314,13 +316,13 @@ export function resolveForfeit(db: Database, matchId: number, loserTeamId: numbe
 
 /**
  * Erteleme: maç sıradaki haftaya kayar (play_round + 1), durum 'postponed', takımın erteleme hakkı düşer.
- * Daha önce ertelenmiş (play_round > round) maç tekrar ertelenemez; açık değilse false.
+ * Daha önce ertelenmiş maç (play_round > round ya da telafi günüyle geri alınmış) tekrar ertelenemez; açık değilse false.
  */
 export function resolvePostpone(db: Database, matchId: number, teamId: number, usedBy: string): boolean {
   db.exec("BEGIN");
   try {
     const m = db
-      .prepare("SELECT league_id, half, round, COALESCE(play_round, round) AS play_round, home_team_id, away_team_id FROM matches WHERE id = ? AND status = 'scheduled'")
+      .prepare(`SELECT league_id, half, round, COALESCE(play_round, round) AS play_round, home_team_id, away_team_id FROM matches WHERE id = ? AND status = 'scheduled' AND ${NEVER_POSTPONED("matches.id")}`)
       .get(matchId) as { league_id: number; half: 1 | 2; round: number; play_round: number; home_team_id: number; away_team_id: number } | undefined;
     if (!m || m.play_round > m.round || (m.home_team_id !== teamId && m.away_team_id !== teamId)) {
       db.exec("ROLLBACK");
@@ -362,7 +364,7 @@ export function requestPostpone(db: Database, matchId: number, teamId: number, b
   const r = db
     .prepare(
       `UPDATE match_scheduling SET postpone_requested_by = ?, postpone_requested_at = ?, postpone_requested_user = ?
-       WHERE match_id = ? AND status = 'open' AND postpone_requested_by IS NULL`,
+       WHERE match_id = ? AND status = 'open' AND postpone_requested_by IS NULL AND ${NEVER_POSTPONED("match_scheduling.match_id")}`,
     )
     .run(teamId, now.toISOString(), by, matchId);
   return r.changes === 1;
@@ -385,7 +387,7 @@ export function resolveMutualPostpone(db: Database, matchId: number, acceptedBy:
   db.exec("BEGIN");
   try {
     const m = db
-      .prepare("SELECT league_id, half, round, COALESCE(play_round, round) AS play_round FROM matches WHERE id = ? AND status = 'scheduled'")
+      .prepare(`SELECT league_id, half, round, COALESCE(play_round, round) AS play_round FROM matches WHERE id = ? AND status = 'scheduled' AND ${NEVER_POSTPONED("matches.id")}`)
       .get(matchId) as { league_id: number; half: 1 | 2; round: number; play_round: number } | undefined;
     if (!m || m.play_round > m.round) {
       db.exec("ROLLBACK");
@@ -465,6 +467,11 @@ export function undoPostpone(db: Database, matchId: number, weekStillOpen: boole
     db.exec("ROLLBACK");
     throw err;
   }
+}
+
+/** Maç daha önce ertelendi mi (erteleme kaydı var mı)? Telafi günü kendi haftasına geri aldığı maç da ertelenmiş sayılır. */
+export function wasPostponed(db: Database, matchId: number): boolean {
+  return db.prepare("SELECT 1 FROM team_rights_used WHERE match_id = ? AND kind = 'ertele'").get(matchId) !== undefined;
 }
 
 /** Takımın devrede kullandığı hak sayısı (hükmen / erteleme). */

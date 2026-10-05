@@ -18,6 +18,7 @@ import {
   listOpenScheduling,
   listProposals,
   openScheduling,
+  openSchedulingFor,
   resolveAuto,
   resolveExpired,
   resolveForfeit,
@@ -36,6 +37,8 @@ import { FORFEIT_SCORE } from "../src/lig/validation.ts";
 import { setLevel } from "../src/logger.ts";
 import { buildCaptainPanel, buildProposalMessage, buildThreadClosing, buildThreadOpening, canAct, noShowAvailable, statusLine, turnTeamId, type MatchView } from "../src/saat/view.ts";
 import { roundClosed } from "../src/saat/deadline.ts";
+import { loadMatchView } from "../src/saat/state.ts";
+import type { AppContext } from "../src/discord/types.ts";
 import {
   EXTEND_BY_MS,
   EXTEND_WITHIN_MS,
@@ -418,6 +421,33 @@ describe("saat ayarlama deposu", () => {
     assert.deepEqual(addMakeupDay(db, leagueId, 1), [], "ertelenmiş maç kalmadı");
     assert.equal(postNow(db, leagueId), true);
     assert.ok(new Date(findLeagueById(db, leagueId)!.nextPostAt!).getTime() <= Date.now());
+  });
+
+  it("telafi günüyle kendi haftasına geri alınan maç tekrar ertelenemez: Ertele çıkmaz, talep/erteleme reddedilir, ikinci hak düşmez", () => {
+    const m = match();
+    assert.equal(resolvePostpone(db, m.id, m.homeTeamId, "capA"), true);
+    assert.deepEqual(addMakeupDay(db, leagueId, 1), [m.id]);
+    openSchedulingFor(db, [m.id], leagueId, 1, DEADLINE);
+    assert.deepEqual([findMatchById(db, m.id)!.playRound, findScheduling(db, m.id)!.status], [1, "open"], "telafi: kendi haftasında yeniden açık");
+
+    const v = loadMatchView({ db } as unknown as AppContext, m.id)!;
+    assert.equal(v.isPostponed, true, "ertelenmiş sayılır");
+    assert.equal(v.canPostpone, false, "Ertele butonu yok");
+
+    assert.equal(requestPostpone(db, m.id, m.awayTeamId, "capB", NOW), false, "erteleme talebi açılamaz");
+    assert.equal(resolvePostpone(db, m.id, m.awayTeamId, "capB"), false, "tek taraflı erteleme olmaz");
+    db.prepare("UPDATE match_scheduling SET postpone_requested_by = ?, postpone_requested_at = ? WHERE match_id = ?").run(m.awayTeamId, NOW.toISOString(), m.id);
+    assert.equal(resolveMutualPostpone(db, m.id, "capA"), false, "karşılıklı erteleme de olmaz");
+    assert.equal(findMatchById(db, m.id)!.playRound, 1);
+    assert.equal(rightsUsed(db, leagueId, m.awayTeamId, 1, "ertele"), 0, "ikinci erteleme hakkı düşmez");
+    assert.equal(rightsUsed(db, leagueId, m.homeTeamId, 1, "ertele"), 1, "ilk erteleme kaydı durur");
+
+    // Erteleme yetkiliyle geri alınmışsa (kayıt silinir) maç yeniden ertelenebilir.
+    const other = listMatches(db, leagueId, 1)[1]!;
+    assert.equal(resolvePostpone(db, other.id, other.homeTeamId, "capC"), true);
+    assert.equal(undoPostpone(db, other.id, true), true);
+    assert.equal(loadMatchView({ db } as unknown as AppContext, other.id)!.canPostpone, true);
+    assert.equal(resolvePostpone(db, other.id, other.awayTeamId, "capD"), true);
   });
 
   it("yetkili saat atar: açık/anlaşılmış/otomatik/süresi dolmuş maçta 'agreed' + staffSet; bekleyen erteleme talebi düşer; hükmen/ertelenmişte olmaz", () => {
