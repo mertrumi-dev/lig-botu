@@ -23,6 +23,7 @@ import { noShowPayload, postponeAnsweredPayload, postponeRequestPayload } from "
 import { afterForfeit, applyAuto, applyStaffTime, applyUnilateralPostpone, closeProposalMessage, deleteForfeitResult, finishMatchThread, postDailyMatch, postForfeitResult, sendProposalMessage, sendToMatch } from "../../saat/flow.ts";
 import { loadMatchView, loadTeamViews } from "../../saat/state.ts";
 import { applyLateResultDeadline, roundClosed } from "../../saat/deadline.ts";
+import { findReportByMatch } from "../../db/reports.ts";
 import { EXTEND_BY_MS, EXTEND_WITHIN_MS, NOSHOW_WAIT_MIN, POSTPONE_REQUEST_TTL_MS, PROPOSALS_PER_TEAM, formatTime, middleTime, parseTimeOption } from "../../saat/time.ts";
 import { AttachmentBuilder } from "discord.js";
 import {
@@ -420,6 +421,10 @@ async function handleNoShowDecision(interaction: ButtonInteraction<"cached">, ct
       decideClaim(ctx.db, claimId, interaction.user.id, "rejected");
       await editClaimMessage(interaction, ctx, claimId);
       return void (await interaction.followUp({ ...msg.info("Maç bu arada başka yoldan sonuçlanmış; talep kapatıldı"), ...EPHEMERAL }));
+    }
+    // Sonuç bildirilmişse (rakip geç geldi, oynandı) hükmen yazılmaz; bildirim onaylanınca hükmenin üzerine yazardı.
+    if (findReportByMatch(ctx.db, claim.matchId)) {
+      return void (await interaction.followUp({ ...msg.error("Bu maç için sonuç bildirimi var; önce bildirimi değerlendirin ya da talebi reddedin.", "Hükmen yazılamadı"), ...EPHEMERAL }));
     }
     // Saat ayarlaması 'agreed/auto' durumunda; hükmen için maç durumu üzerinden gidilir.
     ctx.db.prepare("UPDATE match_scheduling SET status = 'open' WHERE match_id = ? AND status IN ('agreed', 'auto')").run(claim.matchId);
