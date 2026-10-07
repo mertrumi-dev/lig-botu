@@ -228,7 +228,7 @@ export function buildTeamModal(customId: string, title: string, d: ModalDefaults
       new LabelBuilder().setLabel("C2 Kaptan").setUserSelectMenuComponent(c2),
       new LabelBuilder()
         .setLabel("Oyuncular")
-        .setDescription(`Kaptanlar hariç ${PLAYERS_MIN}-${PLAYERS_MAX} oyuncu. Kayıtsızların isim ve ID'sini sonraki adımda gireceksin.`)
+        .setDescription(`Kaptanlar hariç ${PLAYERS_MIN}-${PLAYERS_MAX} oyuncu. Herkesin isim ve ID'sini sonraki adımda gireceksin.`)
         .setUserSelectMenuComponent(players),
     );
 }
@@ -248,7 +248,7 @@ function uploadedFile(interaction: ModalSubmitInteraction<"cached">, fieldId: st
 // ---------------------------------------------------------------- Başvuru taslağı ve ID adımı
 //
 // Ayrı "lige kayıt" adımı kalktı (kullanıcı kararı 2026-10-07): veritabanına giriş takım başvurusuyla olur. Discord formu
-// en fazla 5 alan aldığından (ad, logo, C1, C2, oyuncular) veritabanında olmayan kişilerin oyun içi isim + ID'si ikinci
+// en fazla 5 alan aldığından (ad, logo, C1, C2, oyuncular) kadrodaki herkesin oyun içi isim + ID'si ikinci
 // adımda (takim:ids → takim:idsform, formda en fazla 5 kişi) girilir. Bu sırada başvuru bellekte taslak olarak bekler;
 // süre dolarsa ya da bot yeniden başlarsa kaptan formu baştan doldurur (veritabanına henüz hiçbir şey yazılmamıştır).
 
@@ -262,7 +262,7 @@ interface Draft {
   readonly name: string;
   readonly shape: RosterShape;
   readonly logo: { readonly url: string; readonly contentType: string } | null;
-  /** Veritabanında aktif kaydı olmayan kadro üyeleri (Discord ID) ve formda görünecek adları. */
+  /** ID'si sorulacak kadro üyeleri (Discord ID; yeni başvuruda herkes) ve formda görünecek adları. */
   readonly missing: readonly string[];
   readonly labels: ReadonlyMap<string, string>;
   readonly entered: Map<string, QuickIdentity>;
@@ -288,7 +288,7 @@ function idsPrompt(draft: Draft, errors: readonly string[] = []): Payload {
   const embed = ui
     .warning(
       "Oyuncu bilgileri gerekli",
-      `Kadroda veritabanında olmayan **${left.length}** kişi var. Başvurunun tamamlanması için oyun içi isim ve ID'lerini gir:\n` +
+      `Başvurunun tamamlanması için kadrodaki **${left.length}** kişinin oyun içi isim ve ID'sini gir. Daha önce kayıtlı olan, aynı ID ile eski kaydından devam eder:\n` +
         left.map((id) => `• ${userMention(id)}`).join("\n"),
     )
     .addFields({ name: "Nasıl yazılır?", value: QUICK_HELP });
@@ -344,7 +344,10 @@ async function handleForm(
     if (!image.ok) return void (await fail(image.error));
   }
 
-  const missing = roster.value.all.filter((id) => !findActiveByUser(ctx.db, guildId, id));
+  // Kullanıcı kararı 2026-10-07: kayıtlı olsa da kadrodaki herkesin ID'si istenir; girilen ID mevcut kayıtla eşleşirse
+  // o kayıttan devam edilir (yeni kayıt açılmaz). Düzenlemede yalnızca kadroya yeni giren kişiler sorulur.
+  const current = editAppId !== null ? new Set(getRoster(ctx.db, editAppId).map((m) => m.discordUserId)) : new Set<string>();
+  const missing = roster.value.all.filter((id) => !current.has(id));
   const draft: Draft = {
     guildId,
     seasonId: season.id,
@@ -412,6 +415,11 @@ async function handleIdsForm(interaction: ModalSubmitInteraction<"cached">, ctx:
     const parsed = parseQuickIdentity(interaction.fields.getTextInputValue(field));
     if (!parsed.ok) {
       errors.push(`**${label}**: ${parsed.error}`);
+      continue;
+    }
+    const own = findActiveByUser(ctx.db, interaction.guildId, discordId);
+    if (own && own.gameId !== parsed.value.gameId) {
+      errors.push(`**${label}** veritabanında **${own.gameId}** ID'siyle kayıtlı; o ID'yi yaz. ID'si değiştiyse kayıt kanalından **İsim/ID Değişikliği İste**.`);
       continue;
     }
     const owner = findActiveByGameId(ctx.db, interaction.guildId, parsed.value.gameId);

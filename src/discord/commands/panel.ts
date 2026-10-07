@@ -35,7 +35,7 @@ export function buildTakimPanel(seasonNumber: number | null) {
         "**Takım Başvurusu Yap** butonuna bas; takım adını, logonu ve kadronu tek formda gir.",
         "",
         `👥 **Kadro:** C1 kaptan + C2 kaptan + ${TEAM_SIZE_MIN - 2}-${TEAM_SIZE_MAX - 2} oyuncu (toplam ${TEAM_SIZE_MIN}-${TEAM_SIZE_MAX} kişi)`,
-        "🪪 Ayrı kayıt yok: veritabanında olmayan oyuncuların oyun içi isim ve ID'sini formdan sonra sen girersin",
+        "🪪 Formdan sonra kadrodaki herkesin oyun içi isim ve ID'sini girersin; daha önce kayıtlı olan eski kaydından devam eder",
         "👤 Bir oyuncu yalnızca **bir** takımda olabilir",
         "✏️ Başvuruyu C1 veya C2 kaptan gönderir; kapanışa kadar **Başvurumu Düzenle** ile değiştirebilir",
         "🔒 Başvurular kapandığında hepsi yetkili onayına gider",
@@ -56,7 +56,7 @@ export function buildKayitPanel() {
       [
         "Lige ayrıca kayıt olman **gerekmiyor**.",
         "",
-        "Takım başvurusunda ya da transferde kaptan oyun içi ismini ve `#` ile başlayan oyun ID'ni girer; bununla veritabanına eklenirsin.",
+        "Takım başvurusunda ya da transferde kaptan oyun içi ismini ve `#` ile başlayan oyun ID'ni girer; ELO/Ranked oynamak istersen kayıt penceresi kendiliğinden açılır.",
         "Kaydın kalıcıdır: sonraki sezonlarda aynı kayıtla devam eder, profilinde geçmiş sezonların istatistikleri görünür.",
         "",
         "⚠️ İsim/ID sezonda yalnızca **1 kez**, yetkili onayıyla değiştirilebilir (**İsim/ID Değişikliği İste**).",

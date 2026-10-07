@@ -91,3 +91,13 @@ describe("veritabanına doğrudan giriş", () => {
     assert.equal(embed.thumbnail?.url, "https://cdn.discordapp.com/avatars/u1/x.png");
   });
 });
+
+describe("ELO/Ranked kayıt penceresi", () => {
+  it("isim, ID ve mevki alanları geçerli bir Discord formu oluşturur", async () => {
+    const { buildSelfRegisterModal } = await import("../src/kayit/selfRegister.ts");
+    const modal = buildSelfRegisterModal("elo:kayitform").toJSON();
+    assert.equal(modal.custom_id, "elo:kayitform");
+    const ids = (modal.components as unknown as Array<{ component: { custom_id: string } }>).map((c) => c.component.custom_id);
+    assert.deepEqual(ids, ["isim", "id", "mevki"]);
+  });
+});

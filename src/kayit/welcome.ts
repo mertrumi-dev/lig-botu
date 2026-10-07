@@ -14,7 +14,8 @@ import { POSITIONS } from "./positions.ts";
  * Takım başvurusu / transferle veritabanına doğrudan eklenen oyuncu (ayrı kayıt adımı yok, 2026-10-07):
  * kayıtlı rolü (ayarlıysa), takma ad = oyun içi isim, ID kanalına kart ve bilgilendirme DM'i. Sorunlar uyarı olarak döner.
  */
-export async function welcomeAddedPlayer(guild: Guild, ctx: AppContext, player: Player, via: string): Promise<string[]> {
+/** via: bilgilendirme DM'indeki ekleyen ("X, Y başvurusunda"); null ise (oyuncu kendisi kaydoldu) DM gönderilmez. */
+export async function welcomeAddedPlayer(guild: Guild, ctx: AppContext, player: Player, via: string | null): Promise<string[]> {
   const settings = getGuildSettings(ctx.db, guild.id);
   const warnings: string[] = [];
   const member = await guild.members.fetch(player.discordUserId).catch(() => null);
@@ -27,7 +28,7 @@ export async function welcomeAddedPlayer(guild: Guild, ctx: AppContext, player: 
     }
     const nicknameWarning = await setMemberNickname(member, player.gameName, `Veritabanına eklendi #${player.id}`);
     if (nicknameWarning) warnings.push(`${player.gameName}: ${nicknameWarning}`);
-    await member
+    if (via) await member
       .send({
         embeds: [
           ui
