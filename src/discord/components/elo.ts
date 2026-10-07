@@ -62,7 +62,7 @@ export { ELO_IDS };
 type Replyable = MessageComponentInteraction<"cached"> | ModalSubmitInteraction<"cached">;
 type Payload = { embeds: import("discord.js").EmbedBuilder[]; components?: import("discord.js").ActionRowBuilder<import("discord.js").ButtonBuilder>[] };
 
-const NOT_REGISTERED = msg.error("ELO / Ranked için lige kayıtlı (onaylı) bir oyuncu olmalısın.", "Kayıt yok");
+const NOT_REGISTERED = msg.error("ELO / Ranked için lig veritabanında olmalısın. Oyuncular veritabanına takım başvurusu ya da transferle eklenir; yetkililer **Manuel Kayıt** ile de ekleyebilir.", "Kayıt yok");
 const STAFF_ONLY = msg.error("Bu işlem yetkililer içindir.", "Yetki yok");
 
 async function respond(interaction: Replyable, payload: Payload): Promise<void> {
@@ -270,7 +270,7 @@ async function handleLobbyForm(interaction: ModalSubmitInteraction<"cached">, ct
     const users = [...(interaction.fields.getSelectedUsers(ELO_FIELDS.players)?.values() ?? [])];
     for (const u of users) {
       const q = findActiveByUser(ctx.db, interaction.guildId, u.id);
-      if (!q || q.status !== "approved") return void (await fail(`${userMention(u.id)} lige kayıtlı (onaylı) değil.`));
+      if (!q || q.status !== "approved") return void (await fail(`${userMention(u.id)} lig veritabanında yok (takım başvurusu / transferle eklenir).`));
       invited.push(q.id);
     }
   }

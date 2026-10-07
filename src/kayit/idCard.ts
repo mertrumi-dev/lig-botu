@@ -1,4 +1,4 @@
-// ID kanalı kartı: onaylanan oyuncunun profil resmi, oyun içi ismi, oyun ID'si ve Discord hesabı.
+// ID kanalı kartı: oyuncunun ekran görüntüsü (yoksa Discord avatarı), oyun içi ismi, oyun ID'si ve Discord hesabı.
 // Onayda gönderilir; yetkili isim/ID güncellediğinde aynı kart düzenlenir (kart silinmişse yeniden gönderilir).
 
 import { AttachmentBuilder, EmbedBuilder, userMention, type Guild } from "discord.js";
@@ -11,8 +11,12 @@ import { uploadAbsolutePath } from "../storage/uploads.ts";
 import { positionLabel } from "./positions.ts";
 import { avatarAttachmentName } from "./staffMessage.ts";
 
-export function buildIdCardEmbed(player: Player): EmbedBuilder {
-  return new EmbedBuilder()
+/**
+ * avatarUrl: ekran görüntüsü olmayan oyuncuda (başvuru/transferle eklenen, 2026-10-07) Discord avatarı gösterilir.
+ * Ekran görüntüsü varsa mesaja dosya olarak eklenir ve oradan gösterilir.
+ */
+export function buildIdCardEmbed(player: Player, avatarUrl: string | null = null): EmbedBuilder {
+  const embed = new EmbedBuilder()
     .setColor(UI_COLORS.success)
     .setTitle(`🪪 ${player.gameName}`)
     .addFields(
@@ -20,8 +24,10 @@ export function buildIdCardEmbed(player: Player): EmbedBuilder {
       { name: "Mevki", value: positionLabel(player.position), inline: true },
       { name: "Discord", value: userMention(player.discordUserId), inline: true },
     )
-    .setImage(`attachment://${avatarAttachmentName(player)}`)
     .setFooter({ text: "TYL Lig Botu" });
+  if (player.avatarPath) embed.setImage(`attachment://${avatarAttachmentName(player)}`);
+  else if (avatarUrl) embed.setThumbnail(avatarUrl);
+  return embed;
 }
 
 /** Kartı ID kanalına gönderir; kart zaten varsa günceller. Kanal ayarlı değilse ya da başarısızsa uyarı metni döner. */
@@ -33,7 +39,8 @@ export async function upsertIdCard(guild: Guild, ctx: AppContext, settings: Guil
       log.error("ID kanalı bulunamadı veya yazılabilir değil", { channelId: settings.idChannelId });
       return "ID kanalı bulunamadı veya yazılabilir değil; oyuncu kartı gönderilmedi.";
     }
-    const embed = buildIdCardEmbed(player);
+    const user = player.avatarPath ? null : await guild.client.users.fetch(player.discordUserId).catch(() => null);
+    const embed = buildIdCardEmbed(player, user?.displayAvatarURL({ size: 256 }) ?? null);
 
     if (player.idLogMessageId) {
       const existing = await channel.messages.fetch(player.idLogMessageId).catch(() => null);
@@ -45,10 +52,10 @@ export async function upsertIdCard(guild: Guild, ctx: AppContext, settings: Guil
       log.warn("ID kartı bulunamadı (silinmiş olabilir); yeniden gönderiliyor", { playerId: player.id });
     }
 
-    const file = new AttachmentBuilder(uploadAbsolutePath(ctx.config.dataDir, player.avatarPath), {
-      name: avatarAttachmentName(player),
-    });
-    const message = await channel.send({ embeds: [embed], files: [file] });
+    const files = player.avatarPath
+      ? [new AttachmentBuilder(uploadAbsolutePath(ctx.config.dataDir, player.avatarPath), { name: avatarAttachmentName(player) })]
+      : [];
+    const message = await channel.send({ embeds: [embed], files });
     setIdLogMessageId(ctx.db, player.id, message.id);
     return null;
   } catch (err) {

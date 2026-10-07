@@ -57,7 +57,7 @@ export const kart: SlashCommand = {
     } else {
       const p = findActiveByUser(ctx.db, interaction.guildId, (user ?? interaction.user).id);
       if (!p || p.status !== "approved") {
-        return void (await interaction.reply({ ...msg.error(user ? `${user} lige kayıtlı (onaylı) bir oyuncu değil.` : "Lige kayıtlı (onaylı) bir oyuncu değilsin. Kart, kayıt onaylanınca oluşur.", "Oyuncu bulunamadı"), ...EPHEMERAL }));
+        return void (await interaction.reply({ ...msg.error(user ? `${user} lig veritabanında yok.` : "Lig veritabanında yoksun. Kart, takım başvurusu ya da transferle veritabanına eklenince oluşur.", "Oyuncu bulunamadı"), ...EPHEMERAL }));
       }
       playerId = p.id;
     }

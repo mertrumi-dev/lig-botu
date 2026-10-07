@@ -9,6 +9,7 @@ import { ConfigError, loadConfig } from "./config.ts";
 import { openDatabase } from "./db/index.ts";
 import { createClient } from "./discord/client.ts";
 import { registerInteractionDispatcher } from "./discord/interactions.ts";
+import { membersIntentAllowed, registerAutorole } from "./kayit/autorole.ts";
 import type { AppContext } from "./discord/types.ts";
 import { startScheduler, stopScheduler } from "./lig/scheduler.ts";
 import { resumeDemo, stopDemoLoop } from "./demo/engine.ts";
@@ -26,10 +27,14 @@ async function main(): Promise<void> {
   log.info("Bot başlatılıyor", { node: process.version, pid: process.pid, dataDir: config.dataDir });
 
   const db = openDatabase(config.dataDir);
-  const client = createClient();
+  // Ayrıcalıklı üye intent'i yalnızca geliştirici panelinde açıksa istenir; kapalıyken istemek girişi tamamen düşürürdü.
+  const withMembers = await membersIntentAllowed(config.discordToken);
+  if (!withMembers) log.warn("Server Members Intent kapalı: herkese otomatik oyuncu rolü verilmeyecek (Discord geliştirici paneli → Bot)");
+  const client = createClient(withMembers);
   const ctx: AppContext = { config, db, client, startedAt: Date.now() };
 
   registerInteractionDispatcher(ctx);
+  if (withMembers) registerAutorole(ctx);
   client.once(Events.ClientReady, () => {
     startScheduler(ctx);
     resumeDemo(ctx); // demo oynuyorsa kaldığı yerden sürer; demo sürerken etiketler kapalı

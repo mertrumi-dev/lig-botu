@@ -233,3 +233,44 @@ export function deletePending(db: Database, id: number): boolean {
   const result = db.prepare("DELETE FROM players WHERE id = ? AND status = 'pending'").run(id);
   return result.changes === 1;
 }
+
+export interface DirectEntry {
+  readonly guildId: string;
+  readonly discordUserId: string;
+  readonly gameName: string;
+  readonly gameId: string;
+  readonly position: Position | null;
+  /** Kaydı veritabanına işleyen kişi (başvuran kaptan / transfer eden kaptan). */
+  readonly addedBy: string;
+}
+
+/**
+ * Oyuncuyu yetkili onayı olmadan doğrudan veritabanına (onaylı) işler: takım başvurusu ve transfer bu yoldan
+ * oyuncu ekler (ayrı "lige kayıt" adımı yok, 2026-10-07). Ekran görüntüsü yok: avatar_path boş kalır.
+ * Kişinin onay bekleyen eski bir kaydı varsa o kayıt onaylanır (bilgileri oyuncunun kendi girdiğidir).
+ * Discord hesabı ya da oyun ID'si başka aktif kayıttaysa DuplicateRegistrationError fırlatılır.
+ */
+export function insertApproved(db: Database, e: DirectEntry): Player {
+  const existing = findActiveByUser(db, e.guildId, e.discordUserId);
+  if (existing?.status === "approved") throw new DuplicateRegistrationError("discordUser");
+  if (existing?.status === "pending") {
+    approve(db, existing.id, e.addedBy);
+    return findById(db, existing.id)!;
+  }
+  try {
+    const result = db
+      .prepare(
+        `INSERT INTO players (guild_id, discord_user_id, game_name, game_id, avatar_path, position, status, decided_by, decided_at)
+         VALUES (?, ?, ?, ?, '', ?, 'approved', ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
+      )
+      .run(e.guildId, e.discordUserId, e.gameName, e.gameId, e.position, e.addedBy);
+    return findById(db, Number(result.lastInsertRowid))!;
+  } catch (err) {
+    const message = (err as Error).message;
+    if (message.includes("UNIQUE constraint failed")) {
+      if (message.includes("players.discord_user_id")) throw new DuplicateRegistrationError("discordUser");
+      if (message.includes("players.game_id")) throw new DuplicateRegistrationError("gameId");
+    }
+    throw err;
+  }
+}
