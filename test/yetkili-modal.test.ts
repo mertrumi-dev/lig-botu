@@ -26,7 +26,8 @@ describe("yetkili paneli", () => {
   it("panel butonları doğru customId ile üretilir", () => {
     const panel = buildYetkiliPanel();
     const ids = panel.components.flatMap((row) => row.toJSON().components.map((c) => (c as { custom_id: string }).custom_id));
-    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.team, YETKILI_IDS.teamIdentity, "lig:panel", "kupa:panel", YETKILI_IDS.manage, YETKILI_IDS.list, YETKILI_IDS.channels, YETKILI_IDS.rules, "kayit:manual", "transfer:zorunlu", "transfer:zfesih", "elo:kur:elo", "elo:ceza:elo", "elo:sifirla:elo", "elo:kur:ranked", "elo:ceza:ranked", "elo:sifirla:ranked"]);
+    assert.deepEqual(ids, [YETKILI_IDS.player, YETKILI_IDS.team, YETKILI_IDS.teamIdentity, "lig:panel", "kupa:panel", YETKILI_IDS.manage, YETKILI_IDS.list, YETKILI_IDS.channels, YETKILI_IDS.rules, "kayit:manual", "transfer:zorunlu", "transfer:zfesih", "hz:kur"]);
+    // ELO ve Ranked bu sezon kapalı: onların satırları panelde yok.
     assert.equal(panel.embeds.length, 1);
   });
 
@@ -133,7 +134,7 @@ describe("kanal ayarları formu (sunucu geneli: genel + ELO + Ranked)", () => {
     rulesChannelId: null,
     rulesMessageId: null,
     rulesMessageIds: null,
-    eloQueueChannelId: null, rankedChannelId: null, eloMatchChannelId: null, eloResultsChannelId: null, eloLeaderboardChannelId: null, eloQueueMessageId: null, rankedMessageId: null, eloLeaderboardMessageId: null, rankedMatchChannelId: null, rankedResultsChannelId: null, rankedLeaderboardChannelId: null, rankedLeaderboardMessageId: null, scrimChannelId: null, scrimMessageId: null,
+    eloQueueChannelId: null, rankedChannelId: null, eloMatchChannelId: null, eloResultsChannelId: null, eloLeaderboardChannelId: null, eloQueueMessageId: null, rankedMessageId: null, eloLeaderboardMessageId: null, rankedMatchChannelId: null, rankedResultsChannelId: null, rankedLeaderboardChannelId: null, rankedLeaderboardMessageId: null, scrimChannelId: null, scrimMessageId: null, scrimChatChannelId: null, scrimRoleId: null, hzPanelMessageId: null,
   };
   type Comp = { component: { type: number; custom_id: string; required?: boolean; default_values?: Array<{ id: string }> } };
 
@@ -157,11 +158,15 @@ describe("kanal ayarları formu (sunucu geneli: genel + ELO + Ranked)", () => {
     ]);
     const ranked = buildChannelsModal(settings, "ranked").toJSON().components as unknown as Comp[];
     assert.deepEqual(ranked.map((c) => [c.component.custom_id, c.component.required === false]), [
-      ["rankedChannelId", true], ["rankedMatchChannelId", true], ["rankedResultsChannelId", true], ["rankedLeaderboardChannelId", true], ["scrimChannelId", true],
+      ["rankedChannelId", true], ["rankedMatchChannelId", true], ["rankedResultsChannelId", true], ["rankedLeaderboardChannelId", true],
     ]);
-    assert.ok(elo.length <= 5 && ranked.length <= 5, "Discord form sınırı");
+    // Hazırlık Maçı ayrı grup: kanal + sohbet kanalı (isteğe bağlı).
+    const hz = buildChannelsModal(settings, "hazirlik").toJSON().components as unknown as Comp[];
+    assert.deepEqual(hz.map((c) => [c.component.custom_id, c.component.required === false]), [["scrimChannelId", true], ["scrimChatChannelId", true]]);
+    assert.ok(elo.length <= 5 && ranked.length <= 5 && hz.length <= 5, "Discord form sınırı");
+    // ELO / Ranked bu sezon kapalı: seçicide yalnızca Genel ve Hazırlık Maçı.
     const row = buildChannelGroupChooser().components[0]!.toJSON();
-    assert.deepEqual(row.components.map((c) => (c as { custom_id: string }).custom_id), ["yetkili:kanal:genel", "yetkili:kanal:elo", "yetkili:kanal:ranked"]);
+    assert.deepEqual(row.components.map((c) => (c as { custom_id: string }).custom_id), ["yetkili:kanal:genel", "yetkili:kanal:hazirlik"]);
   });
 });
 

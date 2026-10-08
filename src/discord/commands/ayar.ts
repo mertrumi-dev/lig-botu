@@ -44,6 +44,7 @@ function settingsFields(s: GuildSettings, ownerId: string, mainAdminIds: readonl
     { name: "Kayıtlı oyuncu rolü", value: s.registeredRoleId ? roleMention(s.registeredRoleId) : "— ayarlanmadı", inline: true },
     { name: "Log kanalı", value: s.logChannelId ? channelMention(s.logChannelId) : "— ayarlanmadı", inline: true },
     { name: "Kaptan rolü", value: s.captainRoleId ? roleMention(s.captainRoleId) : "— ayarlanmadı", inline: true },
+    { name: "TYL HZ (hazırlık) rolü", value: s.scrimRoleId ? roleMention(s.scrimRoleId) : "— ayarlanmadı", inline: true },
     { name: "ID kanalı", value: s.idChannelId ? channelMention(s.idChannelId) : "— ayarlanmadı", inline: true },
     {
       name: "Sonuç emojileri",
@@ -97,6 +98,12 @@ export const ayar: SlashCommand = {
         .setName("kaptan-rol")
         .setDescription("Takım onayında C1/C2 kaptanlara verilecek rolü ayarlar")
         .addRoleOption((opt) => opt.setName("rol").setDescription("Kaptan rolü").setRequired(true)),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName("hazirlik-rol")
+        .setDescription("Hazırlık maçı aranınca etiketlenecek rolü (TYL HZ) seçer")
+        .addRoleOption((opt) => opt.setName("rol").setDescription("TYL HZ rolü").setRequired(true)),
     )
     .addSubcommandGroup((group) =>
       group
@@ -199,7 +206,7 @@ export const ayar: SlashCommand = {
       return;
     }
 
-    if (sub === "yetkili-rol" || sub === "kayitli-rol" || sub === "kaptan-rol") {
+    if (sub === "yetkili-rol" || sub === "kayitli-rol" || sub === "kaptan-rol" || sub === "hazirlik-rol") {
       const role = interaction.options.getRole("rol", true);
       const ROLE_SETTINGS = {
         "yetkili-rol": {
@@ -218,6 +225,12 @@ export const ayar: SlashCommand = {
           key: "captainRoleId",
           label: "Kaptan rolü",
           text: `Takım onaylandığında C1 ve C2 kaptanlara ${roleMention(role.id)} verilecek.`,
+          botAssigns: true,
+        },
+        "hazirlik-rol": {
+          key: "scrimRoleId",
+          label: "TYL HZ rolü",
+          text: `Biri hazırlık maçı rakibi aradığında ${roleMention(role.id)} etiketlenecek; oyuncular paneldeki 🔔 butonuyla rolü alıp bırakabilir.`,
           botAssigns: true,
         },
       } as const;

@@ -7,9 +7,10 @@
 //   - Böylece komut tekrar çalıştırılabilir: ikinci çalıştırmada her şey keep/adopt çıkar.
 
 import type { SettingKey } from "../db/settings.ts";
+import { ELO_RANKED_ACTIVE } from "../elo/season.ts";
 import { desiredOverwrites, missingOverwrites, type Audience, type CurrentOverwrite, type OverwriteSpec, type PermTargets } from "./perms.ts";
 
-export type RoleKey = Extract<SettingKey, "staffRoleId" | "registeredRoleId" | "captainRoleId">;
+export type RoleKey = Extract<SettingKey, "staffRoleId" | "registeredRoleId" | "captainRoleId" | "scrimRoleId">;
 export type GuildChannelKey = Extract<
   SettingKey,
   | "staffChannelId" | "logChannelId" | "idChannelId" | "rulesChannelId"
@@ -136,6 +137,7 @@ export const ROLE_SPECS: readonly RoleSpec[] = [
   { key: "staffRoleId", name: "Yetkili", ayar: "/ayar yetkili-rol" },
   { key: "captainRoleId", name: "Kaptan", ayar: "/ayar kaptan-rol" },
   { key: "registeredRoleId", name: "Kayıtlı Oyuncu", ayar: "/ayar kayitli-rol" },
+  { key: "scrimRoleId", name: "TYL HZ", ayar: "/ayar hazirlik-rol" },
 ];
 
 const guild = (key: GuildChannelKey): Binding => ({ kind: "guild", key });
@@ -145,7 +147,7 @@ const NONE: Binding = { kind: "none" };
  * Sunucu geneli kategoriler. Adlar TYL sunucusunun düzenine uyar (kullanıcının kanal listesi, 2026-10-04): kategori "⚛ | Ad",
  * kanal "emoji・kelime・kelime". `aliases`: bu adlarla var olan kanal/kategori de aynı şey sayılır (ör. "♛ · bot · log").
  */
-export const GUILD_CATEGORIES: readonly CategorySpec[] = [
+const ALL_GUILD_CATEGORIES: readonly CategorySpec[] = [
   {
     name: "⚛ | Önemli",
     audience: "public",
@@ -194,10 +196,22 @@ export const GUILD_CATEGORIES: readonly CategorySpec[] = [
       { name: "⚔️・ranked・maçlar", topic: "Her Ranked maçı için konu: takımlar, oda bilgisi, sonuç bildirimi.", access: "threads", binding: guild("rankedMatchChannelId") },
       { name: "🥅・ranked・sonuçlar", topic: "Kesinleşen Ranked sonuçları ve Ranked cezaları.", access: "readonly", binding: guild("rankedResultsChannelId") },
       { name: "📊・ranked・liderlik", topic: "Ranked liderlik tablosu (mod başına).", access: "readonly", binding: guild("rankedLeaderboardChannelId"), panel: "rankedLiderlik" },
-      { name: "🤝・hazırlık・maçı", aliases: ["hazırlık maçları", "hazırlık"], topic: "Puansız 4v4 Hazırlık Maçı: lobi kur, eşleş, maç konusu ve sonuç bu kanalda.", access: "threads", binding: guild("scrimChannelId"), panel: "hazirlikPanel" },
+    ],
+  },
+  {
+    // Hazırlık Maçı (2026-10-08): eskiden Ranked kategorisindeydi; o kategori duruyorsa kanal orada aranır ve kalır.
+    name: "⚛ | Hazırlık Maçı",
+    matchWords: ["hazırlık", "ranked"],
+    audience: "registered",
+    staffOnly: false,
+    channels: [
+      { name: "🤝・hazırlık・maçı", aliases: ["hazırlık maçları", "hazırlık"], topic: "Hazırlık maçı: Rakip Ara ile takım adını yaz, eşleşince alt başlıkta devam edin. Puan ve sonuç yok.", access: "threads", binding: guild("scrimChannelId"), panel: "hazirlikPanel" },
     ],
   },
 ];
+
+/** Bu sezon kurulacak kategoriler: ELO ve Ranked kapalıyken (2026-10-08) onların kategorileri açılmaz / bağlanmaz. */
+export const GUILD_CATEGORIES: readonly CategorySpec[] = ALL_GUILD_CATEGORIES.filter((c) => ELO_RANKED_ACTIVE || (c.name !== "⚛ | ELO" && c.name !== "⚛ | Ranked"));
 
 /**
  * Lig / kupa kanallarının adları (TYL sunucusundaki "Yüce Lig" kategorisiyle aynı) ve erişimi. Lig kanal kataloğuna

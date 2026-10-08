@@ -145,7 +145,7 @@ describe("guild ayarları", () => {
         rulesChannelId: null,
         rulesMessageId: null,
     rulesMessageIds: null,
-        eloQueueChannelId: null, rankedChannelId: null, eloMatchChannelId: null, eloResultsChannelId: null, eloLeaderboardChannelId: null, eloQueueMessageId: null, rankedMessageId: null, eloLeaderboardMessageId: null, rankedMatchChannelId: null, rankedResultsChannelId: null, rankedLeaderboardChannelId: null, rankedLeaderboardMessageId: null, scrimChannelId: null, scrimMessageId: null,
+        eloQueueChannelId: null, rankedChannelId: null, eloMatchChannelId: null, eloResultsChannelId: null, eloLeaderboardChannelId: null, eloQueueMessageId: null, rankedMessageId: null, eloLeaderboardMessageId: null, rankedMatchChannelId: null, rankedResultsChannelId: null, rankedLeaderboardChannelId: null, rankedLeaderboardMessageId: null, scrimChannelId: null, scrimMessageId: null, scrimChatChannelId: null, scrimRoleId: null, hzPanelMessageId: null,
       });
       setGuildSetting(db, GUILD, "staffChannelId", "c1");
       setGuildSetting(db, GUILD, "registeredRoleId", "r1");
@@ -168,7 +168,7 @@ describe("guild ayarları", () => {
         rulesChannelId: "c8",
         rulesMessageId: null,
     rulesMessageIds: null,
-        eloQueueChannelId: null, rankedChannelId: null, eloMatchChannelId: null, eloResultsChannelId: null, eloLeaderboardChannelId: null, eloQueueMessageId: null, rankedMessageId: null, eloLeaderboardMessageId: null, rankedMatchChannelId: null, rankedResultsChannelId: null, rankedLeaderboardChannelId: null, rankedLeaderboardMessageId: null, scrimChannelId: null, scrimMessageId: null,
+        eloQueueChannelId: null, rankedChannelId: null, eloMatchChannelId: null, eloResultsChannelId: null, eloLeaderboardChannelId: null, eloQueueMessageId: null, rankedMessageId: null, eloLeaderboardMessageId: null, rankedMatchChannelId: null, rankedResultsChannelId: null, rankedLeaderboardChannelId: null, rankedLeaderboardMessageId: null, scrimChannelId: null, scrimMessageId: null, scrimChatChannelId: null, scrimRoleId: null, hzPanelMessageId: null,
       });
     } finally {
       db.close();

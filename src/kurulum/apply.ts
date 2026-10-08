@@ -11,7 +11,8 @@ import { listApplications } from "../db/teams.ts";
 import { getGuildSettings, setGuildSetting } from "../db/settings.ts";
 import { buildKayitPanel, buildTakimPanel } from "../discord/commands/panel.ts";
 import type { AppContext } from "../discord/types.ts";
-import { refreshLeaderboard, refreshRankedPanel, refreshRushQueue, refreshScrimPanel } from "../elo/flow.ts";
+import { refreshLeaderboard, refreshRankedPanel, refreshRushQueue } from "../elo/flow.ts";
+import { refreshHzPanel } from "../hazirlik/flow.ts";
 import { renderChannelBanner } from "../gorsel/afis.ts";
 import { CUPS } from "../kupa/format.ts";
 import { CUP_CHANNEL_GROUPS } from "../kupa/panel.ts";
@@ -130,7 +131,7 @@ export function planInputFor(ctx: AppContext, guildId: string, snapshot: GuildSn
   if (s.eloLeaderboardMessageId) posted.add("eloLiderlik");
   if (s.rankedMessageId) posted.add("rankedPanel");
   if (s.rankedLeaderboardMessageId) posted.add("rankedLiderlik");
-  if (s.scrimMessageId) posted.add("hazirlikPanel");
+  if (s.hzPanelMessageId) posted.add("hazirlikPanel");
   return { snapshot, roleIds, guildChannelIds, postedPanels: posted, leagues: leagueInputs(ctx, guildId, ligName), perm };
 }
 
@@ -247,7 +248,7 @@ async function postPanel(ctx: AppContext, guild: Guild, kind: PanelKind, channel
     case "rankedLiderlik":
       return refreshLeaderboard(ctx, guild, "ranked");
     case "hazirlikPanel":
-      return refreshScrimPanel(ctx, guild);
+      return refreshHzPanel(ctx, guild);
   }
 }
 
