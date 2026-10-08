@@ -20,6 +20,7 @@ import {
 } from "discord.js";
 import type { Release, Transfer } from "../db/transfers.ts";
 import { UI_COLORS } from "../discord/ui.ts";
+import { QUICK_PLACEHOLDER } from "../kayit/quick.ts";
 import { TEAM_SIZE_MAX, TEAM_SIZE_MIN } from "../takim/validation.ts";
 
 export const TRANSFER_IDS = {
@@ -38,7 +39,7 @@ export const TRANSFER_IDS = {
   forcedReleaseForm: "transfer:zfesihform",
 } as const;
 
-export const TRANSFER_FIELDS = { player: "oyuncu", team: "takim", reason: "sebep" } as const;
+export const TRANSFER_FIELDS = { player: "oyuncu", team: "takim", reason: "sebep", identity: "kimlik" } as const;
 
 const FOOTER = "TYL Lig Botu";
 
@@ -187,6 +188,16 @@ function playerSelect(): UserSelectMenuBuilder {
   return new UserSelectMenuBuilder().setCustomId(TRANSFER_FIELDS.player).setMinValues(1).setMaxValues(1);
 }
 
+/** Veritabanında olmayan oyuncu için isim + ID (ayrı kayıt adımı yok, 2026-10-07); oyuncu bu bilgiyle veritabanına girer. */
+function identityLabel(): LabelBuilder {
+  return new LabelBuilder()
+    .setLabel("Oyuncu veritabanında yoksa: isim #ID mevki")
+    .setDescription("İlk kez gelen oyuncu için zorunlu, kayıtlıysa boş bırak. Mevki isteğe bağlı (GK/DEF/OS/FW).")
+    .setTextInputComponent(
+      new TextInputBuilder().setCustomId(TRANSFER_FIELDS.identity).setStyle(TextInputStyle.Short).setMaxLength(60).setPlaceholder(QUICK_PLACEHOLDER).setRequired(false),
+    );
+}
+
 /** Kaptan: transfer edilecek oyuncu (Discord kişi seçici; kayıtlı ve takımsız olmalı). */
 export function buildTransferModal(leagueId: number, teamName: string): ModalBuilder {
   return new ModalBuilder()
@@ -195,8 +206,9 @@ export function buildTransferModal(leagueId: number, teamName: string): ModalBui
     .addLabelComponents(
       new LabelBuilder()
         .setLabel("Transfer edilecek oyuncu")
-        .setDescription("Kayıtlı ve takımsız (feshedilmiş) bir oyuncu seç. Talep yetkili onayına düşer.")
+        .setDescription("Takımsız (feshedilmiş ya da yeni) bir oyuncu seç. Talep yetkili onayına düşer.")
         .setUserSelectMenuComponent(playerSelect()),
+      identityLabel(),
     );
 }
 
@@ -240,7 +252,8 @@ export function buildForcedTransferModal(teams: readonly TeamChoiceLite[]): Moda
     .setCustomId(TRANSFER_IDS.forcedForm)
     .setTitle("Zorunlu Transfer (yetkili)")
     .addLabelComponents(
-      new LabelBuilder().setLabel("Oyuncu").setDescription("Kayıtlı oyuncu. Takımı varsa önce oradan zorunlu feshedilir (kaptanlar hariç).").setUserSelectMenuComponent(playerSelect()),
+      new LabelBuilder().setLabel("Oyuncu").setDescription("Takımı varsa önce oradan zorunlu feshedilir (kaptanlar hariç).").setUserSelectMenuComponent(playerSelect()),
+      identityLabel(),
       new LabelBuilder().setLabel("Hedef takım").setDescription("Oyuncu bu takımın kadrosuna girer; takım rolü verilir.").setStringSelectMenuComponent(teamSelect),
       new LabelBuilder()
         .setLabel("Sebep (isteğe bağlı)")

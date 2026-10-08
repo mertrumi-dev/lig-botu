@@ -1,8 +1,11 @@
 // Takım başvurusu akışı: başvur / düzenle → (kapanışta) yetkili onay-red → takım rolü.
-// customId'ler: takim:apply | takim:edit | takim:form | takim:editform:<id>
+// customId'ler: takim:apply | takim:edit | takim:form | takim:editform:<id> | takim:ids | takim:idsform
 //               takim:approve:<id> | takim:reject:<id> | takim:rejectform:<id>
 
 import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   FileUploadBuilder,
   GuildFeature,
   LabelBuilder,
@@ -18,7 +21,7 @@ import {
   type ModalSubmitInteraction,
 } from "discord.js";
 import { unlink } from "node:fs/promises";
-import { findActiveByUser, type Player } from "../../db/players.ts";
+import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, insertApproved, type Player } from "../../db/players.ts";
 import { getCurrentSeason, type Season } from "../../db/seasons.ts";
 import { getGuildSettings, type GuildSettings } from "../../db/settings.ts";
 import {
@@ -35,6 +38,7 @@ import {
   type RosterEntry,
   type TeamApplication,
 } from "../../db/teams.ts";
+import { QUICK_HELP, QUICK_PLACEHOLDER, parseQuickIdentity, type QuickIdentity } from "../../kayit/quick.ts";
 import { imageExtension } from "../../kayit/validation.ts";
 import { log } from "../../logger.ts";
 import { isDemoUser } from "../../demo/state.ts";
@@ -58,30 +62,27 @@ import {
   validateLogo,
   validateRosterSelection,
   validateTeamName,
+  type RosterShape,
 } from "../../takim/validation.ts";
 import { audit } from "../audit.ts";
 import { isStaff } from "../permissions.ts";
+import { welcomeAddedPlayer } from "../../kayit/welcome.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
 import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
 
 export { TAKIM_IDS };
 
-type Payload = { embeds: EmbedBuilder[] };
+type Payload = { embeds: EmbedBuilder[]; components?: ActionRowBuilder<ButtonBuilder>[] };
 type Replyable = MessageComponentInteraction<"cached"> | ModalSubmitInteraction<"cached">;
 
 const APPLY_FAILED = "Başvuru yapılamadı";
 const CLOSED = msg.warning("Takım başvuruları kapalı", "Şu an yeni başvuru veya düzenleme yapılamıyor.");
-const NOT_REGISTERED = msg.error("Takım başvurusu için önce lige kayıt olmalısın (kayıt kanalındaki butonu kullan).", APPLY_FAILED);
-const REGISTRATION_PENDING = msg.warning(
-  "Kaydın onay bekliyor",
-  "Kaydın henüz yetkili onayı bekliyor; onaylanınca takım başvurusu yapabilirsin.",
-);
 const NO_PERMISSION = msg.error("Bu işlem için yetkin yok.", "Yetki yok");
 const NOT_FOUND = msg.error("Başvuru bulunamadı.");
 
 /** Duruma göre (ertelenmiş/cevaplanmış ya da değil) kişiye özel cevap verir. */
 async function respond(interaction: Replyable, payload: Payload): Promise<void> {
-  if (interaction.deferred || interaction.replied) await interaction.editReply(payload);
+  if (interaction.deferred || interaction.replied) await interaction.editReply({ ...payload, components: payload.components ?? [] });
   else await interaction.reply({ ...payload, ...EPHEMERAL });
 }
 
@@ -97,6 +98,8 @@ export const takimHandler: ComponentHandler = {
     if (action === "editform" && interaction.isModalSubmit() && Number.isInteger(appId)) {
       return handleForm(interaction, ctx, appId);
     }
+    if (action === "ids" && interaction.isButton()) return handleIdsButton(interaction, ctx);
+    if (action === "idsform" && interaction.isModalSubmit()) return handleIdsForm(interaction, ctx);
     if (action === "approve" && interaction.isButton() && Number.isInteger(appId)) {
       return handleApprove(interaction, ctx, appId);
     }
@@ -116,18 +119,16 @@ export const takimHandler: ComponentHandler = {
 
 interface Gate {
   readonly season: Season;
-  readonly me: Player;
+  /** Başvuranın veritabanı kaydı; ayrı kayıt adımı olmadığından (2026-10-07) henüz yoksa null. */
+  readonly me: Player | null;
 }
 
-/** Başvuru açık mı ve kişi onaylı kayıtlı mı? Değilse kullanıcıya gösterilecek mesaj döner. */
+/** Başvuru açık mı? Değilse kullanıcıya gösterilecek mesaj döner. Kayıt şartı yok: kayıtsız kişi başvurunun ID adımında eklenir. */
 function gate(ctx: AppContext, guildId: string, userId: string): { ok: true; value: Gate } | { ok: false; error: Payload } {
   const season = getCurrentSeason(ctx.db, guildId);
   if (!season || !season.applicationsOpen) return { ok: false, error: CLOSED };
-  const me = findActiveByUser(ctx.db, guildId, userId);
-  // Kaydı onay bekleyen kişi "kayıtlı değilsin" görüp yeniden kayıt olmaya çalışmasın.
-  if (me?.status === "pending") return { ok: false, error: REGISTRATION_PENDING };
-  if (!me || me.status !== "approved") return { ok: false, error: NOT_REGISTERED };
-  return { ok: true, value: { season, me } };
+  const found = findActiveByUser(ctx.db, guildId, userId);
+  return { ok: true, value: { season, me: found?.status === "approved" ? found : null } };
 }
 
 function describeExisting(found: NonNullable<ReturnType<typeof findActiveByPlayer>>): Payload {
@@ -148,7 +149,7 @@ async function handleApply(interaction: ButtonInteraction<"cached">, ctx: AppCon
   const g = gate(ctx, interaction.guildId, interaction.user.id);
   if (!g.ok) return void (await respond(interaction, g.error));
 
-  const existing = findActiveByPlayer(ctx.db, g.value.season.id, g.value.me.id);
+  const existing = g.value.me ? findActiveByPlayer(ctx.db, g.value.season.id, g.value.me.id) : null;
   if (existing) return void (await respond(interaction, describeExisting(existing)));
 
   await interaction.showModal(buildTeamModal(TAKIM_IDS.form, `Sezon ${g.value.season.number} Takım Başvurusu`, {
@@ -160,7 +161,7 @@ async function handleEditButton(interaction: ButtonInteraction<"cached">, ctx: A
   const g = gate(ctx, interaction.guildId, interaction.user.id);
   if (!g.ok) return void (await respond(interaction, g.error));
 
-  const existing = findActiveByPlayer(ctx.db, g.value.season.id, g.value.me.id);
+  const existing = g.value.me ? findActiveByPlayer(ctx.db, g.value.season.id, g.value.me.id) : null;
   if (!existing) {
     return void (await respond(interaction, msg.info("Henüz bir başvurun yok", "Önce **Takım Başvurusu Yap** butonunu kullan.")));
   }
@@ -227,7 +228,7 @@ export function buildTeamModal(customId: string, title: string, d: ModalDefaults
       new LabelBuilder().setLabel("C2 Kaptan").setUserSelectMenuComponent(c2),
       new LabelBuilder()
         .setLabel("Oyuncular")
-        .setDescription(`Kaptanlar hariç ${PLAYERS_MIN}-${PLAYERS_MAX} oyuncu. Herkes lige kayıtlı olmalı.`)
+        .setDescription(`Kaptanlar hariç ${PLAYERS_MIN}-${PLAYERS_MAX} oyuncu. Herkesin isim ve ID'sini sonraki adımda gireceksin.`)
         .setUserSelectMenuComponent(players),
     );
 }
@@ -244,6 +245,60 @@ function uploadedFile(interaction: ModalSubmitInteraction<"cached">, fieldId: st
   }
 }
 
+// ---------------------------------------------------------------- Başvuru taslağı ve ID adımı
+//
+// Ayrı "lige kayıt" adımı kalktı (kullanıcı kararı 2026-10-07): veritabanına giriş takım başvurusuyla olur. Discord formu
+// en fazla 5 alan aldığından (ad, logo, C1, C2, oyuncular) kadrodaki herkesin oyun içi isim + ID'si ikinci
+// adımda (takim:ids → takim:idsform, formda en fazla 5 kişi) girilir. Bu sırada başvuru bellekte taslak olarak bekler;
+// süre dolarsa ya da bot yeniden başlarsa kaptan formu baştan doldurur (veritabanına henüz hiçbir şey yazılmamıştır).
+
+const DRAFT_TTL_MS = 15 * 60 * 1000;
+const IDS_PER_MODAL = 5;
+
+interface Draft {
+  readonly guildId: string;
+  readonly seasonId: number;
+  readonly editAppId: number | null;
+  readonly name: string;
+  readonly shape: RosterShape;
+  readonly logo: { readonly url: string; readonly contentType: string } | null;
+  /** ID'si sorulacak kadro üyeleri (Discord ID; yeni başvuruda herkes) ve formda görünecek adları. */
+  readonly missing: readonly string[];
+  readonly labels: ReadonlyMap<string, string>;
+  readonly entered: Map<string, QuickIdentity>;
+  readonly expiresAt: number;
+}
+
+const drafts = new Map<string, Draft>();
+const draftKey = (guildId: string, userId: string) => `${guildId}:${userId}`;
+
+function takeDraft(guildId: string, userId: string): Draft | null {
+  const now = Date.now();
+  for (const [k, d] of drafts) if (d.expiresAt <= now) drafts.delete(k);
+  return drafts.get(draftKey(guildId, userId)) ?? null;
+}
+
+const DRAFT_GONE = msg.error(
+  "Başvuru taslağın bulunamadı (15 dakika geçti ya da bot yeniden başladı). Başvuru formunu baştan doldur; henüz hiçbir şey kaydedilmedi.",
+  APPLY_FAILED,
+);
+
+function idsPrompt(draft: Draft, errors: readonly string[] = []): Payload {
+  const left = draft.missing.filter((id) => !draft.entered.has(id));
+  const embed = ui
+    .warning(
+      "Oyuncu bilgileri gerekli",
+      `Başvurunun tamamlanması için kadrodaki **${left.length}** kişinin oyun içi isim ve ID'sini gir. Daha önce kayıtlı olan, aynı ID ile eski kaydından devam eder:\n` +
+        left.map((id) => `• ${userMention(id)}`).join("\n"),
+    )
+    .addFields({ name: "Nasıl yazılır?", value: QUICK_HELP });
+  if (errors.length > 0) embed.addFields({ name: "Düzeltilmesi gerekenler", value: errors.map((e) => `• ${e}`).join("\n").slice(0, 1024) });
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(TAKIM_IDS.ids).setLabel("Oyuncu ID'lerini Gir").setEmoji("🪪").setStyle(ButtonStyle.Primary),
+  );
+  return { embeds: [embed], components: [row] };
+}
+
 /** Hem yeni başvuru (editAppId=null) hem düzenleme aynı doğrulamadan geçer. */
 async function handleForm(
   interaction: ModalSubmitInteraction<"cached">,
@@ -256,22 +311,22 @@ async function handleForm(
 
   const g = gate(ctx, guildId, userId);
   if (!g.ok) return void (await respond(interaction, g.error));
-  const { season, me } = g.value;
+  const { season } = g.value;
   const fail = (text: string) => respond(interaction, msg.error(text, APPLY_FAILED));
 
-  // Düzenleme: başvuru bekliyor olmalı ve kişi C1/C2 olmalı.
-  let editing: TeamApplication | null = null;
   if (editAppId !== null) {
-    editing = findApplicationById(ctx.db, editAppId);
-    const mine = findActiveByPlayer(ctx.db, season.id, me.id);
-    if (!editing || editing.status !== "pending" || mine?.application.id !== editing.id || mine.role === "player") {
-      return void (await fail("Bu başvuruyu düzenleyemezsin (bekleyen başvurun yok ya da kaptan değilsin)."));
-    }
+    const problem = editProblem(ctx, season.id, g.value.me, editAppId);
+    if (problem) return void (await fail(problem));
   }
 
   const name = validateTeamName(interaction.fields.getTextInputValue(TAKIM_FIELDS.name));
   if (!name.ok) return void (await fail(name.error));
 
+  const selected = [
+    ...(interaction.fields.getSelectedUsers(TAKIM_FIELDS.c1)?.values() ?? []),
+    ...(interaction.fields.getSelectedUsers(TAKIM_FIELDS.c2)?.values() ?? []),
+    ...(interaction.fields.getSelectedUsers(TAKIM_FIELDS.players)?.values() ?? []),
+  ];
   const roster = validateRosterSelection({
     submitterId: userId,
     c1: interaction.fields.getSelectedUsers(TAKIM_FIELDS.c1)?.first()?.id,
@@ -279,33 +334,193 @@ async function handleForm(
     players: [...(interaction.fields.getSelectedUsers(TAKIM_FIELDS.players)?.keys() ?? [])],
   });
   if (!roster.ok) return void (await fail(roster.errors.map((e) => `• ${e}`).join("\n")));
+  const bots = selected.filter((u) => u.bot);
+  if (bots.length > 0) return void (await fail(`Kadroya bot eklenemez: ${bots.map((u) => userMention(u.id)).join(", ")}`));
 
   const logoAttachment = uploadedFile(interaction, TAKIM_FIELDS.logo);
-  if (!logoAttachment && !editing) return void (await fail(MISSING_LOGO));
+  if (!logoAttachment && editAppId === null) return void (await fail(MISSING_LOGO));
   if (logoAttachment) {
     const image = validateLogo(logoAttachment.contentType, logoAttachment.size);
     if (!image.ok) return void (await fail(image.error));
   }
 
-  const resolved = resolveRoster(ctx.db, guildId, season.id, roster.value, editing?.id ?? null);
+  // Kullanıcı kararı 2026-10-07: kayıtlı olsa da kadrodaki herkesin ID'si istenir; girilen ID mevcut kayıtla eşleşirse
+  // o kayıttan devam edilir (yeni kayıt açılmaz). Düzenlemede yalnızca kadroya yeni giren kişiler sorulur.
+  const current = editAppId !== null ? new Set(getRoster(ctx.db, editAppId).map((m) => m.discordUserId)) : new Set<string>();
+  const missing = roster.value.all.filter((id) => !current.has(id));
+  const draft: Draft = {
+    guildId,
+    seasonId: season.id,
+    editAppId,
+    name: name.value,
+    shape: roster.value,
+    logo: logoAttachment ? { url: logoAttachment.url, contentType: logoAttachment.contentType! } : null,
+    missing,
+    labels: new Map(selected.map((u) => [u.id, u.globalName ?? u.username])),
+    entered: new Map(),
+    expiresAt: Date.now() + DRAFT_TTL_MS,
+  };
+  if (missing.length === 0) return submitApplication(interaction, ctx, draft);
+
+  drafts.set(draftKey(guildId, userId), draft);
+  await respond(interaction, idsPrompt(draft));
+}
+
+/** Düzenlenen başvuru bekliyor olmalı ve kişi onun C1/C2'si olmalı; değilse hata metni. */
+function editProblem(ctx: AppContext, seasonId: number, me: Player | null, appId: number): string | null {
+  const editing = findApplicationById(ctx.db, appId);
+  const mine = me ? findActiveByPlayer(ctx.db, seasonId, me.id) : null;
+  if (!editing || editing.status !== "pending" || mine?.application.id !== editing.id || mine.role === "player") {
+    return "Bu başvuruyu düzenleyemezsin (bekleyen başvurun yok ya da kaptan değilsin).";
+  }
+  return null;
+}
+
+async function handleIdsButton(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
+  const draft = takeDraft(interaction.guildId, interaction.user.id);
+  if (!draft) return void (await respond(interaction, DRAFT_GONE));
+  const batch = draft.missing.filter((id) => !draft.entered.has(id)).slice(0, IDS_PER_MODAL);
+  if (batch.length === 0) return void (await respond(interaction, DRAFT_GONE));
+
+  const modal = new ModalBuilder().setCustomId(TAKIM_IDS.idsForm).setTitle("Oyuncu İsim ve ID'leri");
+  for (const id of batch) {
+    modal.addLabelComponents(
+      new LabelBuilder()
+        .setLabel((draft.labels.get(id) ?? "Oyuncu").slice(0, 45))
+        .setDescription("Oyun içi isim #ID mevki (mevki isteğe bağlı: GK/DEF/OS/FW)")
+        .setTextInputComponent(
+          new TextInputBuilder()
+            .setCustomId(`id_${id}`)
+            .setStyle(TextInputStyle.Short)
+            .setMinLength(5)
+            .setMaxLength(60)
+            .setPlaceholder(QUICK_PLACEHOLDER)
+            .setRequired(true),
+        ),
+    );
+  }
+  await interaction.showModal(modal);
+}
+
+async function handleIdsForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext): Promise<void> {
+  await interaction.deferReply(EPHEMERAL);
+  const draft = takeDraft(interaction.guildId, interaction.user.id);
+  if (!draft) return void (await respond(interaction, DRAFT_GONE));
+
+  const errors: string[] = [];
+  for (const discordId of draft.missing) {
+    const field = `id_${discordId}`;
+    if (draft.entered.has(discordId) || !interaction.fields.fields.has(field)) continue;
+    const label = draft.labels.get(discordId) ?? discordId;
+    const parsed = parseQuickIdentity(interaction.fields.getTextInputValue(field));
+    if (!parsed.ok) {
+      errors.push(`**${label}**: ${parsed.error}`);
+      continue;
+    }
+    const own = findActiveByUser(ctx.db, interaction.guildId, discordId);
+    if (own && own.gameId !== parsed.value.gameId) {
+      errors.push(`**${label}** veritabanında **${own.gameId}** ID'siyle kayıtlı; o ID'yi yaz. ID'si değiştiyse kayıt kanalından **İsim/ID Değişikliği İste**.`);
+      continue;
+    }
+    const owner = findActiveByGameId(ctx.db, interaction.guildId, parsed.value.gameId);
+    if (owner && owner.discordUserId !== discordId) {
+      errors.push(`**${label}**: ${parsed.value.gameId} ID'si başka bir oyuncuda kayıtlı (${userMention(owner.discordUserId)}). Hata varsa yetkililere yaz.`);
+      continue;
+    }
+    const twin = [...draft.entered.entries()].find(([, v]) => v.gameId === parsed.value.gameId);
+    if (twin) {
+      errors.push(`**${label}**: ${parsed.value.gameId} ID'sini kadroda başka birine de yazdın.`);
+      continue;
+    }
+    draft.entered.set(discordId, parsed.value);
+  }
+
+  if (draft.missing.some((id) => !draft.entered.has(id))) return void (await respond(interaction, idsPrompt(draft, errors)));
+  await submitApplication(interaction, ctx, draft);
+}
+
+/** Kadrodakileri veritabanına işler (yeni girilenler + onay bekleyen eski kayıtlar), başvuruyu oluşturur / günceller. */
+async function submitApplication(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, draft: Draft): Promise<void> {
+  const guildId = interaction.guildId;
+  const userId = interaction.user.id;
+  const fail = (text: string) => respond(interaction, msg.error(text, APPLY_FAILED));
+
+  const g = gate(ctx, guildId, userId);
+  if (!g.ok) return void (await respond(interaction, g.error));
+  const { season } = g.value;
+  if (season.id !== draft.seasonId) return void (await respond(interaction, DRAFT_GONE));
+  if (draft.editAppId !== null) {
+    const problem = editProblem(ctx, season.id, g.value.me, draft.editAppId);
+    if (problem) return void (await fail(problem));
+  }
+
+  // Veritabanına giriş: yeni kişiler kaptanın yazdığı bilgiyle, onay bekleyen eski kayıtlar (kendi girdikleri bilgiyle) onaylanarak.
+  const added: Player[] = [];
+  for (const discordId of draft.shape.all) {
+    const existing = findActiveByUser(ctx.db, guildId, discordId);
+    if (existing?.status === "approved") continue;
+    const info = draft.entered.get(discordId);
+    if (!existing && !info) {
+      // Taslak açıkken kişi kaydı silinmiş / reddedilmiş: ID'si yeniden sorulur.
+      const fresh: Draft = { ...draft, missing: [...draft.missing, discordId], expiresAt: Date.now() + DRAFT_TTL_MS };
+      drafts.set(draftKey(guildId, userId), fresh);
+      return void (await respond(interaction, idsPrompt(fresh)));
+    }
+    try {
+      added.push(
+        insertApproved(ctx.db, {
+          guildId,
+          discordUserId: discordId,
+          gameName: info?.gameName ?? existing!.gameName,
+          gameId: info?.gameId ?? existing!.gameId,
+          position: info?.position ?? existing?.position ?? null,
+          addedBy: userId,
+        }),
+      );
+    } catch (err) {
+      if (err instanceof DuplicateRegistrationError) {
+        return void (await fail(
+          err.field === "gameId"
+            ? `${userMention(discordId)} için yazılan ${info?.gameId ?? "ID"} az önce başka bir oyuncuya kaydedildi. Formu yeniden doldur.`
+            : `${userMention(discordId)} az önce veritabanına eklendi; formu yeniden doldur.`,
+        ));
+      }
+      throw err;
+    }
+  }
+  if (added.length > 0) log.info("Oyuncular başvuruyla veritabanına eklendi", { by: userId, players: added.map((p) => p.id) });
+  drafts.delete(draftKey(guildId, userId));
+
+  const resolved = resolveRoster(ctx.db, guildId, season.id, draft.shape, draft.editAppId);
   if (!resolved.ok) return void (await fail(resolved.errors.map((e) => `• ${e}`).join("\n")));
 
   let newLogo: { relativePath: string; absolutePath: string } | null = null;
-  if (logoAttachment) {
-    const fileName = `${season.id}-${userId}-${Date.now()}.${imageExtension(logoAttachment.contentType!)}`;
+  if (draft.logo) {
+    const fileName = `${season.id}-${userId}-${Date.now()}.${imageExtension(draft.logo.contentType)}`;
     try {
-      newLogo = await saveUploadFromUrl(ctx.config.dataDir, "teams", fileName, logoAttachment.url, LOGO_MAX_BYTES);
+      newLogo = await saveUploadFromUrl(ctx.config.dataDir, "teams", fileName, draft.logo.url, LOGO_MAX_BYTES);
     } catch (err) {
       if (err instanceof UploadError) return void (await fail(err.message));
       throw err;
     }
   }
 
-  const nameKey = teamNameKey(name.value);
+  // Yeni eklenenlere rol / takma ad / ID kartı / DM; uyarılar başvuru cevabının altına (aynı uyarı bir kez).
+  const warnings = new Set<string>();
+  const submitter = draft.labels.get(userId) ?? interaction.user.username;
+  for (const p of added) {
+    for (const w of await welcomeAddedPlayer(interaction.guild, ctx, p, `**${submitter}**, **${draft.name}** takım başvurusunda`)) warnings.add(w);
+  }
+  const addedField = added.length > 0
+    ? [{ name: "Veritabanına eklenenler", value: added.map((p) => `${userMention(p.discordUserId)} — ${p.gameName} ${p.gameId}`).join("\n").slice(0, 1024) }]
+    : [];
+
+  const nameKey = teamNameKey(draft.name);
   try {
-    if (editing) {
+    if (draft.editAppId !== null) {
+      const editing = findApplicationById(ctx.db, draft.editAppId)!;
       const ok = updateApplication(ctx.db, editing.id, {
-        name: name.value,
+        name: draft.name,
         nameKey,
         ...(newLogo ? { logoPath: newLogo.relativePath } : {}),
         roster: resolved.value,
@@ -316,39 +531,34 @@ async function handleForm(
       }
       if (newLogo) await removeFile(uploadAbsolutePath(ctx.config.dataDir, editing.logoPath));
       log.info("Takım başvurusu düzenlendi", { appId: editing.id, by: userId, season: season.number });
-      await interaction.editReply({
-        embeds: [
-          ui
-            .success("Başvurun güncellendi", `**${name.value}**`)
-            .addFields({ name: "Kadro", value: rosterLines(getRoster(ctx.db, editing.id)) }),
-        ],
-      });
+      const done = ui
+        .success("Başvurun güncellendi", `**${draft.name}**`)
+        .addFields({ name: "Kadro", value: rosterLines(getRoster(ctx.db, editing.id)) }, ...addedField);
+      await interaction.editReply({ embeds: [withWarnings(done, [...warnings])], components: [] });
     } else {
       const app = createApplication(ctx.db, {
         seasonId: season.id,
         guildId,
-        name: name.value,
+        name: draft.name,
         nameKey,
         logoPath: newLogo!.relativePath,
         submittedBy: userId,
         roster: resolved.value,
       });
       log.info("Takım başvurusu alındı", { appId: app.id, by: userId, season: season.number, name: app.name });
-      await interaction.editReply({
-        embeds: [
-          ui
-            .success("Başvurun alındı", `**${app.name}** — Sezon ${season.number}`)
-            .addFields(
-              { name: "Kadro", value: rosterLines(getRoster(ctx.db, app.id)) },
-              { name: "Sırada ne var?", value: "Başvurular kapanana kadar **Başvurumu Düzenle** ile değiştirebilirsin. Kapanışta yetkililer onaylar; sonuç kaptanlara DM ile gelir." },
-            ),
-        ],
-      });
+      const done = ui
+        .success("Başvurun alındı", `**${app.name}** — Sezon ${season.number}`)
+        .addFields(
+          { name: "Kadro", value: rosterLines(getRoster(ctx.db, app.id)) },
+          ...addedField,
+          { name: "Sırada ne var?", value: "Başvurular kapanana kadar **Başvurumu Düzenle** ile değiştirebilirsin. Kapanışta yetkililer onaylar; sonuç kaptanlara DM ile gelir." },
+        );
+      await interaction.editReply({ embeds: [withWarnings(done, [...warnings])], components: [] });
     }
   } catch (err) {
     if (newLogo) await removeFile(newLogo.absolutePath);
     if (err instanceof TeamNameTakenError) {
-      return void (await fail(`**${name.value}** adı bu sezonda başka bir takım tarafından kullanılıyor.`));
+      return void (await fail(`**${draft.name}** adı bu sezonda başka bir takım tarafından kullanılıyor.`));
     }
     if (err instanceof PlayerAlreadyInTeamError) {
       // Aynı anda başka bir başvuru aynı oyuncuyu aldı.

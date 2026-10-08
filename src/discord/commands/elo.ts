@@ -19,7 +19,7 @@ export const elo: SlashCommand = {
   async execute(interaction, ctx) {
     const user = interaction.options.getUser("oyuncu", false) ?? interaction.user;
     const p = findActiveByUser(ctx.db, interaction.guildId, user.id);
-    if (!p || p.status !== "approved") return void (await interaction.reply({ ...msg.error(`${user} lige kayıtlı (onaylı) bir oyuncu değil.`, "Oyuncu bulunamadı"), ...EPHEMERAL }));
+    if (!p || p.status !== "approved") return void (await interaction.reply({ ...msg.error(`${user} lig veritabanında yok.`, "Oyuncu bulunamadı"), ...EPHEMERAL }));
     await interaction.deferReply();
     await interaction.editReply(await profilePayload(ctx, profileView(ctx, "elo", p.id)));
   },

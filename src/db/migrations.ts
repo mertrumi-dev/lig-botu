@@ -6,6 +6,8 @@ export interface Migration {
   readonly id: number;
   readonly name: string;
   readonly sql: string;
+  /** Veri silen migration: uygulanmadan önce (veri varsa) veritabanının tam kopyası alınır. */
+  readonly backupBefore?: boolean;
 }
 
 export const migrations: readonly Migration[] = [
@@ -871,6 +873,54 @@ export const migrations: readonly Migration[] = [
       -- sonuçlar). scrim_message_id: kanaldaki sabit panel mesajı.
       ALTER TABLE guild_settings ADD COLUMN scrim_channel_id TEXT;
       ALTER TABLE guild_settings ADD COLUMN scrim_message_id TEXT;
+    `,
+  },
+  {
+    id: 36,
+    name: "oyuncu_sifirlama",
+    // Uygulanmadan önce veritabanının tam kopyası alınır (data/lig.before-36-<zaman>.sqlite); geri dönüş yalnızca o kopyayla.
+    backupBefore: true,
+    sql: `
+      -- Kullanıcı kararı 2026-10-07/08 ("hepsini sıfırla"): ayrı kayıt adımı kalktı, oyuncu veritabanı baştan kurulur.
+      -- Oyuncular ve onlara bağlı her şey silinir: takım başvuruları/kadrolar, lig takımları ve maçları (sonuç, istatistik,
+      -- saat ayarlama, itiraz, hak kullanımı cascade), transfer/fesih, kupalar, ELO/Ranked, kimlik talepleri, demo.
+      -- Kalanlar: sunucu ayarları (roller, kanallar, paneller), yetkiler, sezonlar ve bitmemiş ligler (kanal ayarlarıyla;
+      -- takımsız 'waiting' durumuna döner, Lig Ayarla'dan takımları yeniden seçilir). Bitmiş ligler (arşiv) silinir.
+      -- Kayıtlı oyuncu rolü artık "veritabanında" demek (kullanıcı kararı 2026-10-08): sıfırlamadan sonra bot açılışta
+      -- rolü veritabanında olmayan herkesten alır (kayit/autorole.ts). Yalnızca silinecek veri varsa iş kuyruğa girer.
+      CREATE TABLE maintenance_tasks (
+        name       TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      INSERT INTO maintenance_tasks (name) SELECT 'kayitli_rol_temizle' WHERE EXISTS (SELECT 1 FROM players);
+      DELETE FROM cups;
+      DELETE FROM matches;
+      DELETE FROM league_teams;
+      DELETE FROM team_alerts;
+      DELETE FROM season_archive;
+      DELETE FROM leagues WHERE status = 'finished';
+      UPDATE leagues
+         SET status = 'waiting', started_at = NULL, next_post_at = NULL, last_posted_round = 0,
+             live_standings_message_id = NULL, finished_at = NULL, transfer_open = 0, transfer_message_id = NULL,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+      DELETE FROM transfers;
+      DELETE FROM releases;
+      DELETE FROM team_members;
+      DELETE FROM team_applications;
+      DELETE FROM elo_queue;
+      DELETE FROM elo_party_members;
+      DELETE FROM elo_parties;
+      DELETE FROM elo_match_players;
+      DELETE FROM elo_matches;
+      DELETE FROM elo_penalties;
+      DELETE FROM elo_ratings;
+      DELETE FROM elo_season_archive;
+      DELETE FROM identity_requests;
+      DELETE FROM demo_messages;
+      DELETE FROM demo_players;
+      DELETE FROM demo_teams;
+      DELETE FROM demo_runs;
+      DELETE FROM players;
     `,
   },
 ];

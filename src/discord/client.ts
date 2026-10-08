@@ -1,13 +1,13 @@
 // Discord istemcisi ve bağlantı yaşam döngüsü logları.
-// Intent: yalnızca "Guilds". Ayrıcalıklı intent (üye listesi, mesaj içeriği) gerekmiyor;
-// butonlar, formlar, rol/nickname işlemleri bu intent'le çalışır.
+// Intent: "Guilds"; butonlar, formlar, rol/nickname işlemleri bununla çalışır. "GuildMembers" (ayrıcalıklı) yalnızca
+// sıfırlama sonrası kayıtlı rol temizliği beklerken ve geliştirici panelinde açıksa eklenir (kayit/autorole.ts).
 
 import { Client, Events, GatewayIntentBits } from "discord.js";
 import { log } from "../logger.ts";
 
-export function createClient(): Client {
+export function createClient(withMembers = false): Client {
   const client = new Client({
-    intents: [GatewayIntentBits.Guilds],
+    intents: withMembers ? [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] : [GatewayIntentBits.Guilds],
   });
 
   client.once(Events.ClientReady, (ready) => {

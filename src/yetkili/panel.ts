@@ -264,7 +264,7 @@ export function buildRosterModal(appId: number, teamName: string, roster: readon
       new LabelBuilder().setLabel("C2 Kaptan").setUserSelectMenuComponent(c2),
       new LabelBuilder()
         .setLabel("Oyuncular")
-        .setDescription(`Kaptanlar hariç ${PLAYERS_MIN}-${PLAYERS_MAX} oyuncu. Herkes lige kayıtlı olmalı; bir oyuncu tek takımda.`)
+        .setDescription(`Kaptanlar hariç ${PLAYERS_MIN}-${PLAYERS_MAX} oyuncu. Herkes veritabanında olmalı; bir oyuncu tek takımda.`)
         .setUserSelectMenuComponent(players),
     );
 }

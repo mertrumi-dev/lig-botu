@@ -1,5 +1,5 @@
 // /panel — butonlu panel mesajlarını kanala atar. Yalnızca "Sunucuyu Yönet" izni olanlar görür.
-//   /panel kayit   bulunulan kanala "Lige Kayıt Ol" butonu
+//   /panel kayit   bulunulan kanala oyuncu kaydı bilgi paneli (İsim/ID Değişikliği İste butonu)
 //   /panel takim   bulunulan kanala "Takım Başvurusu Yap" / "Başvurumu Düzenle" butonları
 //   /panel yetkili bulunulan kanala (yetkili kanalı önerilir) yetkili paneli
 // Onay cevabı yalnızca komutu yazana görünür: panel oyuncu kanalına gidiyor, oraya ikinci bir mesaj düşmesin.
@@ -16,7 +16,6 @@ import {
 import { getCurrentSeason } from "../../db/seasons.ts";
 import { listOpenLeagues } from "../../db/leagues.ts";
 import { getGuildSettings } from "../../db/settings.ts";
-import { KAYIT_IDS } from "../../kayit/staffMessage.ts";
 import { KIMLIK_IDS } from "../components/kimlik.ts";
 import { log } from "../../logger.ts";
 import { TAKIM_IDS } from "../../takim/staffMessage.ts";
@@ -36,7 +35,8 @@ export function buildTakimPanel(seasonNumber: number | null) {
         "**Takım Başvurusu Yap** butonuna bas; takım adını, logonu ve kadronu tek formda gir.",
         "",
         `👥 **Kadro:** C1 kaptan + C2 kaptan + ${TEAM_SIZE_MIN - 2}-${TEAM_SIZE_MAX - 2} oyuncu (toplam ${TEAM_SIZE_MIN}-${TEAM_SIZE_MAX} kişi)`,
-        "🪪 Herkes lige **kayıtlı** olmalı; bir oyuncu yalnızca **bir** takımda olabilir",
+        "🪪 Formdan sonra kadrodaki herkesin oyun içi isim ve ID'sini girersin; daha önce kayıtlı olan eski kaydından devam eder",
+        "👤 Bir oyuncu yalnızca **bir** takımda olabilir",
         "✏️ Başvuruyu C1 veya C2 kaptan gönderir; kapanışa kadar **Başvurumu Düzenle** ile değiştirebilir",
         "🔒 Başvurular kapandığında hepsi yetkili onayına gider",
       ].join("\n"),
@@ -48,22 +48,21 @@ export function buildTakimPanel(seasonNumber: number | null) {
   return { embeds: [embed], components: [row] };
 }
 
-/** "Lige Kayıt Ol" / "İsim/ID Değişikliği İste" paneli (/panel kayit ve /kurulum). */
+/** Kayıt kanalı paneli (/panel kayit ve /kurulum). Ayrı kayıt adımı kalktı (2026-10-07); yalnızca bilgi + İsim/ID değişikliği. */
 export function buildKayitPanel() {
   const embed = ui
-    .info("🪪 Lige Kayıt")
+    .info("🪪 Oyuncu Kaydı")
     .setDescription(
       [
-        "Ligde oynayabilmek için önce kayıt olmalısın.",
+        "Lige ayrıca kayıt olman **gerekmiyor**.",
         "",
-        "**Lige Kayıt Ol** butonuna bas; oyun içi ismini, `#` ile başlayan oyun içi ID'ni gir ve oyundaki profil sayfanın ekran görüntüsünü yükle.",
-        "Kaydın yetkililer tarafından onaylandığında haber verilir.",
+        "Takım başvurusunda ya da transferde kaptan oyun içi ismini ve `#` ile başlayan oyun ID'ni girer; ELO/Ranked oynamak istersen kayıt penceresi kendiliğinden açılır.",
+        "Kaydın kalıcıdır: sonraki sezonlarda aynı kayıtla devam eder, profilinde geçmiş sezonların istatistikleri görünür.",
         "",
-        "⚠️ İsim/ID sezonda yalnızca **1 kez**, yetkili onayıyla değiştirilebilir (**İsim/ID Değişikliği İste**); doğru girdiğinden emin ol.",
+        "⚠️ İsim/ID sezonda yalnızca **1 kez**, yetkili onayıyla değiştirilebilir (**İsim/ID Değişikliği İste**).",
       ].join("\n"),
     );
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(KAYIT_IDS.apply).setLabel("Lige Kayıt Ol").setEmoji("🪪").setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(KIMLIK_IDS.request).setLabel("İsim/ID Değişikliği İste").setEmoji("✏️").setStyle(ButtonStyle.Secondary),
   );
   return { embeds: [embed], components: [row] };
@@ -75,7 +74,7 @@ export const panel: SlashCommand = {
     .setDescription("Butonlu panel mesajları")
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .setContexts(InteractionContextType.Guild)
-    .addSubcommand((sub) => sub.setName("kayit").setDescription("Bu kanala 'Lige Kayıt Ol' panelini atar"))
+    .addSubcommand((sub) => sub.setName("kayit").setDescription("Bu kanala oyuncu kaydı bilgi panelini atar"))
     .addSubcommand((sub) => sub.setName("takim").setDescription("Bu kanala 'Takım Başvurusu Yap' panelini atar"))
     .addSubcommand((sub) => sub.setName("yetkili").setDescription("Bu kanala yetkili panelini atar"))
     .addSubcommand((sub) => sub.setName("mac").setDescription("Bu kanala 'Maç Sonucu Bildir' panelini atar"))

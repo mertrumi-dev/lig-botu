@@ -25,7 +25,7 @@ export function resolveRoster(
   // Kaydı yetkili onayı bekleyen oyuncu ayrı yazılır; "kayıtlı değil" görüp yeniden kayıt olmaya çalışmasın.
   const pending = unregistered.filter((id) => findActiveByUser(db, guildId, id)?.status === "pending");
   const missing = unregistered.filter((id) => !pending.includes(id));
-  if (missing.length > 0) errors.push(`Lige kayıtlı değil: ${missing.map(userMention).join(", ")}`);
+  if (missing.length > 0) errors.push(`Veritabanında yok (önce takım başvurusu / transfer ya da Manuel Kayıt ile eklenmeli): ${missing.map(userMention).join(", ")}`);
   if (pending.length > 0) errors.push(`Kaydı henüz yetkili onayı bekliyor: ${pending.map(userMention).join(", ")}`);
 
   const value: ResolvedMember[] = [];

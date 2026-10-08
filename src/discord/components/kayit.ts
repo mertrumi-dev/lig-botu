@@ -133,8 +133,16 @@ async function handleApply(interaction: ButtonInteraction<"cached">, ctx: AppCon
     return;
   }
 
-  await interaction.showModal(buildRegistrationModal());
+  // Ayrı "lige kayıt" adımı kalktı (2026-10-07): oyuncu, takım başvurusunda ya da transferde kaptanın girdiği
+  // isim + ID ile veritabanına eklenir. Eski panellerdeki "Lige Kayıt Ol" butonu yalnızca bunu anlatır.
+  await interaction.reply({ ...REGISTRATION_REMOVED, ...EPHEMERAL });
 }
+
+const REGISTRATION_REMOVED = msg.info(
+  "🪪 Ayrı kayıt yok",
+  "Lige ayrıca kayıt olman gerekmiyor. Takım başvurusunda ya da transferde kaptan oyun içi ismini ve ID'ni girer; " +
+    "böylece veritabanına eklenirsin. Kendi takımını kuracaksan doğrudan **Takım Başvurusu Yap** butonunu kullan.",
+);
 
 /** Aynı oyuncu butona art arda basınca kart iki kez gönderilmesin. */
 const repostingCards = new Set<number>();

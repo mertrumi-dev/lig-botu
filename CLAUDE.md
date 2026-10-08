@@ -44,6 +44,12 @@ bot aynı anda yalnızca bir makinede çalışır.
 
 ## Ürün kararları (verildi, tekrar sorma)
 
+- **Ayrı kayıt adımı yok (kullanıcı kararı 2026-10-07/08; PR #20, migration 36):** oyuncu veritabanına takım başvurusuyla
+  (kaptan formdan sonra kadrodaki HERKESİN "İsim #id mevki" satırını girer; kayıtlıysa ID kayıttakiyle eşleşmeli ve eski kayıttan
+  devam edilir), transferle (formda isteğe bağlı isim #ID) ya da ELO/Ranked butonunda açılan kayıt penceresiyle girer; yetkili onayı yok.
+  Kayıtlı oyuncu rolü = veritabanında olmak (girişte verilir; herkese otomatik rol YOK). Migration 36 tüm oyuncu/takım/maç/ELO
+  verisini sildi (öncesinde `lig.before-36-*.sqlite` yedeği) ve rolü veritabanında olmayanlardan bir kez aldırır (Server Members
+  Intent açıkken; `maintenance_tasks`). Eski "Lige Kayıt Ol" butonu yalnızca bilgi verir. Aşağıdaki eski kayıt akışı tarihçedir.
 - Oyuncu kaydı kalıcı; takım başvuruları sezona bağlı. Kayıt: buton → form (isim, `#id`, **mevki** GK/DEF/OS/FW, **oyun içi profil ekran görüntüsü** — 2026-10-03: profil resmi değil; görsellerde fotoğraf olarak çizilmez, yalnızca yetkili kartı ve ID kartında görünür) → yetkili onay/red.
   Mevki yetkili panelinden (Oyuncu Güncelle) de değiştirilir; eski kayıtlarda boş olabilir (haftanın takımına giremez).
   Onayda kayıtlı rolü, takma ad = **yalnızca oyun içi isim** (ID takma ada yazılmaz), ID kanalına profil resmi + isim + ID kartı.
