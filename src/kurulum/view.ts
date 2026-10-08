@@ -47,16 +47,16 @@ export function buildPreview(plan: Plan, ligName: string | null, notes: PreviewN
   const embed = ui.info(
     "🧰 Sunucu Kurulumu",
     [
-      "Aşağıdakiler yapılacak. **Hiçbir kanal ya da rol silinmez, yeniden adlandırılmaz, yeni rol açılmaz**; botun ayarında olmayan bir kanal/rol aynı adla zaten varsa ona bağlanılır.",
+      "Aşağıdakiler yapılacak. **Hiçbir kanal ya da rol silinmez, yeniden adlandırılmaz; sunucunun rolleri açılmaz** (yalnızca bota özgü TYL HZ rolü yoksa açılır); botun ayarında olmayan bir kanal/rol aynı adla zaten varsa ona bağlanılır.",
       "🔒 işaretli var olan kanallarda yalnızca **@everyone, Kayıtlı Oyuncu, Yetkili ve bot** için kim görür / kim yazar izinleri değişir; başka rollerin izinlerine dokunulmaz.",
       "",
       "➕ yeni açılacak · 🔗 var olana bağlanacak · ✔️ zaten ayarlı · 🔒 izinleri ayarlanacak · 🖼️ panel / görsel atılacak",
       "",
-      `**Özet:** ${n.adoptRoles} role bağlanma · ${n.createCategories} yeni kategori · ${n.createChannels} yeni kanal, ${n.adoptChannels} kanala bağlanma · ${n.permChannels} kanalın izni · ${n.panels} panel${n.teamIcons > 0 ? ` · ${n.teamIcons} takım rolüne logo` : ""}`,
+      `**Özet:** ${n.adoptRoles} role bağlanma${n.createRoles > 0 ? `, ${n.createRoles} yeni rol` : ""} · ${n.createCategories} yeni kategori · ${n.createChannels} yeni kanal, ${n.adoptChannels} kanala bağlanma · ${n.permChannels} kanalın izni · ${n.panels} panel${n.teamIcons > 0 ? ` · ${n.teamIcons} takım rolüne logo` : ""}`,
     ].join("\n"),
   );
 
-  embed.addFields({ name: "Roller (yeni rol açılmaz)", value: clip(plan.roles.map((r) => (r.action.type === "missing" ? `⚠️ ${r.name}: bulunamadı, \`${r.ayar}\` ile seç` : `${ICON[r.action.type]} ${r.name}`))) });
+  embed.addFields({ name: "Roller", value: clip(plan.roles.map((r) => (r.action.type === "missing" ? `⚠️ ${r.name}: bulunamadı, \`${r.ayar}\` ile seç` : `${ICON[r.action.type]} ${r.name}`))) });
   if (plan.teamIcons?.length)
     embed.addFields({ name: "🎨 Takım rolleri (simgesi olmayanlara logo)", value: clip(plan.teamIcons.map((t) => `🎨 ${t.teamName}`)) });
   let budget = (embed.data.description?.length ?? 0) + 400 + (embed.data.fields?.at(-1)?.value.length ?? 0);
@@ -105,7 +105,7 @@ export function buildResult(r: ApplyResult): { embeds: EmbedBuilder[]; component
   const embed = ui.success(
     "Sunucu kuruldu",
     [
-      `🔗 **${r.adoptedRoles}** var olan role bağlandı`,
+      `🔗 **${r.adoptedRoles}** var olan role bağlandı${r.createdRoles > 0 ? ` · ➕ **${r.createdRoles}** rol açıldı` : ""}`,
       `➕ **${r.createdCategories}** kategori, **${r.createdChannels}** kanal açıldı · 🔗 **${r.adoptedChannels}** var olan kanala bağlandı`,
       `🔒 **${r.permChannels}** var olan kanalın izinleri ayarlandı`,
       `🖼️ **${r.panels}** panel / görsel atıldı`,

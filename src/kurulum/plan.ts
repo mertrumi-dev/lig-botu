@@ -15,11 +15,12 @@ export type GuildChannelKey = Extract<
   SettingKey,
   | "staffChannelId" | "logChannelId" | "idChannelId" | "rulesChannelId"
   | "eloQueueChannelId" | "eloMatchChannelId" | "eloResultsChannelId" | "eloLeaderboardChannelId"
-  | "rankedChannelId" | "rankedMatchChannelId" | "rankedResultsChannelId" | "rankedLeaderboardChannelId" | "scrimChannelId"
+  | "rankedChannelId" | "rankedMatchChannelId" | "rankedResultsChannelId" | "rankedLeaderboardChannelId" | "scrimChannelId" | "scrimChatChannelId"
 >;
 
-/** Kanal erişimi: readonly = herkes görür, yalnızca bot/yetkili yazar; threads = konularda herkes yazar; staff = yalnızca yetkililer görür. */
-export type Access = "readonly" | "threads" | "staff";
+/** Kanal erişimi: readonly = herkes görür, yalnızca bot/yetkili yazar; threads = konularda herkes yazar; chat = kanalda herkes yazar
+ * (sohbet); staff = yalnızca yetkililer görür. */
+export type Access = "readonly" | "threads" | "chat" | "staff";
 
 /** Kanala atılacak panel / sabit görsel. */
 export type PanelKind = "kurallar" | "kayit" | "takim" | "yetkili" | "eloKuyruk" | "eloLiderlik" | "rankedPanel" | "rankedLiderlik" | "hazirlikPanel";
@@ -40,6 +41,8 @@ export interface ChannelSpec {
   readonly access: Access;
   readonly binding: Binding;
   readonly panel?: PanelKind;
+  /** Var olan kanala bağlanınca izinlerine dokunulmaz (ör. sunucunun genel sohbeti); yalnızca yeni açılırsa izin yazılır */
+  readonly keepExistingPerms?: boolean;
 }
 
 export interface CategorySpec {
@@ -58,10 +61,19 @@ export interface RoleSpec {
   readonly name: string;
   /** Bulunamazsa hangi /ayar komutuyla seçileceği */
   readonly ayar: string;
+  /** Bulunamazsa bot açar (yalnızca bota özgü yeni roller; sunucunun kendi rolleri açılmaz) */
+  readonly create?: boolean;
 }
 
-/** Roller açılmaz (kullanıcı 2026-10-04: "rolleri var, bir düzen hakim"): ya ayarlı, ya aynı adlı role bağlanır, ya eksik kalır. */
-export type RoleAction = { readonly type: "keep"; readonly id: string } | { readonly type: "adopt"; readonly id: string } | { readonly type: "missing" };
+/**
+ * Sunucunun rolleri açılmaz (kullanıcı 2026-10-04: "rolleri var, bir düzen hakim"): ya ayarlı, ya aynı adlı role bağlanır, ya eksik
+ * kalır. İstisna: `create` işaretli bota özgü rol (TYL HZ; kullanıcı 2026-10-08 "kurulum yapsın") bulunamazsa açılır.
+ */
+export type RoleAction =
+  | { readonly type: "keep"; readonly id: string }
+  | { readonly type: "adopt"; readonly id: string }
+  | { readonly type: "create" }
+  | { readonly type: "missing" };
 
 export interface PlannedChannel extends ChannelSpec {
   readonly action: Action;
@@ -137,7 +149,7 @@ export const ROLE_SPECS: readonly RoleSpec[] = [
   { key: "staffRoleId", name: "Yetkili", ayar: "/ayar yetkili-rol" },
   { key: "captainRoleId", name: "Kaptan", ayar: "/ayar kaptan-rol" },
   { key: "registeredRoleId", name: "Kayıtlı Oyuncu", ayar: "/ayar kayitli-rol" },
-  { key: "scrimRoleId", name: "TYL HZ", ayar: "/ayar hazirlik-rol" },
+  { key: "scrimRoleId", name: "TYL HZ", ayar: "/ayar hazirlik-rol", create: true },
 ];
 
 const guild = (key: GuildChannelKey): Binding => ({ kind: "guild", key });
@@ -206,6 +218,8 @@ const ALL_GUILD_CATEGORIES: readonly CategorySpec[] = [
     staffOnly: false,
     channels: [
       { name: "🤝・hazırlık・maçı", aliases: ["hazırlık maçları", "hazırlık"], topic: "Hazırlık maçı: Rakip Ara ile takım adını yaz, eşleşince alt başlıkta devam edin. Puan ve sonuç yok.", access: "threads", binding: guild("scrimChannelId"), panel: "hazirlikPanel" },
+      // Eşleşme yazısının düştüğü sohbet: sunucuda "sohbet" adlı kanal varsa ona bağlanılır ve izinlerine dokunulmaz; yoksa açılır.
+      { name: "💬・hazırlık・sohbet", aliases: ["sohbet", "genel sohbet", "chat"], topic: "Hazırlık maçı sohbeti: eşleşmeler buraya da yazılır (şifre yazılmaz).", access: "chat", binding: guild("scrimChatChannelId"), keepExistingPerms: true },
     ],
   },
 ];
@@ -338,12 +352,12 @@ export function buildPlan(input: PlanInput): Plan {
       usedRoles.add(match.id);
       return { ...spec, action: { type: "adopt", id: match.id } };
     }
-    return { ...spec, action: { type: "missing" } };
+    return { ...spec, action: { type: spec.create ? "create" : "missing" } };
   });
 
   const roleId = (key: RoleKey): string | null => {
     const a = roles.find((r) => r.key === key)!.action;
-    return a.type === "missing" ? null : a.id;
+    return a.type === "keep" || a.type === "adopt" ? a.id : null;
   };
   const targets: PermTargets | null = input.perm ? { ...input.perm, registeredRoleId: roleId("registeredRoleId"), staffRoleId: roleId("staffRoleId") } : null;
 
@@ -399,7 +413,8 @@ export function buildPlan(input: PlanInput): Plan {
       let permChanges: readonly OverwriteSpec[] = [];
       if (targets) {
         const desired = desiredOverwrites(cat.audience, ch.access, targets);
-        permChanges = action.type === "create" ? desired : missingOverwrites(desired, snapshot.channels.find((c) => c.id === action.id)?.overwrites ?? []);
+        if (action.type === "create") permChanges = desired;
+        else if (!ch.keepExistingPerms) permChanges = missingOverwrites(desired, snapshot.channels.find((c) => c.id === action.id)?.overwrites ?? []);
       }
       return { ...ch, action, postPanel, audience: cat.audience, permChanges };
     });
@@ -412,6 +427,7 @@ export function buildPlan(input: PlanInput): Plan {
 
 export interface PlanCounts {
   readonly missingRoles: number;
+  readonly createRoles: number;
   readonly adoptRoles: number;
   readonly createChannels: number;
   readonly adoptChannels: number;
@@ -428,6 +444,7 @@ export function countPlan(plan: Plan): PlanCounts {
   const chans = plan.categories.flatMap((c) => c.channels);
   return {
     missingRoles: plan.roles.filter((r) => r.action.type === "missing").length,
+    createRoles: plan.roles.filter((r) => r.action.type === "create").length,
     adoptRoles: plan.roles.filter((r) => r.action.type === "adopt").length,
     createChannels: chans.filter((c) => c.action.type === "create").length,
     adoptChannels: chans.filter((c) => c.action.type === "adopt").length,
@@ -442,5 +459,5 @@ export function countPlan(plan: Plan): PlanCounts {
 /** Yapılacak bir şey var mı (yeni rol/kanal, bağlanacak ayar ya da atılacak panel). */
 export function hasWork(plan: Plan): boolean {
   const n = countPlan(plan);
-  return n.adoptRoles + n.createChannels + n.adoptChannels + n.panels + n.permChannels + n.teamIcons > 0;
+  return n.adoptRoles + n.createRoles + n.createChannels + n.adoptChannels + n.panels + n.permChannels + n.teamIcons > 0;
 }
