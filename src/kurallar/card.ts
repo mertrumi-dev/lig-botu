@@ -217,7 +217,7 @@ function kadroEmbed(): EmbedBuilder {
     .addFields(
       {
         name: "🪪 Kayıt",
-        value: "Kayıt kanalındaki **Lige Kayıt Ol** → oyun içi isim, `#` ile başlayan oyun ID'si, mevki ve oyun içi profil ekran görüntüsü. Yetkili onaylayınca kayıtlı rolünü alırsın ve takma adın oyun içi ismin olur. Kayıt **kalıcıdır**, her sezon tekrar yapılmaz.",
+        value: "Ayrı kayıt yok: takım başvurusunda ya da transferde kaptan oyun içi ismini, `#ID`ni ve mevkini girer, veritabanına böyle eklenirsin; takma adın oyun içi ismin olur. Kayıt **kalıcıdır**, sonraki sezonlarda aynı kayıtla devam edilir.",
       },
       {
         name: "🔒 Kimlik",

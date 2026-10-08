@@ -19,12 +19,12 @@ export function openDatabase(dataDir: string): Database {
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 5000;");
 
-  runMigrations(db);
+  runMigrations(db, dataDir);
   log.info("Veritabanı açıldı", { path, schemaVersion: currentSchemaVersion(db) });
   return db;
 }
 
-function runMigrations(db: Database): void {
+function runMigrations(db: Database, dataDir: string): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       id         INTEGER PRIMARY KEY,
@@ -45,6 +45,7 @@ function runMigrations(db: Database): void {
     }
     previousId = migration.id;
     if (applied.has(migration.id)) continue;
+    if (migration.backupBefore) backupBeforeMigration(db, dataDir, migration.id);
 
     db.exec("BEGIN");
     try {
@@ -57,6 +58,16 @@ function runMigrations(db: Database): void {
       throw new Error(`Migration ${migration.id} (${migration.name}) başarısız: ${(err as Error).message}`);
     }
   }
+}
+
+/** Veri silen migration'dan önce tutarlı tam kopya (VACUUM INTO; WAL dahil). Boş veritabanında (yeni kurulum, test) atlanır. */
+function backupBeforeMigration(db: Database, dataDir: string, id: number): void {
+  const hasData = (db.prepare("SELECT EXISTS (SELECT 1 FROM players) OR EXISTS (SELECT 1 FROM team_applications) AS x").get() as { x: number }).x === 1;
+  if (!hasData) return;
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const path = join(dataDir, `lig.before-${id}-${stamp}.sqlite`);
+  db.exec(`VACUUM INTO '${path.replace(/'/g, "''")}'`);
+  log.info("Migration öncesi yedek alındı", { id, path });
 }
 
 export function currentSchemaVersion(db: Database): number {

@@ -6,7 +6,9 @@
 
 import { userMention, type ButtonInteraction, type MessageComponentInteraction, type ModalSubmitInteraction } from "discord.js";
 import { findLeagueById, findLeagueForTeam, type League } from "../../db/leagues.ts";
-import { findActiveByUser, type Player } from "../../db/players.ts";
+import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, insertApproved, type Player } from "../../db/players.ts";
+import { QUICK_PLACEHOLDER, parseQuickIdentity } from "../../kayit/quick.ts";
+import { welcomeAddedPlayer } from "../../kayit/welcome.ts";
 import { getCurrentSeason } from "../../db/seasons.ts";
 import { getGuildSettings } from "../../db/settings.ts";
 import { findActiveByPlayer, findApplicationById, getRoster, listApplications } from "../../db/teams.ts";
@@ -105,12 +107,58 @@ async function requireCaptainInLeague(interaction: Replyable, ctx: AppContext, l
   return cap;
 }
 
+/**
+ * Transfer formlarında oyuncu: veritabanındaysa o kayıt; yoksa formdaki "isim #ID mevki" satırıyla veritabanına eklenir
+ * (ayrı kayıt adımı yok, 2026-10-07) ve karşılanır (rol, takma ad, ID kartı, DM). Uyarılar `warnings`e eklenir.
+ */
+async function pickOrAddPlayer(
+  interaction: ModalSubmitInteraction<"cached">,
+  ctx: AppContext,
+  via: string,
+  warnings: string[],
+): Promise<{ player: Player } | { error: string }> {
+  const user = interaction.fields.getSelectedUsers(TRANSFER_FIELDS.player)?.first();
+  if (!user) return { error: "Oyuncu seçilmedi." };
+  const existing = findActiveByUser(ctx.db, interaction.guildId, user.id);
+  if (existing?.status === "approved") return { player: existing };
+  if (user.bot) return { error: "Bot transfer edilemez." };
+  const raw = interaction.fields.fields.has(TRANSFER_FIELDS.identity) ? interaction.fields.getTextInputValue(TRANSFER_FIELDS.identity).trim() : "";
+  if (!raw && !existing) {
+    return { error: `${userMention(user.id)} veritabanında yok. Formdaki **isim #ID** alanına oyun içi ismini ve ID'sini yaz (örnek: ${QUICK_PLACEHOLDER}).` };
+  }
+  let info = null;
+  if (!existing) {
+    const parsed = parseQuickIdentity(raw);
+    if (!parsed.ok) return { error: parsed.error };
+    const owner = findActiveByGameId(ctx.db, interaction.guildId, parsed.value.gameId);
+    if (owner) return { error: `${parsed.value.gameId} ID'si başka bir oyuncuda kayıtlı (${userMention(owner.discordUserId)}). Hata varsa yetkililere yaz.` };
+    info = parsed.value;
+  }
+  let player: Player;
+  try {
+    player = insertApproved(ctx.db, {
+      guildId: interaction.guildId,
+      discordUserId: user.id,
+      gameName: info?.gameName ?? existing!.gameName,
+      gameId: info?.gameId ?? existing!.gameId,
+      position: info?.position ?? existing?.position ?? null,
+      addedBy: interaction.user.id,
+    });
+  } catch (err) {
+    if (err instanceof DuplicateRegistrationError) return { error: "Oyuncu ya da ID az önce veritabanına eklendi; tekrar dene." };
+    throw err;
+  }
+  log.info("Oyuncu transferle veritabanına eklendi", { playerId: player.id, by: interaction.user.id });
+  warnings.push(...(await welcomeAddedPlayer(interaction.guild, ctx, player, via)));
+  return { player };
+}
+
 /** Formdaki kişi seçiciden onaylı kayıtlı oyuncu. */
 function selectedPlayer(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext): { player: Player } | { error: string } {
   const user = interaction.fields.getSelectedUsers(TRANSFER_FIELDS.player)?.first();
   if (!user) return { error: "Oyuncu seçilmedi." };
   const player = findActiveByUser(ctx.db, interaction.guildId, user.id);
-  if (!player || player.status !== "approved") return { error: `${userMention(user.id)} lige kayıtlı (onaylı) bir oyuncu değil.` };
+  if (!player || player.status !== "approved") return { error: `${userMention(user.id)} lig veritabanında yok.` };
   return { player };
 }
 
@@ -135,7 +183,8 @@ async function handleTransferForm(interaction: ModalSubmitInteraction<"cached">,
   if (!league) return;
   const cap = await requireCaptainInLeague(interaction, ctx, league);
   if (!cap) return;
-  const picked = selectedPlayer(interaction, ctx);
+  const addWarnings: string[] = [];
+  const picked = await pickOrAddPlayer(interaction, ctx, `**${teamLite(ctx, cap.teamId).name}** kaptanı transfer talebinde`, addWarnings);
   if ("error" in picked) return void (await fail(picked.error));
   const { player } = picked;
 
@@ -150,7 +199,7 @@ async function handleTransferForm(interaction: ModalSubmitInteraction<"cached">,
   const team = teamLite(ctx, cap.teamId);
   log.info("Transfer talebi", { transferId: transfer.id, leagueId: league.id, teamId: cap.teamId, playerId: player.id, by: interaction.user.id });
   const w = await postTransfer(ctx, interaction.guild, league, transfer);
-  await interaction.editReply({ embeds: [withWarnings(ui.success("Transfer talebi gönderildi", `${playerLabel(player)} → **${team.name}**. Yetkili onaylayınca kadroya girer ve takım rolü verilir; o zamana kadar **Transferi İptal Et** diyebilirsin.`), w ? [w] : [])] });
+  await interaction.editReply({ embeds: [withWarnings(ui.success("Transfer talebi gönderildi", `${playerLabel(player)} → **${team.name}**. Yetkili onaylayınca kadroya girer ve takım rolü verilir; o zamana kadar **Transferi İptal Et** diyebilirsin.`), [...new Set(addWarnings), ...(w ? [w] : [])])] });
   await audit(ctx, interaction.guild, { action: "Transfer talebi", actorId: interaction.user.id, lines: [`**Lig:** ${league.name}`, `**Oyuncu:** ${player.gameName}${player.gameId} → **${team.name}** (transfer #${transfer.id})`] });
 }
 
@@ -199,7 +248,7 @@ async function handleReleaseForm(interaction: ModalSubmitInteraction<"cached">, 
 async function selfReleaseContext(interaction: Replyable, ctx: AppContext, league: League): Promise<{ player: Player; teamId: number } | null> {
   const player = findActiveByUser(ctx.db, interaction.guildId, interaction.user.id);
   if (!player || player.status !== "approved") {
-    await respond(interaction, msg.error("Lige kayıtlı (onaylı) bir oyuncu değilsin.", "Kayıt yok"));
+    await respond(interaction, msg.error("Lig veritabanında yoksun.", "Kayıt yok"));
     return null;
   }
   const membership = findActiveByPlayer(ctx.db, league.seasonId, player.id);
@@ -335,7 +384,8 @@ async function handleForcedForm(interaction: ModalSubmitInteraction<"cached">, c
   if (!(await requireRosterPermission(interaction, ctx))) return;
   const season = getCurrentSeason(ctx.db, interaction.guildId);
   if (!season) return void (await fail("Henüz sezon yok."));
-  const picked = selectedPlayer(interaction, ctx);
+  const addWarnings: string[] = [];
+  const picked = await pickOrAddPlayer(interaction, ctx, "Yetkili zorunlu transferde", addWarnings);
   if ("error" in picked) return void (await fail(picked.error));
   const { player } = picked;
   const teamId = Number.parseInt(interaction.fields.getStringSelectValues(TRANSFER_FIELDS.team)[0] ?? "", 10);
@@ -366,7 +416,7 @@ async function handleForcedForm(interaction: ModalSubmitInteraction<"cached">, c
   const w2 = await postTransfer(ctx, interaction.guild, targetLeague, result.transfer, getRoster(ctx.db, target.id).length);
   if (w2) warnings.push(w2);
   const from = result.release ? ` (**${teamLite(ctx, result.release.teamId).name}** takımından zorunlu feshedildi)` : "";
-  await interaction.editReply({ embeds: [withWarnings(ui.success("Zorunlu transfer yapıldı", `${playerLabel(player)} → **${target.name}**${from}. Takım rolü verildi.`), warnings)] });
+  await interaction.editReply({ embeds: [withWarnings(ui.success("Zorunlu transfer yapıldı", `${playerLabel(player)} → **${target.name}**${from}. Takım rolü verildi.`), [...new Set(addWarnings), ...warnings])] });
   await audit(ctx, interaction.guild, {
     action: "Zorunlu transfer",
     actorId: interaction.user.id,

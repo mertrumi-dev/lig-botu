@@ -3,7 +3,7 @@
 // yetkililer içindir. Bütün cevaplar kişiye özel.
 // Ayrıntılı akış: src/elo/flow.ts; görünümler: src/elo/view.ts; kurallar: src/elo/rating.ts.
 
-import { userMention, type ButtonInteraction, type MessageComponentInteraction, type ModalSubmitInteraction } from "discord.js";
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, userMention, type ButtonInteraction, type MessageComponentInteraction, type ModalSubmitInteraction } from "discord.js";
 import {
   EloError,
   acceptParty,
@@ -50,6 +50,7 @@ import {
 import { penaltyPayload } from "../../elo/images.ts";
 import { ELO_RANKED_ACTIVE } from "../../elo/season.ts";
 import { BAN_OPTIONS, ELO_FIELDS, ELO_IDS, buildLeavePartyRow, buildLobbyModal, buildPenaltyModal, buildReportModal, buildResetConfirm, buildRushQueueMessage } from "../../elo/view.ts";
+import { SELF_REGISTERED, buildSelfRegisterModal, submitSelfRegister } from "../../kayit/selfRegister.ts";
 import { log } from "../../logger.ts";
 import { MEDIA_MAX_BYTES, isImageType, mediaExtension } from "../../mac/validation.ts";
 import { UploadError, saveUploadFromUrl } from "../../storage/uploads.ts";
@@ -63,7 +64,10 @@ export { ELO_IDS };
 type Replyable = MessageComponentInteraction<"cached"> | ModalSubmitInteraction<"cached">;
 type Payload = { embeds: import("discord.js").EmbedBuilder[]; components?: import("discord.js").ActionRowBuilder<import("discord.js").ButtonBuilder>[] };
 
-const NOT_REGISTERED = msg.error("ELO / Ranked için lige kayıtlı (onaylı) bir oyuncu olmalısın.", "Kayıt yok");
+const NOT_REGISTERED = {
+  ...msg.warning("Önce kaydol", "ELO / Ranked oynamak için kayıtlı olmalısın. Aşağıdaki **Kayıt Ol** butonuna bas, sonra tekrar dene."),
+  components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId("elo:kayit").setLabel("Kayıt Ol").setEmoji("🪪").setStyle(ButtonStyle.Primary))],
+};
 const STAFF_ONLY = msg.error("Bu işlem yetkililer içindir.", "Yetki yok");
 
 async function respond(interaction: Replyable, payload: Payload): Promise<void> {
@@ -75,13 +79,28 @@ function eloErrorText(err: unknown): string | null {
   return err instanceof EloError ? err.message : null;
 }
 
+/** Kayıtlı oyuncu; değilse kayıt penceresi açılır (buton) ya da Kayıt Ol butonu gösterilir. Kayıt olmadan ELO/Ranked oynanmaz. */
 async function requirePlayer(interaction: Replyable, ctx: AppContext): Promise<Player | null> {
   const p = findActiveByUser(ctx.db, interaction.guildId, interaction.user.id);
-  if (!p || p.status !== "approved") {
-    await respond(interaction, NOT_REGISTERED);
+  if (p?.status === "approved") return p;
+  if (interaction.isButton() && !interaction.deferred && !interaction.replied) {
+    await interaction.showModal(buildSelfRegisterModal("elo:kayitform"));
     return null;
   }
-  return p;
+  await respond(interaction, NOT_REGISTERED);
+  return null;
+}
+
+async function handleRegisterButton(interaction: ButtonInteraction<"cached">, ctx: AppContext): Promise<void> {
+  const p = findActiveByUser(ctx.db, interaction.guildId, interaction.user.id);
+  if (p?.status === "approved") return void (await respond(interaction, { embeds: [SELF_REGISTERED(p)] }));
+  await interaction.showModal(buildSelfRegisterModal("elo:kayitform"));
+}
+
+async function handleRegisterForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext): Promise<void> {
+  await interaction.deferReply(EPHEMERAL);
+  const p = await submitSelfRegister(interaction, ctx);
+  if (p) await interaction.editReply({ embeds: [SELF_REGISTERED(p)] });
 }
 
 async function requireStaff(interaction: Replyable, ctx: AppContext): Promise<boolean> {
@@ -101,6 +120,8 @@ export const eloHandler: ComponentHandler = {
       return void (await respond(interaction, msg.info("ELO ve Ranked bu sezon kapalı", "Rakip bulmak için hazırlık maçı kanalındaki **Rakip Ara** butonunu kullan.")));
     }
 
+    if (action === "kayit" && interaction.isButton()) return handleRegisterButton(interaction, ctx);
+    if (action === "kayitform" && interaction.isModalSubmit()) return handleRegisterForm(interaction, ctx);
     if (action === "gir" && interaction.isButton() && (a1 === "gk" || a1 === "fw")) return handleJoin(interaction, ctx, a1);
     if (action === "cik" && interaction.isButton()) return handleLeave(interaction, ctx);
     if (action === "sonuc" && interaction.isButton() && Number.isInteger(n1)) return handleReportButton(interaction, ctx, n1);
@@ -276,7 +297,7 @@ async function handleLobbyForm(interaction: ModalSubmitInteraction<"cached">, ct
     const users = [...(interaction.fields.getSelectedUsers(ELO_FIELDS.players)?.values() ?? [])];
     for (const u of users) {
       const q = findActiveByUser(ctx.db, interaction.guildId, u.id);
-      if (!q || q.status !== "approved") return void (await fail(`${userMention(u.id)} lige kayıtlı (onaylı) değil.`));
+      if (!q || q.status !== "approved") return void (await fail(`${userMention(u.id)} kayıtlı değil; önce ELO/Ranked panelindeki bir butona basıp kaydolmalı.`));
       invited.push(q.id);
     }
   }

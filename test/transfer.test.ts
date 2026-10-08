@@ -198,12 +198,12 @@ describe("transfer görünümleri (saf)", () => {
     assert.match(forced.embeds[0]!.toJSON().description ?? "", /Sebep: ticket/);
   });
 
-  it("zorunlu transfer formu: kişi seçici + takım listesi (en fazla 25) + sebep", () => {
+  it("zorunlu transfer formu: kişi seçici + yeni oyuncu isim/ID + takım listesi (en fazla 25) + sebep", () => {
     const teams = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: `T${i + 1}`, size: 4 }));
     const modal = buildForcedTransferModal(teams).toJSON();
     assert.equal(modal.custom_id, TRANSFER_IDS.forcedForm);
     const comps = modal.components as unknown as Array<{ component: { type: number; custom_id: string; options?: unknown[] } }>;
-    assert.deepEqual(comps.map((c) => [c.component.type, c.component.custom_id]), [[ComponentType.UserSelect, "oyuncu"], [ComponentType.StringSelect, "takim"], [ComponentType.TextInput, "sebep"]]);
-    assert.equal(comps[1]!.component.options!.length, 25);
+    assert.deepEqual(comps.map((c) => [c.component.type, c.component.custom_id]), [[ComponentType.UserSelect, "oyuncu"], [ComponentType.TextInput, "kimlik"], [ComponentType.StringSelect, "takim"], [ComponentType.TextInput, "sebep"]]);
+    assert.equal(comps[2]!.component.options!.length, 25);
   });
 });

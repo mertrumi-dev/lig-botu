@@ -18,6 +18,8 @@ export const TAKIM_IDS = {
   edit: "takim:edit",
   form: "takim:form",
   editForm: (appId: number) => `takim:editform:${appId}`,
+  ids: "takim:ids",
+  idsForm: "takim:idsform",
   approve: (appId: number) => `takim:approve:${appId}`,
   reject: (appId: number) => `takim:reject:${appId}`,
   rejectForm: (appId: number) => `takim:rejectform:${appId}`,

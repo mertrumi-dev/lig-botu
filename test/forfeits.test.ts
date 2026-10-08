@@ -109,6 +109,6 @@ describe("hükmen birikimi ve kaptanlık yasağı", () => {
     const r = resolveRoster(db, GUILD, season18, shape, null);
     assert.equal(r.ok, false);
     const errors = (r as { errors: string[] }).errors;
-    assert.deepEqual(errors, ["Lige kayıtlı değil: <@uyok>", "Kaydı henüz yetkili onayı bekliyor: <@upending>"]);
+    assert.deepEqual(errors, ["Veritabanında yok (önce takım başvurusu / transfer ya da Manuel Kayıt ile eklenmeli): <@uyok>", "Kaydı henüz yetkili onayı bekliyor: <@upending>"]);
   });
 });
