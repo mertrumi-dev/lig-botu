@@ -234,6 +234,14 @@ bot aynı anda yalnızca bir makinede çalışır.
   **Profillerde rekabet:** `/profil` başlığında en iyi puan, "⚡ Rekabet — Rush / Ranked" alanında oynanmış modlar (puan, seviye, sıra,
   G-M, en yüksek); `/takim` kadro bölümünde "⚡ Rush (ELO)" özeti (kadro ortalaması, en yüksek oyuncu).
 
+- **ELO / Ranked bu sezon KAPALI + yeni Hazırlık Maçı (kullanıcı kararı 2026-10-08):** `src/elo/season.ts` `ELO_RANKED_ACTIVE = false`
+  (kod/veri silinmedi): /elo /rank kaydedilmez, eski ELO/Ranked butonları "bu sezon kapalı" der (yalnızca yetkili İptal çalışır), ELO
+  döngüsü çalışmaz, yetkili paneli / Kanal Ayarla / kurulum / kural kartı / profil ELO göstermez. Yukarıdaki 4v4 "Hazırlık Maçı" lobisi
+  yerine **yeni sistem** (`src/hazirlik/`, `src/db/hazirlik.ts`, `components/hazirlik.ts` prefix `hz`, migration 37): lobi yok; hazırlık
+  kanalındaki panelde **Rakip Ara** → takım adı → arama mesajı (görsel, **TYL HZ** rolü etiketli — `/ayar hazirlik-rol`, panelde 🔔 al/bırak).
+  İkinci arayan en eski bekleyenle eşleşir (kişi ve takım adı başına tek arama, 60 dk sonra düşer) → hazırlık kanalına eşleşme görseli +
+  ondan alt başlık, sohbet kanalına yazı (Kanal Ayarla → Hazırlık Maçı: kanal + sohbet), iki tarafa DM. Oda `TYL HZ #N`, ilk arayan kurar;
+  **2 haneli şifre yalnızca DM'de** (DM kapalıysa konudaki Şifreyi Göster). Puan/sonuç yok; **Maç Bitti** (ya da 3 saat) → konu silinir.
 - **Sunucu kurulumu (kullanıcı isteği 2026-10-04; `src/kurulum/`, `/kurulum [lig]`):** sunucu sahibi / Yönetici. Önce önizleme
   (➕ açılacak · 🔗 bağlanacak · ✔️ zaten ayarlı · 🖼️ panel), **Onayla** ile: rol AÇMAZ (sunucuda var; ayar boşsa Yetkili/Kaptan/Kayıtlı Oyuncu adlı role bağlanır, yoksa uyarır), kanallar,
   bot ayarları, paneller (kural kartı, kayıt/takım afişi + paneli, yetkili paneli, ELO kuyruğu, Ranked paneli, liderlikler). Adlar TYL

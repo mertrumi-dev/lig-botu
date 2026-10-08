@@ -48,6 +48,7 @@ import {
   tryStartRush,
 } from "../../elo/flow.ts";
 import { penaltyPayload } from "../../elo/images.ts";
+import { ELO_RANKED_ACTIVE } from "../../elo/season.ts";
 import { BAN_OPTIONS, ELO_FIELDS, ELO_IDS, buildLeavePartyRow, buildLobbyModal, buildPenaltyModal, buildReportModal, buildResetConfirm, buildRushQueueMessage } from "../../elo/view.ts";
 import { log } from "../../logger.ts";
 import { MEDIA_MAX_BYTES, isImageType, mediaExtension } from "../../mac/validation.ts";
@@ -94,6 +95,11 @@ export const eloHandler: ComponentHandler = {
   async execute(interaction, ctx) {
     const [, action, a1, a2] = interaction.customId.split(":");
     const n1 = a1 ? Number.parseInt(a1, 10) : Number.NaN;
+
+    // Bu sezon kapalı (2026-10-08): eski panellerdeki butonlar çalışmaz; yalnızca yetkili açık kalmış bir maçı iptal edebilir.
+    if (!ELO_RANKED_ACTIVE && action !== "iptal") {
+      return void (await respond(interaction, msg.info("ELO ve Ranked bu sezon kapalı", "Rakip bulmak için hazırlık maçı kanalındaki **Rakip Ara** butonunu kullan.")));
+    }
 
     if (action === "gir" && interaction.isButton() && (a1 === "gk" || a1 === "fw")) return handleJoin(interaction, ctx, a1);
     if (action === "cik" && interaction.isButton()) return handleLeave(interaction, ctx);

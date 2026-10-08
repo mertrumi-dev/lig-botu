@@ -17,6 +17,7 @@ import { getGuildSettings } from "../db/settings.ts";
 import { findApplicationById, getRoster } from "../db/teams.ts";
 import type { AppContext } from "../discord/types.ts";
 import { finalizeAndAnnounce, postLobbyCard, postReportCard, profileView, refreshLobbyCard, refreshReportCard, refreshRushQueue, shouldAutoFinalize, tryMatchParties, tryStartRush } from "../elo/flow.ts";
+import { ELO_RANKED_ACTIVE } from "../elo/season.ts";
 import { profilePayload } from "../elo/images.ts";
 import { MODES, RUSH_GOALKEEPERS, RUSH_SIZE, type EloMode } from "../elo/rating.ts";
 import { playerOfWeek } from "../istatistik/rank.ts";
@@ -516,7 +517,8 @@ async function arenaStep(ctx: AppContext, guild: Guild, o: { finishOnly?: boolea
   const rushOn = Boolean(settings.eloQueueChannelId && settings.eloMatchChannelId);
   const rankedOn = Boolean(settings.rankedChannelId && settings.rankedMatchChannelId);
   const scrimOn = Boolean(settings.scrimChannelId);
-  if (!rushOn && !rankedOn && !scrimOn) return false;
+  // ELO ve Ranked bu sezon kapalı (2026-10-08): demo arena adımı (Rush kuyruğu, eski 4v4 lobileri) yapılmaz.
+  if (!ELO_RANKED_ACTIVE || (!rushOn && !rankedOn && !scrimOn)) return false;
 
   // 1) Açık maç: sonuç bildirilir → rakipler onaylar → kesinleşir
   const m = openDemoMatch(ctx, guild.id);

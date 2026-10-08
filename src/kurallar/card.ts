@@ -25,6 +25,8 @@ import {
   START_RATING,
   durationText,
 } from "../elo/rating.ts";
+import { ELO_RANKED_ACTIVE } from "../elo/season.ts";
+import { SEARCH_TTL_MIN } from "../hazirlik/view.ts";
 import { FORFEIT_ALERT_PER_HALF, FORFEIT_ALERT_PER_SEASON } from "../lig/forfeits.ts";
 import { TIEBREAK_NOTE } from "../lig/standings.ts";
 import { FORFEIT_RIGHTS_PER_HALF, FORFEIT_SCORE, POSTPONE_RIGHTS_PER_HALF } from "../lig/validation.ts";
@@ -332,6 +334,24 @@ function eloEmbed(): EmbedBuilder {
     );
 }
 
+/** ELO ve Ranked kapalıyken (2026-10-08) onların yerine: yeni Hazırlık Maçı (puansız rakip bulma). */
+function hazirlikEmbed(): EmbedBuilder {
+  return new EmbedBuilder()
+    .setColor(UI_COLORS.info)
+    .setTitle("🤝 Hazırlık Maçı")
+    .setDescription("Takımların birbirini denemesi için rakip bulma sistemi. **Puan ve sonuç yoktur**; ELO ve Ranked bu sezon kapalıdır.")
+    .addFields(
+      {
+        name: "🔎 Rakip arama",
+        value: `Hazırlık maçı kanalındaki **Rakip Ara** → takımının adını yaz. **TYL HZ** rolündekiler etiketlenir. Başka bir takım da arayınca eşleşirsiniz; eşleşmeyen arama **${SEARCH_TTL_MIN} dk** sonra düşer. Rolü paneldeki 🔔 butonuyla alıp bırakabilirsin.`,
+      },
+      {
+        name: "🏠 Eşleşince",
+        value: "Etiket hazırlık kanalına görselle, sohbete yazıyla ve **DM**'den gelir; alt başlık açılır. Oda **numaralıdır** (ör. **TYL HZ #12**), odayı ilk arayan kurar. **2 haneli şifre yalnızca DM'den** gelir (DM kapalıysa alt başlıktaki **Şifreyi Göster**); şifreyi sohbete yazmak yasaktır. Maç bitince **Maç Bitti**.",
+      },
+    );
+}
+
 function disiplinEmbed(): EmbedBuilder {
   return new EmbedBuilder()
     .setColor(UI_COLORS.error)
@@ -378,7 +398,7 @@ function disiplinEmbed(): EmbedBuilder {
 export function buildRulesPages(): EmbedBuilder[][] {
   return [
     [takvimEmbed(), saatEmbed(), sonucEmbed(), puanEmbed()],
-    [kadroEmbed(), oyunEmbed(), eloEmbed(), disiplinEmbed()],
+    [kadroEmbed(), oyunEmbed(), ELO_RANKED_ACTIVE ? eloEmbed() : hazirlikEmbed(), disiplinEmbed()],
   ];
 }
 

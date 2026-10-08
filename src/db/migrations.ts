@@ -873,4 +873,45 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE guild_settings ADD COLUMN scrim_message_id TEXT;
     `,
   },
+  {
+    id: 37,
+    name: "hazirlik_arama",
+    sql: `
+      -- Yeni Hazırlık Maçı (kullanıcı isteği 2026-10-08): lobi yok; takım adını yazan kişi rakip arar, ikinci arayanla eşleşir.
+      -- Puan / sonuç yok. Arama ve eşleşme kayıtları oyuncu kaydına bağlı değildir (Discord kullanıcısı + serbest takım adı).
+      -- 36 numara kayıt sıfırlama PR'ına ayrıldı; uygulayıcı id kümesine baktığı için sıra dışı uygulanması sorun değil.
+      CREATE TABLE scrim_searches (
+        id          INTEGER PRIMARY KEY,
+        guild_id    TEXT NOT NULL,
+        user_id     TEXT NOT NULL,
+        team_name   TEXT NOT NULL,
+        team_key    TEXT NOT NULL,
+        status      TEXT NOT NULL DEFAULT 'searching' CHECK (status IN ('searching', 'matched', 'cancelled', 'expired')),
+        message_id  TEXT,
+        match_id    INTEGER,
+        created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        ended_at    TEXT
+      );
+      -- Kişi başına ve takım adı başına tek açık arama.
+      CREATE UNIQUE INDEX scrim_searches_user_open ON scrim_searches (guild_id, user_id) WHERE status = 'searching';
+      CREATE UNIQUE INDEX scrim_searches_team_open ON scrim_searches (guild_id, team_key) WHERE status = 'searching';
+      CREATE TABLE scrim_matches (
+        id              INTEGER PRIMARY KEY,
+        guild_id        TEXT NOT NULL,
+        host_search_id  INTEGER NOT NULL REFERENCES scrim_searches (id),
+        guest_search_id INTEGER NOT NULL REFERENCES scrim_searches (id),
+        password        TEXT NOT NULL,
+        status          TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+        message_id      TEXT,
+        thread_id       TEXT,
+        created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        closed_at       TEXT,
+        closed_by       TEXT
+      );
+      -- Sohbet kanalı (eşleşme yazıyla duyurulur), TYL HZ rolü (arama başlayınca etiketlenir), yeni panelin mesajı.
+      ALTER TABLE guild_settings ADD COLUMN scrim_chat_channel_id TEXT;
+      ALTER TABLE guild_settings ADD COLUMN scrim_role_id TEXT;
+      ALTER TABLE guild_settings ADD COLUMN hz_panel_message_id TEXT;
+    `,
+  },
 ];

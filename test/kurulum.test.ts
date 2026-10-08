@@ -107,7 +107,10 @@ describe("kurulum planı", () => {
     assert.equal(n.createChannels, GUILD_CATEGORIES.flatMap((c) => c.channels).length);
     assert.equal(n.createCategories, GUILD_CATEGORIES.length);
     const panels = plan.categories.flatMap((c) => c.channels).filter((c) => c.postPanel).map((c) => c.panel);
-    assert.deepEqual(new Set(panels), new Set<PanelKind>(["kurallar", "kayit", "takim", "yetkili", "eloKuyruk", "eloLiderlik", "rankedPanel", "rankedLiderlik", "hazirlikPanel"]));
+    // ELO ve Ranked bu sezon kapalı: kategorileri ve panelleri kurulmaz; Hazırlık Maçı kendi kategorisinde.
+    assert.deepEqual(new Set(panels), new Set<PanelKind>(["kurallar", "kayit", "takim", "yetkili", "hazirlikPanel"]));
+    assert.ok(!plan.categories.some((c) => c.name === "⚛ | ELO" || c.name === "⚛ | Ranked"));
+    assert.ok(plan.roles.some((r) => r.key === "scrimRoleId" && r.name === "TYL HZ"), "TYL HZ rolü aranır (açılmaz)");
   });
 
   it("tekrar çalıştırılabilir: uygulandıktan sonra yapılacak bir şey kalmaz", () => {
@@ -172,15 +175,15 @@ describe("kurulum planı", () => {
     assert.equal(by("fixtureChannelId").action.type, "create");
   });
 
-  it("stored paneller (kural kartı, ELO, Ranked) yalnızca daha önce atılmamışsa atılır; diğer paneller yalnızca yeni kanala", () => {
-    const snap: GuildSnapshot = { roles: [], channels: [{ id: "Q", name: "elo-kuyruk", type: "text", parentId: null }, { id: "Y", name: "yetkili", type: "text", parentId: null }, { id: "P", name: "bot-paneli", type: "text", parentId: null }] };
+  it("stored paneller (kural kartı, hazırlık paneli) yalnızca daha önce atılmamışsa atılır; diğer paneller yalnızca yeni kanala", () => {
+    const snap: GuildSnapshot = { roles: [], channels: [{ id: "H", name: "hazırlık-maçı", type: "text", parentId: null }, { id: "Y", name: "yetkili", type: "text", parentId: null }, { id: "P", name: "bot-paneli", type: "text", parentId: null }] };
     const ids = emptyGuildIds();
-    ids.eloQueueChannelId = "Q";
+    ids.scrimChannelId = "H";
     ids.staffChannelId = "Y";
-    const plan = buildPlan(input({ snapshot: snap, guildChannelIds: ids, postedPanels: new Set(["eloLiderlik"]) }));
+    const plan = buildPlan(input({ snapshot: snap, guildChannelIds: ids, postedPanels: new Set(["kurallar"]) }));
     const all = plan.categories.flatMap((c) => c.channels);
-    assert.equal(all.find((c) => c.panel === "eloKuyruk")!.postPanel, true, "kuyruk mesajı hiç atılmamış");
-    assert.equal(all.find((c) => c.panel === "eloLiderlik")!.postPanel, false, "liderlik zaten atılmış");
+    assert.equal(all.find((c) => c.panel === "hazirlikPanel")!.postPanel, true, "hazırlık paneli hiç atılmamış");
+    assert.equal(all.find((c) => c.panel === "kurallar")!.postPanel, false, "kural kartı zaten atılmış");
     assert.equal(all.find((c) => c.panel === "yetkili")!.postPanel, false, "var olan yetkili kanalına panel tekrar atılmaz");
   });
 
@@ -259,9 +262,9 @@ describe("TYL sunucusunun gerçek düzeni (kullanıcının kanal listesi, 2026-1
     assert.ok(keys.every((k) => l(k).type === "adopt"), "Yüce Lig'de yeni kanal açılmaz");
   });
 
-  it("yalnızca ELO ve Ranked kanalları yeni açılır", () => {
+  it("yalnızca hazırlık maçı kanalı yeni açılır (ELO / Ranked bu sezon kapalı)", () => {
     const created = plan.categories.filter((c) => c.channels.some((ch) => ch.action.type === "create")).map((c) => c.name);
-    assert.deepEqual(created, ["⚛ | ELO", "⚛ | Ranked"]);
+    assert.deepEqual(created, ["⚛ | Hazırlık Maçı"]);
   });
 });
 

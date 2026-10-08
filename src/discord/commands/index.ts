@@ -15,8 +15,10 @@ import { kurulum } from "./kurulum.ts";
 import { panel } from "./panel.ts";
 import { profil } from "./profil.ts";
 import { takim } from "./takim.ts";
+import { ELO_RANKED_ACTIVE } from "../../elo/season.ts";
 
-export const slashCommands: readonly SlashCommand[] = [durum, ayar, panel, basvuru, gecmis, profil, kart, takim, degerler, elo, rank, demo, kurulum];
+// /elo ve /rank: ELO ve Ranked bu sezon kapalı (2026-10-08); kayıt edilmezler, Discord'dan kalkarlar.
+export const slashCommands: readonly SlashCommand[] = [durum, ayar, panel, basvuru, gecmis, profil, kart, takim, degerler, ...(ELO_RANKED_ACTIVE ? [elo, rank] : []), demo, kurulum];
 
 export function buildCommandMap(): ReadonlyMap<string, SlashCommand> {
   const map = new Map<string, SlashCommand>();

@@ -30,7 +30,9 @@ import { LIG_IDS } from "../lig/panel.ts";
 import { KUPA_IDS } from "../kupa/panel.ts";
 import { TRANSFER_IDS } from "../transfer/view.ts";
 import { ELO_IDS } from "../elo/view.ts";
-import { CHANNEL_GROUPS, channelSettingsOf, type ChannelGroup } from "./channels.ts";
+import { CHANNEL_GROUPS, channelSettingsOf, visibleChannelGroups, type ChannelGroup } from "./channels.ts";
+import { ELO_RANKED_ACTIVE } from "../elo/season.ts";
+import { HZ_IDS } from "../hazirlik/view.ts";
 import { PERMISSIONS, PERMISSION_KEYS } from "./permissions.ts";
 
 export const YETKILI_IDS = {
@@ -84,13 +86,20 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         `🏷️ **Takım Adı / Logo** — takımın adını ve/veya logosunu değiştirir; rol adı/ikonu güncellenir, onaylı takımda duyuru kanalına duyurulur *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         "🔑 **Yetki Yönet** — bir kişiye bot yetkilerini verir/alır *(yalnızca ana yönetici)*",
         "📋 **Yetkili Listesi** — kimde hangi yetki var *(yalnızca ana yönetici)*",
-        "📡 **Kanal Ayarla** — sunucu geneli kanallar: Genel (yetkili, log, ID, kurallar), ELO (kuyruk, maç, sonuç, liderlik) ve Ranked (lobi, maç, sonuç, liderlik) *(yalnızca ana yönetici)*. Maç, krallık, duyuru ve transfer kanalları her ligin kendi kartında (**Kanallar**).",
+        ELO_RANKED_ACTIVE
+          ? "📡 **Kanal Ayarla** — sunucu geneli kanallar: Genel (yetkili, log, ID, kurallar), ELO (kuyruk, maç, sonuç, liderlik), Ranked (lobi, maç, sonuç, liderlik) ve Hazırlık Maçı (kanal, sohbet) *(yalnızca ana yönetici)*. Maç, krallık, duyuru ve transfer kanalları her ligin kendi kartında (**Kanallar**)."
+          : "📡 **Kanal Ayarla** — sunucu geneli kanallar: Genel (yetkili, log, ID, kurallar) ve Hazırlık Maçı (kanal, sohbet) *(yalnızca ana yönetici)*. Maç, krallık, duyuru ve transfer kanalları her ligin kendi kartında (**Kanallar**).",
         "🏆 **Lig Ayarla** — lig oluştur, takımlarını düzenle, kanallarını ayarla, ligi başlat, kapat/arşivle *(yalnızca ana yönetici)*",
         "🏆 **Kupa Ayarla** — UCL / UEL / UKL: takımları (hangi ligden), grupları, gruptan çıkanları ve kupanın kanallarını ayarla, kura çek, başlat; maçlar ligdeki gibi kaptan bildirimiyle *(kurulum yalnızca ana yönetici)*",
         "📜 **Kural Kartı** — kurallar kanalındaki sabit kural kartını atar/yeniler *(yalnızca ana yönetici)*",
         `🛠️ **Zorunlu Transfer / Zorunlu Fesih** — sezon içinde de: oyuncuyu bir takıma zorla geçirir (takımı varsa önce feshedilir) ya da takımından çıkarır; transfer/fesih kanalına yansır *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
-        "⚡ **ELO:** **ELO Panellerini Kur** — ELO kuyruk mesajı ve ELO liderlik tablosu *(yalnızca ana yönetici)* · **ELO Ceza** — puan / kuyruk yasağı *(yetkili)* · **ELO Sezonunu Sıfırla** *(yalnızca ana yönetici)*",
-        "🎯 **Ranked (puan ELO ile ortak):** **Ranked Panellerini Kur** — lobi paneli ve Ranked liderlik tablosu *(yalnızca ana yönetici)* · **Ranked Ceza** — puan / lobi yasağı *(yetkili)* · **Ranked Sezonunu Sıfırla** *(yalnızca ana yönetici)*",
+        "🤝 **Hazırlık Panelini Kur** — hazırlık maçı kanalına Rakip Ara panelini atar/yeniler; TYL HZ rolü `/ayar hazirlik-rol` *(yalnızca ana yönetici)*",
+        ...(ELO_RANKED_ACTIVE
+          ? [
+              "⚡ **ELO:** **ELO Panellerini Kur** — ELO kuyruk mesajı ve ELO liderlik tablosu *(yalnızca ana yönetici)* · **ELO Ceza** — puan / kuyruk yasağı *(yetkili)* · **ELO Sezonunu Sıfırla** *(yalnızca ana yönetici)*",
+              "🎯 **Ranked (puan ELO ile ortak):** **Ranked Panellerini Kur** — lobi paneli ve Ranked liderlik tablosu *(yalnızca ana yönetici)* · **Ranked Ceza** — puan / lobi yasağı *(yetkili)* · **Ranked Sezonunu Sıfırla** *(yalnızca ana yönetici)*",
+            ]
+          : ["-# ELO ve Ranked bu sezon kapalı."]),
         "",
         "Yetkisi olmayan kişi butona bastığında **Yetki yok** görür.",
       ].join("\n"),
@@ -114,6 +123,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
     new ButtonBuilder().setCustomId(KAYIT_IDS.manual).setLabel("Manuel Kayıt").setEmoji("📝").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(TRANSFER_IDS.forced).setLabel("Zorunlu Transfer").setEmoji("🛠️").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(TRANSFER_IDS.forcedRelease).setLabel("Zorunlu Fesih").setEmoji("📤").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(HZ_IDS.setup).setLabel("Hazırlık Panelini Kur").setEmoji("🤝").setStyle(ButtonStyle.Secondary),
   );
   const elo = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(ELO_IDS.setup("elo")).setLabel("ELO Panellerini Kur").setEmoji("⚡").setStyle(ButtonStyle.Primary),
@@ -126,7 +136,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
     new ButtonBuilder().setCustomId(ELO_IDS.penalty("ranked")).setLabel("Ranked Ceza").setEmoji("⚠️").setStyle(ButtonStyle.Danger),
     new ButtonBuilder().setCustomId(ELO_IDS.reset("ranked")).setLabel("Ranked Sezonunu Sıfırla").setEmoji("🔄").setStyle(ButtonStyle.Secondary),
   );
-  return { embeds: [embed], components: [actions, admin, transfer, elo, ranked] };
+  return { embeds: [embed], components: ELO_RANKED_ACTIVE ? [actions, admin, transfer, elo, ranked] : [actions, admin, transfer] };
 }
 
 /** Oyuncu isim/ID/mevki formu: oyuncu seç; alanlar isteğe bağlı (boş bırakılan değişmez, en az biri dolu olmalı). */
@@ -288,7 +298,7 @@ export function buildTeamIdentityModal(app: TeamApplication): ModalBuilder {
 
 /** Kanal Ayarla: önce grup seçilir (bir form en fazla 5 alan alır). */
 export function buildChannelGroupChooser(): { embeds: EmbedBuilder[]; components: ActionRowBuilder<ButtonBuilder>[] } {
-  const groups = Object.entries(CHANNEL_GROUPS) as Array<[ChannelGroup, { label: string; description: string }]>;
+  const groups = visibleChannelGroups().map((g) => [g, CHANNEL_GROUPS[g]] as [ChannelGroup, { label: string; description: string }]);
   const embed = new EmbedBuilder()
     .setColor(PANEL_COLOR)
     .setTitle("📡 Kanal Ayarla")

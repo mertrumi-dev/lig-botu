@@ -12,6 +12,7 @@ import { brandLogo, loadImageCached, teamLogo } from "../gorsel/tyl.ts";
 import { POSITIONS } from "../kayit/positions.ts";
 import { formatTime } from "../saat/time.ts";
 import type { PlayerProfile, ResultLetter, TeamMatchLine, TeamProfile } from "./data.ts";
+import { ELO_RANKED_ACTIVE } from "../elo/season.ts";
 
 // ---------------------------------------------------------------- Stil
 
@@ -452,7 +453,7 @@ export async function renderPlayerProfileImage(input: PlayerImageInput): Promise
   const pos = p.player.position ? POSITIONS[p.player.position].label : "Mevki yok";
   const team = cur?.team?.name ?? "Takımsız";
   const role = cur?.team && cur.team.role !== "player" ? `${cur.team.role.toUpperCase()} Kaptan` : null;
-  const topElo = p.elo[0] && p.elo[0].matches > 0 ? p.elo[0] : undefined;
+  const topElo = ELO_RANKED_ACTIVE && p.elo[0] && p.elo[0].matches > 0 ? p.elo[0] : undefined;
   y = await headerCard(ctx, y, {
     image: input.avatarPath,
     imageName: p.player.gameName,
@@ -497,9 +498,11 @@ export async function renderPlayerProfileImage(input: PlayerImageInput): Promise
     y += 20;
   }
 
-  // Rekabet (ELO / Ranked)
-  y = await box(ctx, PAD, y, INNER, "Rekabet — ELO / Ranked", (top) => eloSection(ctx, PAD + 20, top, INNER - 40, p.elo), "seviye Lv1–Lv10 · herkes 1000 puanla başlar");
-  y += 20;
+  // Rekabet (ELO / Ranked) — bu sezon kapalı (2026-10-08), kutu çizilmez
+  if (ELO_RANKED_ACTIVE) {
+    y = await box(ctx, PAD, y, INNER, "Rekabet — ELO / Ranked", (top) => eloSection(ctx, PAD + 20, top, INNER - 40, p.elo), "seviye Lv1–Lv10 · herkes 1000 puanla başlar");
+    y += 20;
+  }
 
   // İstatistik — sezon bazında
   y = await box(ctx, PAD, y, INNER, "İstatistik — Sezon Bazında", (top) =>
@@ -690,7 +693,7 @@ export async function renderTeamProfileImage(input: TeamImageInput): Promise<Buf
   y = await box(ctx, PAD, y, INNER, t.season ? `Kadro — ${t.season.number}. Sezon` : "Kadro", (top) =>
     table(
       ctx, PAD + 20, top, INNER - 40,
-      [{ label: "Poz", flex: 0.7, align: "center" }, { label: "Oyuncu", flex: 2.6 }, { label: "Maç", flex: 0.7, align: "center" }, { label: "Gol", flex: 0.7, align: "center" }, { label: "Asist", flex: 0.7, align: "center" }, { label: "CS", flex: 0.7, align: "center" }, { label: "Değer", flex: 1.2, align: "right" }, { label: "ELO", flex: 1.1, align: "center" }],
+      [{ label: "Poz", flex: 0.7, align: "center" }, { label: "Oyuncu", flex: 2.6 }, { label: "Maç", flex: 0.7, align: "center" }, { label: "Gol", flex: 0.7, align: "center" }, { label: "Asist", flex: 0.7, align: "center" }, { label: "CS", flex: 0.7, align: "center" }, { label: "Değer", flex: 1.2, align: "right" }, ...(ELO_RANKED_ACTIVE ? [{ label: "ELO", flex: 1.1, align: "center" as const }] : [])],
       t.roster.map((r) => [
         r.position ? { text: POSITIONS[r.position].short, bold: true, color: K.red } : "—",
         { text: `${r.player.gameName}${r.player.role !== "player" ? ` (${r.player.role.toUpperCase()})` : ""}`, bold: true },
@@ -699,11 +702,11 @@ export async function renderTeamProfileImage(input: TeamImageInput): Promise<Buf
         String(r.assists),
         String(r.cleanSheets),
         formatValue(r.value),
-        r.rush.matches > 0 ? { text: `${r.rush.rating} · Lv${levelFor(r.rush.rating)}`, bold: true } : { text: "—", color: K.sub },
+        ...(ELO_RANKED_ACTIVE ? [r.rush.matches > 0 ? { text: `${r.rush.rating} · Lv${levelFor(r.rush.rating)}`, bold: true } : { text: "—", color: K.sub }] : []),
       ]),
       "Kadro boş.",
     ),
-    "ELO: ortak puan (ELO = Ranked) · seviye",
+    ELO_RANKED_ACTIVE ? "ELO: ortak puan (ELO = Ranked) · seviye" : undefined,
   );
   y += 20;
 
