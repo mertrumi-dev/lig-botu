@@ -1,6 +1,6 @@
 // Discord istemcisi ve bağlantı yaşam döngüsü logları.
 // Intent: "Guilds"; butonlar, formlar, rol/nickname işlemleri bununla çalışır. "GuildMembers" (ayrıcalıklı) yalnızca
-// geliştirici panelinde açıksa eklenir: herkese otomatik oyuncu rolü (kayit/autorole.ts) için gerekir.
+// sıfırlama sonrası kayıtlı rol temizliği beklerken ve geliştirici panelinde açıksa eklenir (kayit/autorole.ts).
 
 import { Client, Events, GatewayIntentBits } from "discord.js";
 import { log } from "../logger.ts";

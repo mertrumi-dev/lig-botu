@@ -886,6 +886,13 @@ export const migrations: readonly Migration[] = [
       -- saat ayarlama, itiraz, hak kullanımı cascade), transfer/fesih, kupalar, ELO/Ranked, kimlik talepleri, demo.
       -- Kalanlar: sunucu ayarları (roller, kanallar, paneller), yetkiler, sezonlar ve bitmemiş ligler (kanal ayarlarıyla;
       -- takımsız 'waiting' durumuna döner, Lig Ayarla'dan takımları yeniden seçilir). Bitmiş ligler (arşiv) silinir.
+      -- Kayıtlı oyuncu rolü artık "veritabanında" demek (kullanıcı kararı 2026-10-08): sıfırlamadan sonra bot açılışta
+      -- rolü veritabanında olmayan herkesten alır (kayit/autorole.ts). Yalnızca silinecek veri varsa iş kuyruğa girer.
+      CREATE TABLE maintenance_tasks (
+        name       TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+      INSERT INTO maintenance_tasks (name) SELECT 'kayitli_rol_temizle' WHERE EXISTS (SELECT 1 FROM players);
       DELETE FROM cups;
       DELETE FROM matches;
       DELETE FROM league_teams;

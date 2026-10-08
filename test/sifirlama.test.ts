@@ -11,6 +11,7 @@ import { createLeague, findLeagueById, getLeagueTeamIds, startLeague } from "../
 import { insertApproved } from "../src/db/players.ts";
 import { getOrCreateSeason } from "../src/db/seasons.ts";
 import { approveApplication, createApplication } from "../src/db/teams.ts";
+import { roleResetPending } from "../src/kayit/autorole.ts";
 import { generateDoubleRoundRobin } from "../src/lig/fixture.ts";
 import { setLevel } from "../src/logger.ts";
 
@@ -44,6 +45,7 @@ describe("oyuncu veritabanı sıfırlama (migration 36)", () => {
 
       // Migration 36'yı canlıdaki gibi verinin üstünde yeniden çalıştır.
       db.prepare("DELETE FROM schema_migrations WHERE id = 36").run();
+      db.exec("DROP TABLE maintenance_tasks"); // ilk açılışta (boş veride) oluşmuştu; canlıda migration yalnızca bir kez çalışır
       db.close();
       db = openDatabase(dir);
 
@@ -55,6 +57,7 @@ describe("oyuncu veritabanı sıfırlama (migration 36)", () => {
       assert.equal(after.fixtureChannelId, "cf");
       assert.equal(after.lastPostedRound, 0);
       assert.equal(count(db, "seasons"), 1);
+      assert.equal(roleResetPending(db), true, "rol temizliği açılışta çalışmak üzere bekliyor");
       db.close();
 
       const backups = readdirSync(dir).filter((f) => f.startsWith("lig.before-36-"));
@@ -70,7 +73,9 @@ describe("oyuncu veritabanı sıfırlama (migration 36)", () => {
   it("boş (yeni) veritabanında yedek dosyası oluşturmaz", () => {
     const dir = mkdtempSync(join(tmpdir(), "sifirlama-bos-"));
     try {
-      openDatabase(dir).close();
+      const db = openDatabase(dir);
+      assert.equal(roleResetPending(db), false, "yeni kurulumda rol temizliği yok");
+      db.close();
       assert.deepEqual(readdirSync(dir).filter((f) => f.startsWith("lig.before-")), []);
     } finally {
       rmSync(dir, { recursive: true, force: true });
