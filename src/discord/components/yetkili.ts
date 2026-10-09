@@ -34,7 +34,8 @@ import { imageExtension } from "../../kayit/validation.ts";
 import { logoFile, postAnnouncement, teamRenamedPayload } from "../../lig/announce.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { buildTeamStaffEmbed, type TeamDecisionInfo } from "../../takim/staffMessage.ts";
-import { LOGO_MAX_BYTES, teamNameKey, validateLogo, validateTeamName } from "../../takim/validation.ts";
+import { shrinkLogo } from "../../takim/logo.ts";
+import { LOGO_UPLOAD_MAX_BYTES, teamNameKey, validateLogo, validateTeamName } from "../../takim/validation.ts";
 import { upsertIdCard } from "../../kayit/idCard.ts";
 import { validateGameId, validateGameName } from "../../kayit/validation.ts";
 import { log } from "../../logger.ts";
@@ -542,7 +543,8 @@ async function handleTeamIdentityForm(interaction: ModalSubmitInteraction<"cache
   if (logoAttachment) {
     const fileName = `${app.seasonId}-yetkili-${app.id}-${Date.now()}.${imageExtension(logoAttachment.contentType!)}`;
     try {
-      newLogo = await saveUploadFromUrl(ctx.config.dataDir, "teams", fileName, logoAttachment.url, LOGO_MAX_BYTES);
+      newLogo = await saveUploadFromUrl(ctx.config.dataDir, "teams", fileName, logoAttachment.url, LOGO_UPLOAD_MAX_BYTES);
+      await shrinkLogo(newLogo.absolutePath);
     } catch (err) {
       if (err instanceof UploadError) return void (await fail(err.message));
       throw err;

@@ -48,7 +48,7 @@ bunlar sistem ayarı değiştirmeden çalışır. Sunucu değiştirildiğinde (`
 - **Oyuncu kaydı:** buton → form (isim, `#ID`, mevki GK/DEF/OS/FW, profil resmi) → yetkili kanalı → Onayla (kayıtlı rolü + takma ad =
   oyun içi isim + ID kanalına profil resmi/isim/ID/mevki kartı) / Reddet (sebep DM). Mevki yetkili panelinden de güncellenir.
 - **Takım başvurusu:** başvurular açıkken C1/C2 kaptan tek formla (ad, logo, C1, C2, 2-5 oyuncu) başvurur ve düzenleyebilir;
-  herkes kayıtlı olmalı, bir oyuncu bir takımda. Logo PNG/JPG ve en fazla 256 KB (Discord rol ikonu sınırı).
+  herkes kayıtlı olmalı, bir oyuncu bir takımda. Logo PNG/JPG; 256 KB'tan (Discord rol ikonu sınırı) büyükse bot kaydederken küçültür (en fazla 10 MB yüklenir).
   Kapanışta yetkili onayı; onayda takım adında rol oluşturulur, logo rol ikonu yapılır (sunucu Boost 2+ ise; değilse rol
   logosuz kalır ve uyarı düşer), rol kadroya verilir, C1/C2'ye `/ayar kaptan-rol` ile ayarlanan kaptan rolü verilir.
 - **Denetim kaydı:** yetkililerin bir şeyi değiştiren her işlemi (onay/red, başvuru aç/kapat, ayar, panel, yetki) **Kanal Ayarla** ile

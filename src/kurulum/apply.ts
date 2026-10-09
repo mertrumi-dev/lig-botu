@@ -207,7 +207,7 @@ function bannerFor(kind: PanelKind, seasonNumber: number | null): { title: strin
       ...(seasonNumber !== null ? { chip: `${seasonNumber}. SEZON` } : {}),
       lines: [
         "Başvuruyu C1 ya da C2 kaptan gönderir",
-        "Takım adı, logo (PNG / JPG, en fazla 256 KB) ve kadro tek formda",
+        "Takım adı, logo (PNG / JPG; büyükse bot küçültür) ve kadro tek formda",
         `Kadro: C1 + C2 + ${TEAM_SIZE_MIN - 2}-${TEAM_SIZE_MAX - 2} oyuncu, herkes lige kayıtlı olmalı`,
         "Bir oyuncu sezonda yalnızca bir takımda oynar",
         "Başvurular kapanınca yetkililer onaylar, takım rolü verilir",

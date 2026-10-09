@@ -25,7 +25,7 @@ import type { RosterEntry, TeamApplication, TeamStatus } from "../db/teams.ts";
 import { POSITIONS, POSITION_KEYS } from "../kayit/positions.ts";
 import { KAYIT_IDS } from "../kayit/staffMessage.ts";
 import { GAME_NAME_MAX } from "../kayit/validation.ts";
-import { LOGO_MAX_BYTES, PLAYERS_MAX, PLAYERS_MIN, TEAM_NAME_MAX, TEAM_NAME_MIN } from "../takim/validation.ts";
+import { PLAYERS_MAX, PLAYERS_MIN, TEAM_NAME_MAX, TEAM_NAME_MIN } from "../takim/validation.ts";
 import { LIG_IDS } from "../lig/panel.ts";
 import { KUPA_IDS } from "../kupa/panel.ts";
 import { TRANSFER_IDS } from "../transfer/view.ts";
@@ -297,7 +297,7 @@ export function buildTeamIdentityModal(app: TeamApplication): ModalBuilder {
         .setTextInputComponent(new TextInputBuilder().setCustomId(YETKILI_FIELDS.teamName).setStyle(TextInputStyle.Short).setMinLength(TEAM_NAME_MIN).setMaxLength(TEAM_NAME_MAX).setValue(app.name).setRequired(true)),
       new LabelBuilder()
         .setLabel("Yeni logo (isteğe bağlı)")
-        .setDescription(`Boş bırakırsan mevcut logo kalır. PNG/JPG, en fazla ${LOGO_MAX_BYTES / 1024} KB; rol ikonu ve sonuç emojisi yenilenir.`)
+        .setDescription("Boşsa mevcut logo kalır. PNG/JPG; büyükse bot küçültür. Rol ikonu ve emoji yenilenir.")
         .setFileUploadComponent(new FileUploadBuilder().setCustomId(YETKILI_FIELDS.teamLogo).setMinValues(0).setMaxValues(1).setRequired(false)),
     );
 }

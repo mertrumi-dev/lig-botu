@@ -58,7 +58,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   **Manuel kayıt (2026-10-04):** formu gönderemeyen oyuncu (dosya alanını göstermeyen eski Discord uygulaması) profil ekran görüntüsünü
   yetkiliye iletir; yetkili paneli → **Manuel Kayıt** (yetki `oyuncu-duzenle`; üye, isim, ID, mevki, ekran görüntüsü) → kayıt doğrudan onaylı
   (rol, takma ad, ID kartı, yetkili kanalına onaylı kart). Kayıt formundaki dosya alanı Discord'da isteğe bağlı, eksikse bot reddeder.
-- Takım başvurusu: tek form (ad, logo PNG/JPG ≤256 KB, C1, C2, 2-5 oyuncu); gönderen kaptan olmalı; herkes onaylı kayıtlı; oyuncu
+- Takım başvurusu: tek form (ad, logo PNG/JPG — 256 KB'ı aşarsa bot küçültür, `takim/logo.ts`, kullanıcı isteği 2026-10-09; yükleme ≤ 10 MB, C1, C2, 2-5 oyuncu); gönderen kaptan olmalı; herkes onaylı kayıtlı; oyuncu
   sezonda tek takımda. Kapanışta toplu onay; onayda takım rolü (logo rol ikonu — sunucu Boost 2+ ise), rol kadroya, kaptan rolü C1/C2'ye.
   Logo alanı Discord'da isteğe bağlı (dosya alanını göstermeyen eski uygulamalar formu takmasın, 2026-10-06); yeni başvuruda eksikse bot reddeder.
 - Yetki: kişiye verilir. Ana yönetici = sunucu sahibi + `/ayar ana-yonetici`. **İlk ana yöneticiyi** (kullanıcı kararı 2026-09-26: lig
