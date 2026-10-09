@@ -34,6 +34,7 @@ import { CHANNEL_GROUPS, channelSettingsOf, visibleChannelGroups, type ChannelGr
 import { ELO_RANKED_ACTIVE } from "../elo/season.ts";
 import { HZ_IDS } from "../hazirlik/view.ts";
 import { TV_IDS } from "../turnuva/view.ts";
+import { KAYITSIL_IDS } from "../discord/components/kayitsil.ts";
 import { PERMISSIONS, PERMISSION_KEYS } from "./permissions.ts";
 
 export const YETKILI_IDS = {
@@ -82,6 +83,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         "Bot üzerindeki yetkili işlemleri buradan yapılır. Her işlem log kanalına kaydedilir.",
         "",
         `📝 **Manuel Kayıt** — formu gönderemeyen oyuncuyu (profil ekran görüntüsünü size iletir) doğrudan onaylı kaydeder; rol, takma ad ve ID kartı verilir *(yetki: ${PERMISSIONS["oyuncu-duzenle"].label})*`,
+        `🗑️ **Kayıt Sil** — oyuncuyu veritabanından çıkarır (rol ve ID kartı kalkar, eski istatistikler durur); takımdaki oyuncu önce feshedilir *(yetki: ${PERMISSIONS["oyuncu-duzenle"].label})*`,
         `🪪 **Oyuncu İsim/ID Güncelle** — onaylı oyuncunun oyun içi ismini/ID'sini/mevkisini ve takma adını değiştirir *(yetki: ${PERMISSIONS["oyuncu-duzenle"].label})*`,
         `👥 **Takım Kadrosu Düzenle** — mevcut sezondaki bir takımın C1/C2/oyuncularını değiştirir *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
         `🏷️ **Takım Adı / Logo** — takımın adını ve/veya logosunu değiştirir; rol adı/ikonu güncellenir, onaylı takımda duyuru kanalına duyurulur *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
@@ -120,6 +122,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
     new ButtonBuilder().setCustomId(YETKILI_IDS.list).setLabel("Yetkili Listesi").setEmoji("📋").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(YETKILI_IDS.channels).setLabel("Kanal Ayarla").setEmoji("📡").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(YETKILI_IDS.rules).setLabel("Kural Kartı").setEmoji("📜").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(KAYITSIL_IDS.open).setLabel("Kayıt Sil").setEmoji("🗑️").setStyle(ButtonStyle.Danger),
   );
   const transfer = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(KAYIT_IDS.manual).setLabel("Manuel Kayıt").setEmoji("📝").setStyle(ButtonStyle.Primary),
