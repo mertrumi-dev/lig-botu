@@ -52,14 +52,15 @@ export function everyoneLast(changes: readonly OverwriteSpec[], everyoneId: stri
 
 /** Kanalın olması gereken izinleri. (saf) */
 export function desiredOverwrites(audience: Audience, access: Access, t: PermTargets): OverwriteSpec[] {
-  const threads: readonly PermName[] = access === "threads" ? ["SendMessagesInThreads"] : [];
+  const threads: readonly PermName[] = access === "threads" ? ["SendMessagesInThreads"] : access === "chat" ? ["SendMessages", "SendMessagesInThreads"] : [];
+  const noPosting = access === "chat" ? [] : NO_POSTING;
   const list: OverwriteSpec[] = [];
   const restricted = audience === "staff" || (audience === "registered" && t.registeredRoleId !== null);
   if (audience === "staff") list.push({ id: t.everyoneId, type: "role", allow: [], deny: ["ViewChannel"] });
   else if (restricted) {
     list.push({ id: t.everyoneId, type: "role", allow: [], deny: ["ViewChannel"] });
-    list.push({ id: t.registeredRoleId!, type: "role", allow: ["ViewChannel", "ReadMessageHistory", ...threads], deny: NO_POSTING });
-  } else list.push({ id: t.everyoneId, type: "role", allow: threads, deny: NO_POSTING });
+    list.push({ id: t.registeredRoleId!, type: "role", allow: ["ViewChannel", "ReadMessageHistory", ...threads], deny: noPosting });
+  } else list.push({ id: t.everyoneId, type: "role", allow: threads, deny: noPosting });
   if (t.staffRoleId) list.push({ id: t.staffRoleId, type: "role", allow: ["ViewChannel", "SendMessages", "ReadMessageHistory", "EmbedLinks", "AttachFiles"], deny: [] });
   if (!t.botIsAdmin) list.push({ id: t.botId, type: "member", allow: BOT, deny: [] });
   const own = (names: readonly PermName[]) => (t.botPerms === "all" ? names : names.filter((n) => (t.botPerms as ReadonlySet<PermName>).has(n)));

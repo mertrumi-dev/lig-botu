@@ -249,7 +249,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   ondan alt başlık, sohbet kanalına yazı (Kanal Ayarla → Hazırlık Maçı: kanal + sohbet), iki tarafa DM. Oda `TYL HZ #N`, ilk arayan kurar;
   **2 haneli şifre yalnızca DM'de** (DM kapalıysa konudaki Şifreyi Göster). Puan/sonuç yok; **Maç Bitti** (ya da 3 saat) → konu silinir.
 - **Sunucu kurulumu (kullanıcı isteği 2026-10-04; `src/kurulum/`, `/kurulum [lig]`):** sunucu sahibi / Yönetici. Önce önizleme
-  (➕ açılacak · 🔗 bağlanacak · ✔️ zaten ayarlı · 🖼️ panel), **Onayla** ile: rol AÇMAZ (sunucuda var; ayar boşsa Yetkili/Kaptan/Kayıtlı Oyuncu adlı role bağlanır, yoksa uyarır), kanallar,
+  (➕ açılacak · 🔗 bağlanacak · ✔️ zaten ayarlı · 🖼️ panel), **Onayla** ile: sunucu rolünü AÇMAZ (sunucuda var; ayar boşsa Yetkili/Kaptan/Kayıtlı Oyuncu adlı role bağlanır, yoksa uyarır; tek istisna bota özgü **TYL HZ** — yoksa açılır, 2026-10-08), kanallar,
   bot ayarları, paneller (kural kartı, kayıt/takım afişi + paneli, yetkili paneli, ELO kuyruğu, Ranked paneli, liderlikler). Adlar TYL
   sunucusunun düzeninde (kategori "⚛ | Ad", kanal "emoji・kelime・kelime"; kullanıcının kanal listesi): ⚛ | Önemli, Başvuru, Üst Yetkili
   (gizli), ELO, Ranked; her bitmemiş lig/kupa "⚛ | <ad>". Hiçbir şey silinmez/değiştirilmez; ayarda olmayan ama aynı adlı (emoji/ayraç
@@ -262,7 +262,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   hedeflerinin yalnızca bu bitleri eksikse yazılır (`permissionOverwrites.edit`); önizlemede 🔒. Kayıtlı Oyuncu rolü yoksa gizlenmez.
   **Takım rolü logoları (kullanıcı isteği 2026-10-05, sunucu Boost'lu):** bu sezonun onaylı takımlarından rolü duran ama simgesi (resim/emoji)
   olmayanlara logo rol simgesi olarak eklenir (`teamIconTodos`; önizlemede 🎨); simgeli role dokunulmaz; RoleIcons yoksa adım yok.
-  Ranked kategorisinde `🤝・hazırlık・maçı` (Hazırlık Maçı kanalı + paneli; konularda oyuncu yazar).
+  Ranked kategorisinde `🤝・hazırlık・maçı` (Hazırlık Maçı kanalı + paneli; konularda oyuncu yazar). Hazırlık kategorisinde ayrıca sohbet: sunucuda "sohbet" adlı kanal varsa ona bağlanır (izinlerine dokunulmaz), yoksa `💬・hazırlık・sohbet` açılır (oyuncular yazar).
 - **Demo lig (kullanıcı isteği 2026-09-26; migration 30; `src/demo/`, `/demo`):** ana yönetici `/demo` → rol seç (ör. player) → rolün
   kaydı OLMAYAN üyelerinden 48 kişi kayıtlı sayılır (kayıtlı rolü, profil resmi, mevki), koddan çizilmiş armalarla 8 takım BEKLEYEN başvuru
   olur (`demo/art.ts`). Sonra olağan akış: `/basvuru kapat` → Onayla → Lig Ayarla → başlat. **Oynat** (hız 3/6/12 sn adım, isteğe bağlı

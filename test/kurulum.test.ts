@@ -69,7 +69,11 @@ function simulate(prev: PlanInput, plan: Plan): PlanInput {
   const leagueCurrent = new Map<string, string>();
   const posted = new Set(prev.postedPanels);
   for (const r of plan.roles) {
-    if (r.action.type !== "missing") roleIds[r.key] = r.action.id;
+    if (r.action.type === "create") {
+      const id = `r${++n}`;
+      roles.push({ id, name: r.name });
+      roleIds[r.key] = id;
+    } else if (r.action.type !== "missing") roleIds[r.key] = r.action.id;
   }
   for (const cat of plan.categories) {
     let parentId = cat.categoryId;
@@ -100,17 +104,36 @@ function simulate(prev: PlanInput, plan: Plan): PlanInput {
 }
 
 describe("kurulum planı", () => {
-  it("boş sunucuda her kanal açılır, panellerin hepsi atılır; rol açılmaz, eksik gösterilir", () => {
+  it("boş sunucuda her kanal açılır, panellerin hepsi atılır; sunucu rolleri açılmaz, yalnızca TYL HZ açılır", () => {
     const plan = buildPlan(input());
     const n = countPlan(plan);
-    assert.equal(n.missingRoles, ROLE_SPECS.length);
+    assert.equal(n.missingRoles, ROLE_SPECS.length - 1);
+    assert.equal(n.createRoles, 1);
+    assert.deepEqual(plan.roles.filter((r) => r.action.type === "create").map((r) => r.name), ["TYL HZ"]);
     assert.equal(n.createChannels, GUILD_CATEGORIES.flatMap((c) => c.channels).length);
     assert.equal(n.createCategories, GUILD_CATEGORIES.length);
     const panels = plan.categories.flatMap((c) => c.channels).filter((c) => c.postPanel).map((c) => c.panel);
     // ELO ve Ranked bu sezon kapalı: kategorileri ve panelleri kurulmaz; Hazırlık Maçı kendi kategorisinde.
     assert.deepEqual(new Set(panels), new Set<PanelKind>(["kurallar", "kayit", "takim", "yetkili", "hazirlikPanel"]));
     assert.ok(!plan.categories.some((c) => c.name === "⚛ | ELO" || c.name === "⚛ | Ranked"));
-    assert.ok(plan.roles.some((r) => r.key === "scrimRoleId" && r.name === "TYL HZ"), "TYL HZ rolü aranır (açılmaz)");
+  });
+
+  it("hazırlık: TYL HZ rolü varsa ona bağlanır; sohbet kanalı varsa bağlanır ve izinlerine dokunulmaz, yoksa yazılabilir açılır", () => {
+    const snap: GuildSnapshot = {
+      roles: [{ id: "HZ", name: "TYL HZ" }],
+      channels: [{ id: "S1", name: "💬・sohbet", type: "text", parentId: null, overwrites: [] }],
+    };
+    const plan = buildPlan(input({ snapshot: snap, roleIds: { ...emptyRoleIds(), registeredRoleId: null }, perm: { everyoneId: "G", botId: "B", botIsAdmin: false, botPerms: "all" as const } }));
+    assert.deepEqual(plan.roles.find((r) => r.key === "scrimRoleId")!.action, { type: "adopt", id: "HZ" });
+    const chat = plan.categories.flatMap((c) => c.channels).find((c) => c.binding.kind === "guild" && c.binding.key === "scrimChatChannelId")!;
+    assert.deepEqual(chat.action, { type: "adopt", id: "S1" });
+    assert.deepEqual(chat.permChanges, [], "sunucunun sohbetinin izinleri değişmez");
+
+    const fresh = buildPlan(input({ snapshot: { roles: [{ id: "REG", name: "Kayıtlı Oyuncu" }], channels: [] }, perm: { everyoneId: "G", botId: "B", botIsAdmin: false, botPerms: "all" as const } })).categories.flatMap((c) => c.channels).find((c) => c.binding.kind === "guild" && c.binding.key === "scrimChatChannelId")!;
+    assert.equal(fresh.action.type, "create");
+    assert.ok(fresh.permChanges.length > 0);
+    assert.ok(!fresh.permChanges.some((o) => o.deny.includes("SendMessages")), "yeni sohbet kanalına oyuncular yazabilir");
+    assert.ok(fresh.permChanges.find((o) => o.id === "REG")!.allow.includes("SendMessages"));
   });
 
   it("tekrar çalıştırılabilir: uygulandıktan sonra yapılacak bir şey kalmaz", () => {

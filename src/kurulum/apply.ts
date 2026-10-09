@@ -254,6 +254,7 @@ async function postPanel(ctx: AppContext, guild: Guild, kind: PanelKind, channel
 
 export interface ApplyResult {
   readonly adoptedRoles: number;
+  readonly createdRoles: number;
   readonly createdCategories: number;
   readonly createdChannels: number;
   readonly adoptedChannels: number;
@@ -267,13 +268,23 @@ export async function applyPlan(ctx: AppContext, guild: Guild, plan: Plan, actor
   const me = guild.members.me ?? (await guild.members.fetchMe());
   const reason = `TYL kurulum (/kurulum · ${actorTag})`;
   const warnings: string[] = [];
-  const r = { adoptedRoles: 0, createdCategories: 0, createdChannels: 0, adoptedChannels: 0, panels: 0, permChannels: 0, teamIcons: 0 };
+  const r = { adoptedRoles: 0, createdRoles: 0, createdCategories: 0, createdChannels: 0, adoptedChannels: 0, panels: 0, permChannels: 0, teamIcons: 0 };
 
-  // 1) Roller: açılmaz; ayarı boş ama aynı adlı rol varsa ona bağlanılır, yoksa uyarılır.
+  // 1) Roller: sunucunun rolleri açılmaz; ayarı boş ama aynı adlı rol varsa ona bağlanılır, yoksa uyarılır. Bota özgü rol (TYL HZ) açılır.
   for (const role of plan.roles) {
     if (role.action.type === "adopt") {
       setGuildSetting(ctx.db, guild.id, role.key, role.action.id);
       r.adoptedRoles++;
+    } else if (role.action.type === "create") {
+      try {
+        // Yetkisiz, etiketlenemez rol: üyeler toplu etiket atamasın; bot "Herkesi etiketle" (Yönetici) izniyle yine etiketler.
+        const created = await guild.roles.create({ name: role.name, permissions: [], mentionable: false, reason });
+        setGuildSetting(ctx.db, guild.id, role.key, created.id);
+        r.createdRoles++;
+      } catch (err) {
+        log.error("Kurulum: rol açılamadı", { err, name: role.name });
+        warnings.push(`${role.name} rolü açılamadı; \`${role.ayar}\` ile seçin.`);
+      }
     } else if (role.action.type === "missing") warnings.push(`${role.name} rolü bulunamadı; \`${role.ayar}\` ile seçin.`);
   }
 
