@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { slashCommands } from "../src/discord/commands/index.ts";
 import { componentHandlers } from "../src/discord/components/index.ts";
-import { DM_DELAY_MS, DM_MAX_FAIL_STREAK, estimateMinutes, outcomeOfError, parseMessageLink, sendSequential } from "../src/duyuru/dm.ts";
+import { DM_DELAY_MS, DM_MAX_FAIL_STREAK, estimateMinutes, outcomeOfError, progressText, parseMessageLink, sendSequential } from "../src/duyuru/dm.ts";
 
 const G = "1343134947418046486";
 
@@ -59,6 +59,13 @@ describe("duyuru DM", () => {
     assert.deepEqual(mixed, { sent: 2, failed: 7, stopped: "streak", remaining: 1 });
     const last = await sendSequential(["a", "b", "c"], async () => "failed", { sleep: async () => {}, maxFailStreak: 3 });
     assert.equal(last.stopped, null, "son kişide sınıra ulaşmak 'durdu' sayılmaz");
+  });
+
+  it("ilerleme satırı kalan süreyi gerçek hızdan hesaplar", () => {
+    // 36 kişi 12 dakikada → kişi başı 20 sn; kalan 475 kişi ≈ 159 dk
+    assert.equal(progressText(36, 511, { sent: 33, failed: 3 }, 12 * 60_000), "36/511 · ✅ 33 · ❌ 3 · kalan ~159 dk");
+    assert.equal(progressText(0, 511, { sent: 0, failed: 0 }, 0), "0/511 · ✅ 0 · ❌ 0");
+    assert.equal(progressText(511, 511, { sent: 500, failed: 11 }, 1), "511/511 · ✅ 500 · ❌ 11");
   });
 
   it("süre tahmini ve kayıt", () => {

@@ -79,6 +79,17 @@ export async function sendSequential(
   return { sent, failed, stopped: null, remaining: 0 };
 }
 
+/**
+ * İlerleme satırı: "36/511 · ✅ 33 · ❌ 3 · kalan ~120 dk". Kalan süre o ana kadarki gerçek hızdan hesaplanır
+ * (Discord DM açmayı yavaşlatınca 3 sn'lik tahmin tutmuyor). (saf)
+ */
+export function progressText(done: number, total: number, r: Pick<DmRunResult, "sent" | "failed">, elapsedMs: number): string {
+  const base = `${done}/${total} · ✅ ${r.sent} · ❌ ${r.failed}`;
+  if (done <= 0 || done >= total) return base;
+  const leftMin = Math.max(1, Math.ceil(((elapsedMs / done) * (total - done)) / 60_000));
+  return `${base} · kalan ~${leftMin} dk`;
+}
+
 /** Süre tahmini (dakika, yukarı yuvarlanır). (saf) */
 export function estimateMinutes(count: number, delayMs = DM_DELAY_MS): number {
   return Math.max(1, Math.ceil((count * delayMs) / 60_000));

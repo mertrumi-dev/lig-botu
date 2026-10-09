@@ -1,9 +1,11 @@
 // /duyuru-dm onay butonu (prefix "dmd"): duyuruyu seçilen kişilere DM ile iletir. Yalnızca ana yönetici.
-// İlerleme kişiye özel cevapta güncellenir; bitince özet log kanalına (audit) düşer.
+// İlerleme log kanalındaki bir mesajda güncellenir (kişiye özel cevap Discord'da yalnızca 15 dk düzenlenebiliyor; 500 kişi
+// saatler sürebiliyor) ve kişiye özel cevapta da ilk 14 dk; bitince o mesaj özete döner. Log kanalı yoksa özet audit ile düşer.
 
-import type { Guild } from "discord.js";
+import type { Guild, Message } from "discord.js";
 import { listRegisteredPlayers } from "../../kayit/export.ts";
-import { DM_MAX_FAIL_STREAK, runningGuilds, sendSequential, type DmTarget } from "../../duyuru/dm.ts";
+import { DM_MAX_FAIL_STREAK, progressText, runningGuilds, sendSequential, type DmTarget } from "../../duyuru/dm.ts";
+import { getGuildSettings } from "../../db/settings.ts";
 import { log } from "../../logger.ts";
 import { audit } from "../audit.ts";
 import { isMainAdmin } from "../permissions.ts";
@@ -29,6 +31,23 @@ export async function collectTargets(guild: Guild, ctx: AppContext, target: DmTa
   return { ok: true, ids };
 }
 
+/** Kişiye özel cevabın güvenle düzenlenebildiği süre (Discord sınırı 15 dk). */
+const EPHEMERAL_EDIT_MS = 14 * 60 * 1000;
+
+/** Log kanalına ilerleme mesajı atar; kanal yoksa / yazılamıyorsa null. */
+async function openLogMessage(guild: Guild, ctx: AppContext, embed: ReturnType<typeof ui.info>): Promise<Message | null> {
+  const { logChannelId } = getGuildSettings(ctx.db, guild.id);
+  if (!logChannelId) return null;
+  try {
+    const ch = await guild.channels.fetch(logChannelId);
+    if (!ch || !ch.isTextBased() || !ch.isSendable()) return null;
+    return await ch.send({ embeds: [embed], allowedMentions: { parse: [] } });
+  } catch (err) {
+    log.warn("Duyuru DM ilerleme mesajı log kanalına atılamadı", { err });
+    return null;
+  }
+}
+
 export const duyuruDmHandler: ComponentHandler = {
   prefix: "dmd",
   async execute(interaction, ctx) {
@@ -47,6 +66,15 @@ export const duyuruDmHandler: ComponentHandler = {
       const targets = await collectTargets(interaction.guild, ctx, target);
       if (!targets.ok) return void (await interaction.editReply(msg.error(targets.error, "Gönderilemedi")));
       log.info("Duyuru DM gönderimi başladı", { by: interaction.user.id, target, count: targets.ids.length, messageId });
+      const startedAt = Date.now();
+      const total = targets.ids.length;
+      const targetText = target === "kayitli" ? "kayıtlı oyuncular" : "sunucudaki herkes";
+      const progressEmbed = (text: string) =>
+        ui.info("📨 Duyuru DM gönderiliyor", `${message.url}\nHedef: ${targetText} · Başlatan: <@${interaction.user.id}>\n${text}`);
+      const logMessage = await openLogMessage(interaction.guild, ctx, progressEmbed(progressText(0, total, { sent: 0, failed: 0 }, 0)));
+      await interaction
+        .editReply({ embeds: [ui.info("📨 Gönderiliyor", `0/${total}${logMessage ? `\nİlerleme log kanalında da güncellenir: ${logMessage.url}` : ""}`)] })
+        .catch(() => null);
       let lastEdit = 0;
       const r = await sendSequential(
         targets.ids,
@@ -60,9 +88,14 @@ export const duyuruDmHandler: ComponentHandler = {
         },
         {
           onProgress: (done, s) => {
-            if (Date.now() - lastEdit < 10_000) return; // ara güncelleme 10 sn'de bir
+            if (Date.now() - lastEdit < 15_000) return; // ara güncelleme 15 sn'de bir
             lastEdit = Date.now();
-            void interaction.editReply({ embeds: [ui.info("📨 Gönderiliyor", `${done}/${targets.ids.length} · ✅ ${s.sent} · ❌ ${s.failed}`)] }).catch(() => null);
+            const text = progressText(done, total, s, Date.now() - startedAt);
+            // Kişiye özel cevap 15 dk sonra düzenlenemez (Discord); sonrası yalnızca log kanalındaki mesaj.
+            if (Date.now() - startedAt < EPHEMERAL_EDIT_MS) {
+              void interaction.editReply({ embeds: [ui.info("📨 Gönderiliyor", `${text}${logMessage ? `\nİlerleme: ${logMessage.url}` : ""}`)] }).catch(() => null);
+            }
+            if (logMessage) void logMessage.edit({ embeds: [progressEmbed(text)] }).catch(() => null);
           },
         },
       );
@@ -76,11 +109,13 @@ export const duyuruDmHandler: ComponentHandler = {
         ? ui.warning("Gönderim durduruldu", `${counts}\n**${r.remaining}** kişiye hiç denenmedi. ${why} Spam işareti almamak için bot kendiliğinden durdu; tekrar denemeden önce birkaç saat bekle, mümkünse **kayıtlı oyuncular** hedefini kullan.`)
         : ui.success("Gönderim bitti", counts);
       await interaction.editReply({ embeds: [embed] }).catch(() => null);
+      const finalLines = [message.url, `Hedef: ${targetText} · Başlatan: <@${interaction.user.id}>`];
+      if (logMessage && (await logMessage.edit({ embeds: [embed.setDescription(`${finalLines.join("\n")}\n${embed.data.description ?? ""}`)] }).then(() => true, () => false))) return;
       await audit(ctx, interaction.guild, {
         action: r.stopped ? "Duyuru DM gönderimi durduruldu" : "Duyuru DM ile iletildi",
         actorId: interaction.user.id,
         kind: r.stopped ? "warning" : "info",
-        lines: [message.url, `Hedef: ${target === "kayitli" ? "kayıtlı oyuncular" : "sunucudaki herkes"}`, `Gitti: ${r.sent} · Gitmedi: ${r.failed}${r.stopped ? ` · Denenmedi: ${r.remaining} (${why})` : ""}`],
+        lines: [message.url, `Hedef: ${targetText}`, `Gitti: ${r.sent} · Gitmedi: ${r.failed}${r.stopped ? ` · Denenmedi: ${r.remaining} (${why})` : ""}`],
       });
     } finally {
       runningGuilds.delete(interaction.guildId);
