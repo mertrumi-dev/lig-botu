@@ -1,0 +1,74 @@
+// /duyuru-dm onay butonu (prefix "dmd"): duyuruyu seçilen kişilere DM ile iletir. Yalnızca ana yönetici.
+// İlerleme kişiye özel cevapta güncellenir; bitince özet log kanalına (audit) düşer.
+
+import type { Guild } from "discord.js";
+import { listRegisteredPlayers } from "../../kayit/export.ts";
+import { runningGuilds, sendSequential, type DmTarget } from "../../duyuru/dm.ts";
+import { log } from "../../logger.ts";
+import { audit } from "../audit.ts";
+import { isMainAdmin } from "../permissions.ts";
+import type { AppContext, ComponentHandler } from "../types.ts";
+import { EPHEMERAL, msg, ui } from "../ui.ts";
+
+/** Hedef kişiler (Discord ID). "herkes": REST üye listesi (Discord panelinde Server Members Intent açık olmalı). */
+export async function collectTargets(guild: Guild, ctx: AppContext, target: DmTarget): Promise<{ ok: true; ids: string[] } | { ok: false; error: string }> {
+  if (target === "kayitli") return { ok: true, ids: listRegisteredPlayers(ctx.db, guild.id).map((p) => p.discordUserId) };
+  const ids: string[] = [];
+  let after: string | undefined;
+  try {
+    for (;;) {
+      const page = await guild.members.list({ limit: 1000, ...(after ? { after } : {}) });
+      for (const m of page.values()) if (!m.user.bot) ids.push(m.id);
+      if (page.size < 1000) break;
+      after = page.lastKey();
+    }
+  } catch (err) {
+    log.warn("Üye listesi alınamadı (Server Members Intent kapalı olabilir)", { err });
+    return { ok: false, error: "Sunucu üye listesi alınamadı. Discord Developer Portal → Bot → **Server Members Intent** açık olmalı." };
+  }
+  return { ok: true, ids };
+}
+
+export const duyuruDmHandler: ComponentHandler = {
+  prefix: "dmd",
+  async execute(interaction, ctx) {
+    const [, action, channelId, messageId, target] = interaction.customId.split(":");
+    if (action !== "gonder" || !interaction.isButton() || !channelId || !messageId || (target !== "kayitli" && target !== "herkes")) {
+      return void (await interaction.reply({ ...msg.error("Bu buton geçerli değil."), ...EPHEMERAL }));
+    }
+    if (!isMainAdmin(interaction.member, ctx.db)) return void (await interaction.reply({ ...msg.error("Bunu yalnızca ana yönetici yapabilir.", "Yetki yok"), ...EPHEMERAL }));
+    if (runningGuilds.has(interaction.guildId)) return void (await interaction.reply({ ...msg.info("Gönderim zaten sürüyor"), ...EPHEMERAL }));
+    runningGuilds.add(interaction.guildId);
+    try {
+      await interaction.update({ embeds: [ui.info("📨 Gönderim başladı", "Kişiler toplanıyor…")], components: [] });
+      const ch = await interaction.guild.channels.fetch(channelId).catch(() => null);
+      const message = ch?.isTextBased() ? await ch.messages.fetch(messageId).catch(() => null) : null;
+      if (!message) return void (await interaction.editReply(msg.error("Mesaj artık bulunamıyor.", "Gönderilemedi")));
+      const targets = await collectTargets(interaction.guild, ctx, target);
+      if (!targets.ok) return void (await interaction.editReply(msg.error(targets.error, "Gönderilemedi")));
+      log.info("Duyuru DM gönderimi başladı", { by: interaction.user.id, target, count: targets.ids.length, messageId });
+      let lastEdit = 0;
+      const r = await sendSequential(
+        targets.ids,
+        async (id) => {
+          const user = await ctx.client.users.fetch(id).catch(() => null);
+          if (!user || user.bot) return false;
+          const dm = await user.createDM().catch(() => null);
+          return dm ? message.forward(dm).then(() => true).catch(() => false) : false;
+        },
+        {
+          onProgress: (done, s) => {
+            if (Date.now() - lastEdit < 10_000) return; // ara güncelleme 10 sn'de bir
+            lastEdit = Date.now();
+            void interaction.editReply({ embeds: [ui.info("📨 Gönderiliyor", `${done}/${targets.ids.length} · ✅ ${s.sent} · ❌ ${s.failed}`)] }).catch(() => null);
+          },
+        },
+      );
+      log.info("Duyuru DM gönderimi bitti", { by: interaction.user.id, target, ...r });
+      await interaction.editReply({ embeds: [ui.success("Gönderim bitti", `✅ **${r.sent}** kişiye gitti · ❌ **${r.failed}** kişiye gitmedi (DM kapalı ya da sunucudan çıkmış).`)] }).catch(() => null);
+      await audit(ctx, interaction.guild, { action: "Duyuru DM ile iletildi", actorId: interaction.user.id, lines: [message.url, `Hedef: ${target === "kayitli" ? "kayıtlı oyuncular" : "sunucudaki herkes"}`, `Gitti: ${r.sent} · Gitmedi: ${r.failed}`] });
+    } finally {
+      runningGuilds.delete(interaction.guildId);
+    }
+  },
+};
