@@ -17,8 +17,9 @@ import { kupaHandler } from "./kupa.ts";
 import { kurulumHandler } from "./kurulum.ts";
 import { hazirlikHandler } from "./hazirlik.ts";
 import { turnuvaHandler } from "./turnuva.ts";
+import { duyuruDmHandler } from "./duyurudm.ts";
 
-export const componentHandlers: readonly ComponentHandler[] = [kayitHandler, takimHandler, yetkiliHandler, ligHandler, macHandler, saatHandler, itirazHandler, kimlikHandler, transferHandler, eloHandler, demoHandler, kupaHandler, kurulumHandler, hazirlikHandler, turnuvaHandler];
+export const componentHandlers: readonly ComponentHandler[] = [kayitHandler, takimHandler, yetkiliHandler, ligHandler, macHandler, saatHandler, itirazHandler, kimlikHandler, transferHandler, eloHandler, demoHandler, kupaHandler, kurulumHandler, hazirlikHandler, turnuvaHandler, duyuruDmHandler];
 
 export function buildComponentMap(): ReadonlyMap<string, ComponentHandler> {
   const map = new Map<string, ComponentHandler>();
