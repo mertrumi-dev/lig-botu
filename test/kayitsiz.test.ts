@@ -10,7 +10,8 @@ import { getOrCreateSeason } from "../src/db/seasons.ts";
 import { buildIdCardEmbed } from "../src/kayit/idCard.ts";
 import { parseQuickIdentity } from "../src/kayit/quick.ts";
 import { setLevel } from "../src/logger.ts";
-import { resolveRoster } from "../src/takim/roster.ts";
+import { playersNeedingIdentity, resolveRoster } from "../src/takim/roster.ts";
+import { teamIdChangeRow } from "../src/discord/components/kimlik.ts";
 
 const GUILD = "g";
 
@@ -99,5 +100,36 @@ describe("ELO/Ranked kayıt penceresi", () => {
     assert.equal(modal.custom_id, "elo:kayitform");
     const ids = (modal.components as unknown as Array<{ component: { custom_id: string } }>).map((c) => c.component.custom_id);
     assert.deepEqual(ids, ["isim", "id", "mevki"]);
+  });
+});
+
+describe("başvuruda kimin ID'si sorulur (2026-10-09)", () => {
+  let dir: string;
+  let db: Database;
+  before(() => {
+    setLevel("error");
+    dir = mkdtempSync(join(tmpdir(), "kayitsiz-id-"));
+    db = openDatabase(dir);
+    insertApproved(db, { guildId: GUILD, discordUserId: "kayitli", gameName: "Ali", gameId: "#aaa111", position: null, addedBy: "cap" });
+    insertPending(db, { guildId: GUILD, discordUserId: "bekleyen", gameName: "Veli", gameId: "#bbb222", avatarPath: "x.png" });
+  });
+  after(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("onaylı kayıtlıdan ID istenmez; kayıtsız ve onay bekleyenden istenir", () => {
+    assert.deepEqual(playersNeedingIdentity(db, GUILD, ["kayitli", "yeni", "bekleyen"], new Set()), ["yeni", "bekleyen"]);
+  });
+
+  it("düzenlemede kadroda zaten olan sorulmaz", () => {
+    assert.deepEqual(playersNeedingIdentity(db, GUILD, ["kayitli", "yeni", "eski"], new Set(["eski"])), ["yeni"]);
+  });
+
+  it("başvuru cevabındaki ID Değiştir butonu başvuruya bağlı", () => {
+    const row = teamIdChangeRow(42).toJSON();
+    const button = row.components[0] as { custom_id: string; label: string };
+    assert.equal(button.custom_id, "kimlik:takim:42");
+    assert.equal(button.label, "ID Değiştir");
   });
 });

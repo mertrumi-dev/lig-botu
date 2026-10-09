@@ -1,6 +1,8 @@
 // İsim/ID değişikliği talebi (oyuncu): kayıt panelindeki "İsim/ID Değişikliği İste" → form (yeni isim / yeni ID / sebep) →
 // yetkili kanalına kart → Onayla (isim/ID + takma ad + ID kartı güncellenir, sezon hakkı düşer) / Reddet. Sezonda 1 hak.
-// customId'ler: kimlik:iste | kimlik:form | kimlik:onay:<talep> | kimlik:red:<talep>
+// Takım başvurusunda kayıtlı oyuncuların ID'si sorulmaz (2026-10-09); kaptan başvuru kartındaki "ID Değiştir" ile kadrodaki
+// bir oyuncu adına aynı talebi açar (yetkili onayı ve sezonda 1 hak aynen geçerli).
+// customId'ler: kimlik:iste | kimlik:form | kimlik:takim:<başvuru> | kimlik:takimform:<başvuru> | kimlik:onay:<talep> | kimlik:red:<talep>
 
 import {
   ActionRowBuilder,
@@ -12,6 +14,7 @@ import {
   TextInputBuilder,
   TextInputStyle,
   userMention,
+  StringSelectMenuBuilder,
   type ButtonInteraction,
   type ModalSubmitInteraction,
 } from "discord.js";
@@ -29,6 +32,7 @@ import {
 import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, findById, setIdentityChangeSeason, updateIdentity, type Player } from "../../db/players.ts";
 import { getCurrentSeason } from "../../db/seasons.ts";
 import { getGuildSettings } from "../../db/settings.ts";
+import { findApplicationById, getRoster } from "../../db/teams.ts";
 import { upsertIdCard } from "../../kayit/idCard.ts";
 import { GAME_NAME_MAX, validateGameId, validateGameName } from "../../kayit/validation.ts";
 import { log } from "../../logger.ts";
@@ -41,10 +45,19 @@ import { EPHEMERAL, UI_COLORS, msg, ui, withWarnings } from "../ui.ts";
 export const KIMLIK_IDS = {
   request: "kimlik:iste",
   form: "kimlik:form",
+  team: (appId: number) => `kimlik:takim:${appId}`,
+  teamForm: (appId: number) => `kimlik:takimform:${appId}`,
   approve: (id: number) => `kimlik:onay:${id}`,
   reject: (id: number) => `kimlik:red:${id}`,
 } as const;
-const FIELDS = { name: "isim", id: "id", reason: "sebep" } as const;
+const FIELDS = { name: "isim", id: "id", reason: "sebep", player: "oyuncu" } as const;
+
+/** Takım başvurusu cevabının altındaki küçük "ID Değiştir" butonu. */
+export function teamIdChangeRow(appId: number): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(KIMLIK_IDS.team(appId)).setLabel("ID Değiştir").setEmoji("✏️").setStyle(ButtonStyle.Secondary),
+  );
+}
 
 export const kimlikHandler: ComponentHandler = {
   prefix: "kimlik",
@@ -53,6 +66,8 @@ export const kimlikHandler: ComponentHandler = {
     const n = arg ? Number.parseInt(arg, 10) : Number.NaN;
     if (action === "iste" && interaction.isButton()) return handleRequestButton(interaction, ctx);
     if (action === "form" && interaction.isModalSubmit()) return handleForm(interaction, ctx);
+    if (action === "takim" && interaction.isButton() && Number.isInteger(n)) return handleTeamButton(interaction, ctx, n);
+    if (action === "takimform" && interaction.isModalSubmit() && Number.isInteger(n)) return handleTeamForm(interaction, ctx, n);
     if (action === "onay" && interaction.isButton() && Number.isInteger(n)) return handleDecision(interaction, ctx, n, true);
     if (action === "red" && interaction.isButton() && Number.isInteger(n)) return handleDecision(interaction, ctx, n, false);
     log.warn("Geçersiz kimlik customId", { customId: interaction.customId, userId: interaction.user.id });
@@ -60,13 +75,21 @@ export const kimlikHandler: ComponentHandler = {
   },
 };
 
-function eligible(ctx: AppContext, guildId: string, userId: string): { player: Player; seasonNumber: number } | { error: ReturnType<typeof msg.error> } {
+type Eligible = { player: Player; seasonNumber: number } | { error: ReturnType<typeof msg.error> };
+
+function eligible(ctx: AppContext, guildId: string, userId: string): Eligible {
   const player = findActiveByUser(ctx.db, guildId, userId);
   if (!player || player.status !== "approved") return { error: msg.error("Onaylı bir kaydın yok.", "Talep açılamadı") };
+  return eligiblePlayer(ctx, guildId, player, true);
+}
+
+/** Talep açılabilir mi: sezon var, bu sezon hak kullanılmamış, bekleyen talep yok. `own` = kişi kendisi için mi istiyor (metin). */
+function eligiblePlayer(ctx: AppContext, guildId: string, player: Player, own: boolean): Eligible {
   const season = getCurrentSeason(ctx.db, guildId);
   if (!season) return { error: msg.error("Sezon yok.", "Talep açılamadı") };
-  if (player.identityChangeSeason === season.number) return { error: msg.error(`Bu sezon isim/ID değişikliği hakkını kullandın (sezonda 1 hak). Zorunlu durumda yetkililere yaz.`, "Hak yok") };
-  if (findPendingIdentityRequest(ctx.db, player.id)) return { error: msg.info("Zaten bekleyen bir talebin var", "Yetkili karar verince haber verilir.") };
+  const who = own ? "" : `**${player.gameName}** `;
+  if (player.identityChangeSeason === season.number) return { error: msg.error(`${who}Bu sezon isim/ID değişikliği hakkı kullanıldı (sezonda 1 hak). Zorunlu durumda yetkililere yaz.`, "Hak yok") };
+  if (findPendingIdentityRequest(ctx.db, player.id)) return { error: msg.info(`${who}Zaten bekleyen bir isim/ID talebi var`, "Yetkili karar verince haber verilir.") };
   return { player, seasonNumber: season.number };
 }
 
@@ -107,31 +130,52 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
   await interaction.deferReply(EPHEMERAL);
   const e = eligible(ctx, interaction.guildId, interaction.user.id);
   if ("error" in e) return void (await interaction.editReply(e.error));
-  const fail = (text: string) => interaction.editReply(msg.error(text, "Talep açılamadı"));
+  const reason = interaction.fields.getTextInputValue(FIELDS.reason).trim();
+  const done = await openRequest(interaction, ctx, e.player, e.seasonNumber, reason);
+  if (done) {
+    await interaction.editReply(msg.success("Talep gönderildi", "Yetkili onaylayınca isim/ID, takma adın ve ID kartın güncellenir. Bu sezonki tek hakkın onayla birlikte kullanılmış sayılır."));
+  }
+}
+
+/**
+ * Formdaki yeni isim / yeni ID'yi doğrular, talebi açar ve yetkili kanalına kartı atar. Hata olursa cevabı kendisi
+ * yazar ve false döner (cevap ertelenmiş olmalı).
+ */
+async function openRequest(
+  interaction: ModalSubmitInteraction<"cached">,
+  ctx: AppContext,
+  player: Player,
+  seasonNumber: number,
+  reason: string,
+): Promise<boolean> {
+  const e = { player, seasonNumber };
+  const fail = async (text: string) => {
+    await interaction.editReply(msg.error(text, "Talep açılamadı"));
+    return false;
+  };
   const rawName = interaction.fields.getTextInputValue(FIELDS.name).trim();
   const rawId = interaction.fields.getTextInputValue(FIELDS.id).trim();
-  const reason = interaction.fields.getTextInputValue(FIELDS.reason).trim();
-  if (!rawName && !rawId) return void (await fail("Yeni isim ya da yeni ID'den en az birini yaz."));
+  if (!rawName && !rawId) return fail("Yeni isim ya da yeni ID'den en az birini yaz.");
   let newName: string | null = null;
   let newId: string | null = null;
   if (rawName) {
     const v = validateGameName(rawName);
-    if (!v.ok) return void (await fail(v.error));
+    if (!v.ok) return fail(v.error);
     if (v.value !== e.player.gameName) newName = v.value;
   }
   if (rawId) {
     const v = validateGameId(rawId);
-    if (!v.ok) return void (await fail(v.error));
+    if (!v.ok) return fail(v.error);
     if (v.value !== e.player.gameId) newId = v.value;
     const other = newId ? findActiveByGameId(ctx.db, interaction.guildId, newId) : null;
-    if (other && other.id !== e.player.id) return void (await fail(`**${newId}** ID'si başka bir kayıtta kullanılıyor.`));
+    if (other && other.id !== e.player.id) return fail(`**${newId}** ID'si başka bir kayıtta kullanılıyor.`);
   }
-  if (!newName && !newId) return void (await fail("Girdiğin bilgiler zaten kayıtlı olanla aynı."));
+  if (!newName && !newId) return fail("Girdiğin bilgiler zaten kayıtlı olanla aynı.");
   let req: IdentityRequest;
   try {
     req = createIdentityRequest(ctx.db, { playerId: e.player.id, seasonNumber: e.seasonNumber, newName, newId, reason });
   } catch (err) {
-    if (err instanceof IdentityRequestExistsError) return void (await fail(err.message));
+    if (err instanceof IdentityRequestExistsError) return fail(err.message);
     throw err;
   }
   const settings = getGuildSettings(ctx.db, interaction.guildId);
@@ -153,10 +197,73 @@ async function handleForm(interaction: ModalSubmitInteraction<"cached">, ctx: Ap
   if (!posted) {
     // Yetkililere ulaşmayan talep açık kalsaydı kimse karar veremez, oyuncu da yeni talep açamazdı: geri al, söyle.
     deletePendingIdentityRequest(ctx.db, req.id);
-    return void (await fail("Talebin yetkili kanalına iletilemedi. Yetkililere haber ver ve daha sonra tekrar dene."));
+    return fail("Talebin yetkili kanalına iletilemedi. Yetkililere haber ver ve daha sonra tekrar dene.");
   }
   log.info("İsim/ID değişikliği talebi", { requestId: req.id, playerId: e.player.id, newName, newId, by: interaction.user.id });
-  await interaction.editReply(msg.success("Talep gönderildi", "Yetkili onaylayınca isim/ID, takma adın ve ID kartın güncellenir. Bu sezonki tek hakkın onayla birlikte kullanılmış sayılır."));
+  return true;
+}
+
+// ---------------------------------------------------------------- Takım başvurusundan (kaptan, kadrodaki oyuncu adına)
+
+/** Başvurunun C1/C2'si mi ve başvuru bu sezonun bekleyen / onaylı başvurusu mu; değilse hata metni. */
+function teamProblem(ctx: AppContext, guildId: string, userId: string, appId: number): string | null {
+  const app = findApplicationById(ctx.db, appId);
+  const season = getCurrentSeason(ctx.db, guildId);
+  if (!app || app.guildId !== guildId || !season || app.seasonId !== season.id || (app.status !== "pending" && app.status !== "approved")) {
+    return "Bu başvuru artık geçerli değil.";
+  }
+  const me = getRoster(ctx.db, appId).find((m) => m.discordUserId === userId);
+  if (!me || me.role === "player") return "Kadrodaki oyuncular için ID değişikliğini yalnızca takımın C1/C2 kaptanı bildirebilir.";
+  return null;
+}
+
+async function handleTeamButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, appId: number): Promise<void> {
+  const settings = getGuildSettings(ctx.db, interaction.guildId);
+  if (!settings.staffChannelId) return void (await interaction.reply({ ...msg.error("Yetkili kanalı ayarlı değil."), ...EPHEMERAL }));
+  const problem = teamProblem(ctx, interaction.guildId, interaction.user.id, appId);
+  if (problem) return void (await interaction.reply({ ...msg.error(problem, "Talep açılamadı"), ...EPHEMERAL }));
+  const roster = getRoster(ctx.db, appId);
+  const select = new StringSelectMenuBuilder()
+    .setCustomId(FIELDS.player)
+    .setMinValues(1)
+    .setMaxValues(1)
+    .addOptions(roster.slice(0, 25).map((m) => ({ label: `${m.gameName} ${m.gameId}`.slice(0, 100), value: String(m.playerId) })));
+  const modal = new ModalBuilder()
+    .setCustomId(KIMLIK_IDS.teamForm(appId))
+    .setTitle("Oyuncunun İsim/ID'sini Değiştir")
+    .addLabelComponents(
+      new LabelBuilder().setLabel("Oyuncu").setDescription("Kayıttaki bilgisi değişecek kadro üyesi").setStringSelectMenuComponent(select),
+      new LabelBuilder().setLabel("Yeni oyun içi ID").setDescription("Değişmeyecekse boş bırak.").setTextInputComponent(new TextInputBuilder().setCustomId(FIELDS.id).setStyle(TextInputStyle.Short).setMaxLength(13).setPlaceholder("#c48f57").setRequired(false)),
+      new LabelBuilder().setLabel("Yeni oyun içi isim").setDescription("Değişmeyecekse boş bırak.").setTextInputComponent(new TextInputBuilder().setCustomId(FIELDS.name).setStyle(TextInputStyle.Short).setMaxLength(GAME_NAME_MAX).setRequired(false)),
+    );
+  await interaction.showModal(modal);
+}
+
+async function handleTeamForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, appId: number): Promise<void> {
+  await interaction.deferReply(EPHEMERAL);
+  const fail = (text: string) => interaction.editReply(msg.error(text, "Talep açılamadı"));
+  // Form açıkken başvuru reddedilmiş / kişi kaptanlıktan çıkmış olabilir: yeniden kontrol.
+  const problem = teamProblem(ctx, interaction.guildId, interaction.user.id, appId);
+  if (problem) return void (await fail(problem));
+  let picked: string | undefined;
+  try {
+    picked = interaction.fields.getStringSelectValues(FIELDS.player)[0];
+  } catch {
+    picked = undefined;
+  }
+  const entry = getRoster(ctx.db, appId).find((m) => String(m.playerId) === picked);
+  if (!entry) return void (await fail("Seçilen oyuncu artık bu kadroda değil."));
+  const player = findById(ctx.db, entry.playerId);
+  if (!player || player.status !== "approved") return void (await fail("Seçilen oyuncunun onaylı kaydı yok."));
+  const e = eligiblePlayer(ctx, interaction.guildId, player, player.discordUserId === interaction.user.id);
+  if ("error" in e) return void (await interaction.editReply(e.error));
+  const app = findApplicationById(ctx.db, appId)!;
+  const reason = `${app.name} takım başvurusundan kaptan ${userMention(interaction.user.id)} bildirdi.`;
+  if (await openRequest(interaction, ctx, player, e.seasonNumber, reason)) {
+    await interaction.editReply(
+      msg.success("Talep gönderildi", `Yetkili onaylayınca **${player.gameName}** oyuncusunun isim/ID'si, takma adı ve ID kartı güncellenir; oyuncuya DM ile haber verilir. Oyuncunun bu sezonki tek değişiklik hakkı onayla birlikte kullanılmış sayılır.`),
+    );
+  }
 }
 
 async function handleDecision(interaction: ButtonInteraction<"cached">, ctx: AppContext, requestId: number, approve: boolean): Promise<void> {

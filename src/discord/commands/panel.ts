@@ -35,7 +35,7 @@ export function buildTakimPanel(seasonNumber: number | null) {
         "**Takım Başvurusu Yap** butonuna bas; takım adını, logonu ve kadronu tek formda gir.",
         "",
         `👥 **Kadro:** C1 kaptan + C2 kaptan + ${TEAM_SIZE_MIN - 2}-${TEAM_SIZE_MAX - 2} oyuncu (toplam ${TEAM_SIZE_MIN}-${TEAM_SIZE_MAX} kişi)`,
-        "🪪 Formdan sonra kadrodaki herkesin oyun içi isim ve ID'sini girersin; daha önce kayıtlı olan eski kaydından devam eder",
+        "🪪 Formdan sonra yalnızca veritabanında olmayan oyuncuların isim ve ID'sini girersin; kayıtlıların ID'si sorulmaz (değiştiyse başvurudan sonra **ID Değiştir**)",
         "👤 Bir oyuncu yalnızca **bir** takımda olabilir",
         "✏️ Başvuruyu C1 veya C2 kaptan gönderir; kapanışa kadar **Başvurumu Düzenle** ile değiştirebilir",
         "🔒 Başvurular kapandığında hepsi yetkili onayına gider",
