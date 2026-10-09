@@ -251,7 +251,7 @@ describe("1v1 turnuva: veritabanı akışı", () => {
     assert.ok(png.length > 1000);
     const json = JSON.stringify(buildPlayerProfileEmbeds(winner, null).map((e) => e.toJSON()));
     assert.ok(!json.includes("1v1 Turnuvaları"));
-    assert.ok(json.includes("1v1 Şampiyonluk"));
+    assert.ok(json.includes("Turnuva Şampiyonluğu"));
   });
 });
 

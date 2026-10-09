@@ -555,7 +555,7 @@ export async function renderPlayerProfileImage(input: PlayerImageInput): Promise
     const b = tiles(ctx, PAD + 20, a + 12, half - 40, [{ value: String(h.cleanSheets), label: "CS Kralı" }, { value: String(h.potw), label: "Maçın Adamı" }, { value: String(h.totw), label: "Haftanın Takımı" }], 92);
     // 1v1 turnuva dereceleri (2026-10-09): yalnızca derece varsa
     if (h.tournamentChampion + h.tournamentRunnerUp + h.tournamentSemi === 0) return b;
-    return tiles(ctx, PAD + 20, b + 12, half - 40, [{ value: String(h.tournamentChampion), label: "1v1 Şampiyonluk", color: K.red }, { value: String(h.tournamentRunnerUp), label: "1v1 İkincilik" }, { value: String(h.tournamentSemi), label: "1v1 3.-4." }], 92);
+    return tiles(ctx, PAD + 20, b + 12, half - 40, [{ value: String(h.tournamentChampion), label: "Turnuva Şampiyonluğu", color: K.red }, { value: String(h.tournamentRunnerUp), label: "Turnuva İkinciliği" }, { value: String(h.tournamentSemi), label: "Turnuva 3.-4." }], 92);
   });
   const hr = await box(ctx, PAD + half + 20, y, half, "Piyasa Değeri (sezonluk)", (top) => {
     const rows = p.values.seasons.map((s) => [`${s.seasonNumber}. Sezon`, { text: formatValue(s.value), bold: true }] as Cell[]);

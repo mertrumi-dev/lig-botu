@@ -65,9 +65,9 @@ function eloHeadline(lines: readonly PlayerEloLine[]): string | null {
 /** 1v1 turnuva dereceleri (varsa) Kupalar / Ödüller satırına eklenir. */
 function tournamentHonours(h: PlayerProfile["honours"]): string {
   const parts = [
-    h.tournamentChampion ? `🏆 1v1 Şampiyonluk **${h.tournamentChampion}**` : "",
-    h.tournamentRunnerUp ? `🥈 1v1 İkincilik **${h.tournamentRunnerUp}**` : "",
-    h.tournamentSemi ? `🥉 1v1 3.-4. **${h.tournamentSemi}**` : "",
+    h.tournamentChampion ? `🏆 Turnuva Şampiyonluğu **${h.tournamentChampion}**` : "",
+    h.tournamentRunnerUp ? `🥈 Turnuva İkinciliği **${h.tournamentRunnerUp}**` : "",
+    h.tournamentSemi ? `🥉 Turnuva 3.-4. **${h.tournamentSemi}**` : "",
   ].filter(Boolean);
   return parts.length > 0 ? `\n${parts.join(" · ")}` : "";
 }
