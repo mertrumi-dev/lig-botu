@@ -522,7 +522,7 @@ export async function renderPlayerProfileImage(input: PlayerImageInput): Promise
       ctx, PAD + 20, top, INNER - 40,
       [{ label: "Sezon / Hafta", flex: 1.4 }, { label: "Ev Sahibi", flex: 2.2, align: "right" }, { label: "Skor", flex: 0.9, align: "center" }, { label: "Deplasman", flex: 2.2 }, { label: "", flex: 0.5, align: "center" }, { label: "G", flex: 0.5, align: "center" }, { label: "A", flex: 0.5, align: "center" }, { label: "CS", flex: 0.5, align: "center" }],
       p.recentMatches.map((m) => [
-        `${m.seasonNumber}. Sz · H${m.playRound}`,
+        m.stage ?? `${m.seasonNumber}. Sz · H${m.playRound}`,
         { text: m.homeName, bold: true },
         { text: m.homeScore === null || m.awayScore === null ? "-" : `${m.homeScore} - ${m.awayScore}`, bold: true },
         { text: m.awayName, bold: true },
@@ -531,7 +531,7 @@ export async function renderPlayerProfileImage(input: PlayerImageInput): Promise
         m.assists ? String(m.assists) : "-",
         m.cleanSheets ? String(m.cleanSheets) : "-",
       ]),
-      "Henüz oynanmış lig maçı yok.",
+      "Henüz oynanmış maç yok.",
     ),
     "son 8 maç",
   );
@@ -552,7 +552,10 @@ export async function renderPlayerProfileImage(input: PlayerImageInput): Promise
   const h = p.honours;
   const hl = await box(ctx, PAD, y, half, "Kupalar / Ödüller", (top) => {
     const a = tiles(ctx, PAD + 20, top, half - 40, [{ value: String(h.champion), label: "Şampiyonluk", color: K.red }, { value: String(h.goals), label: "Gol Kralı" }, { value: String(h.assists), label: "Asist Kralı" }], 92);
-    return tiles(ctx, PAD + 20, a + 12, half - 40, [{ value: String(h.cleanSheets), label: "CS Kralı" }, { value: String(h.potw), label: "Maçın Adamı" }, { value: String(h.totw), label: "Haftanın Takımı" }], 92);
+    const b = tiles(ctx, PAD + 20, a + 12, half - 40, [{ value: String(h.cleanSheets), label: "CS Kralı" }, { value: String(h.potw), label: "Maçın Adamı" }, { value: String(h.totw), label: "Haftanın Takımı" }], 92);
+    // 1v1 turnuva dereceleri (2026-10-09): yalnızca derece varsa
+    if (h.tournamentChampion + h.tournamentRunnerUp + h.tournamentSemi === 0) return b;
+    return tiles(ctx, PAD + 20, b + 12, half - 40, [{ value: String(h.tournamentChampion), label: "1v1 Şampiyonluk", color: K.red }, { value: String(h.tournamentRunnerUp), label: "1v1 İkincilik" }, { value: String(h.tournamentSemi), label: "1v1 3.-4." }], 92);
   });
   const hr = await box(ctx, PAD + half + 20, y, half, "Piyasa Değeri (sezonluk)", (top) => {
     const rows = p.values.seasons.map((s) => [`${s.seasonNumber}. Sezon`, { text: formatValue(s.value), bold: true }] as Cell[]);
@@ -565,28 +568,6 @@ export async function renderPlayerProfileImage(input: PlayerImageInput): Promise
     return end;
   });
   y = Math.max(hl, hr) + 10;
-
-  // 1v1 turnuvaları (2026-10-09): yalnızca girdiği turnuva varsa
-  if (p.tournaments.length > 0) {
-    y += 10;
-    y = await box(ctx, PAD, y, INNER, "1v1 Turnuvaları", (top) => {
-      const end = table(
-        ctx, PAD + 20, top, INNER - 40,
-        [{ label: "Turnuva", flex: 2 }, { label: "Derece", flex: 2.2 }, { label: "G-M", flex: 0.7, align: "center" }],
-        p.tournaments.slice(0, 6).map((t) => [{ text: t.name, bold: true }, t.champion ? { text: t.placementPlain, color: K.red, bold: true } : t.placementPlain, `${t.won}-${t.lost}`]),
-        "",
-      );
-      const rows = p.tournaments.slice(0, 3).flatMap((t) => t.rows.map((r) => ({ ...r, name: t.name }))).slice(0, 10);
-      if (rows.length === 0) return end;
-      return table(
-        ctx, PAD + 20, end + 16, INNER - 40,
-        [{ label: "Turnuva", flex: 1.8 }, { label: "Tur", flex: 1.4 }, { label: "Rakip", flex: 2 }, { label: "Skor", flex: 0.9, align: "center" }, { label: "", flex: 0.5, align: "center" }],
-        rows.map((r) => [r.name, r.round, { text: r.opponent, bold: true }, { text: r.score, bold: true }, r.result ? { text: r.result, badge: RESULT_COLOR[r.result] } : { text: "–", color: K.sub }]),
-        "",
-      );
-    }, "derece: şampiyon · finalist · 3.-4. · elendiği tur");
-    y += 10;
-  }
 
   y = footer(ctx, y, "TYL Lig Botu · Maç: oyuncu kadrodayken takımının oynadığı maçlar · yalnızca onaylı sonuçlar");
   return crop(canvas, y);

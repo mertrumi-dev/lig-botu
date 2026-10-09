@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { openDatabase, type Database } from "../src/db/index.ts";
-import { insertApproved } from "../src/db/players.ts";
+import { findById, insertApproved } from "../src/db/players.ts";
 import { getOrCreateSeason } from "../src/db/seasons.ts";
 import {
   TurnuvaError,
@@ -226,17 +226,32 @@ describe("1v1 turnuva: veritabanı akışı", () => {
     assert.equal(tournamentHistory(db, players[0]!).length, 1);
   });
 
-  it("profil: kayıt olan oyuncunun görseli ve yazılı kartı turnuva bölümüyle çizilir", async () => {
-    const t = make(4);
+  it("profil: turnuva maçları Maçları tablosunda (istatistiksiz), derece Ödüller'de; ayrı bölüm yok", async () => {
+    const t = make(2);
     setRegistrationOpen(db, t.id, false);
     startTournament(db, t.id, seq());
-    for (const m of listTMatches(db, t.id, 1)) playOut(m);
-    const p = loadPlayerProfile(db, players[0]!, null)!;
-    assert.equal(p.tournaments.length, 1);
-    const png = await renderPlayerProfileImage({ profile: p, avatarPath: null, teamLogoPath: null });
+    const [m] = listTMatches(db, t.id, 1);
+    reportScore(db, m!.id, m!.p1, 5, 1);
+    decideMatch(db, m!.id, "rakip", { kind: "confirm" });
+    const name = (id: number) => findById(db, id)!.gameName;
+
+    const winner = loadPlayerProfile(db, m!.p1, null)!;
+    const row = winner.recentMatches.find((x) => x.stage !== null)!;
+    assert.match(row.stage!, /^1V1 Turnuvası · F$/);
+    assert.deepEqual([row.homeName, row.homeScore, row.awayScore, row.awayName, row.result], [name(m!.p1), 5, 1, name(m!.p2!), "G"]);
+    assert.deepEqual([row.goals, row.assists, row.cleanSheets], [0, 0, 0]);
+    assert.equal(winner.honours.tournamentChampion, 1);
+
+    const loser = loadPlayerProfile(db, m!.p2!, null)!;
+    const lrow = loser.recentMatches.find((x) => x.stage !== null)!;
+    assert.deepEqual([lrow.homeName, lrow.homeScore, lrow.awayScore, lrow.awayName, lrow.result], [name(m!.p2!), 1, 5, name(m!.p1), "M"]);
+    assert.equal(loser.honours.tournamentRunnerUp, 1);
+
+    const png = await renderPlayerProfileImage({ profile: winner, avatarPath: null, teamLogoPath: null });
     assert.ok(png.length > 1000);
-    const embeds = buildPlayerProfileEmbeds(p, null);
-    assert.ok(JSON.stringify(embeds.map((e) => e.toJSON())).includes("1v1 Turnuvaları"));
+    const json = JSON.stringify(buildPlayerProfileEmbeds(winner, null).map((e) => e.toJSON()));
+    assert.ok(!json.includes("1v1 Turnuvaları"));
+    assert.ok(json.includes("1v1 Şampiyonluk"));
   });
 });
 

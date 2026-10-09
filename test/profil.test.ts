@@ -94,7 +94,7 @@ describe("profiller (veritabanı)", () => {
     assert.equal(p.recentMatches[1]!.goals, 2);
     assert.deepEqual(p.teams, [{ seasonNumber: 15, teamName: "Takım 0", role: "player", current: true }]);
     assert.deepEqual(p.transfers, []);
-    assert.deepEqual(p.honours, { champion: 0, goals: 0, assists: 0, cleanSheets: 0, potw: 1, totw: 1 });
+    assert.deepEqual(p.honours, { champion: 0, goals: 0, assists: 0, cleanSheets: 0, potw: 1, totw: 1, tournamentChampion: 0, tournamentRunnerUp: 0, tournamentSemi: 0 });
     // Kaybeden takımın oyuncusu: 2 maç, 0-0-2; istatistiksiz kaleci de 2 maç sayar.
     const loserGk = loadPlayerProfile(db, players[1]![0]!, getCurrentSeason(db, GUILD))!;
     assert.equal(loserGk.current?.matches, 2);

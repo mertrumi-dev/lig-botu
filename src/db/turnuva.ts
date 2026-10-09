@@ -377,6 +377,7 @@ export interface TournamentRecordMatch {
   readonly won: boolean | null;
   readonly forfeit: boolean;
   readonly bye: boolean;
+  readonly decidedAt: string | null;
 }
 
 export interface TournamentRecord {
@@ -402,6 +403,7 @@ export function tournamentRecordsOf(db: Database, playerId: number): TournamentR
         won: m.status === "done" ? m.winner === playerId : null,
         forfeit: m.forfeit,
         bye: isBye(m),
+        decidedAt: m.decidedAt,
       };
     }),
   }));

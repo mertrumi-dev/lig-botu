@@ -62,6 +62,16 @@ function eloHeadline(lines: readonly PlayerEloLine[]): string | null {
 
 // ---------------------------------------------------------------- Oyuncu profili
 
+/** 1v1 turnuva dereceleri (varsa) Kupalar / Ödüller satırına eklenir. */
+function tournamentHonours(h: PlayerProfile["honours"]): string {
+  const parts = [
+    h.tournamentChampion ? `🏆 1v1 Şampiyonluk **${h.tournamentChampion}**` : "",
+    h.tournamentRunnerUp ? `🥈 1v1 İkincilik **${h.tournamentRunnerUp}**` : "",
+    h.tournamentSemi ? `🥉 1v1 3.-4. **${h.tournamentSemi}**` : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? `\n${parts.join(" · ")}` : "";
+}
+
 export function buildPlayerProfileEmbeds(p: PlayerProfile, avatarAttachment: string | null): EmbedBuilder[] {
   const pos = p.player.position ? `${POSITIONS[p.player.position].label}` : "Mevki belirtilmemiş";
   const cur = p.current;
@@ -108,13 +118,13 @@ export function buildPlayerProfileEmbeds(p: PlayerProfile, avatarAttachment: str
   const matchRows = p.recentMatches.map((m) => {
     const note = m.forfeit ? " hükmen" : m.unreported ? " bildirilmedi" : "";
     const contrib = [m.goals ? `⚽${m.goals}` : "", m.assists ? `🅰️${m.assists}` : "", m.cleanSheets ? "🧤" : ""].filter(Boolean).join(" ");
-    return `${pad(`H${m.playRound}`, 4)} ${pad(m.homeName, 11)} ${score(m).padStart(5)} ${pad(m.awayName, 11)} ${m.result ? RESULT_LABEL[m.result] : "-"}${note} ${contrib}`.trimEnd();
+    return `${pad(m.stage ? `1v1 ${m.stage.split(" · ")[1] ?? ""}` : `H${m.playRound}`, 6)} ${pad(m.homeName, 11)} ${score(m).padStart(5)} ${pad(m.awayName, 11)} ${m.result ? RESULT_LABEL[m.result] : "-"}${note} ${contrib}`.trimEnd();
   });
   const career = new EmbedBuilder()
     .setColor(UI_COLORS.neutral)
     .setTitle("Maçları · Transferler · Kariyer")
     .addFields(
-      { name: "Maçları (son 8)", value: matchRows.length > 0 ? code(matchRows) : "Henüz oynanmış lig maçı yok." },
+      { name: "Maçları (son 8)", value: matchRows.length > 0 ? code(matchRows) : "Henüz oynanmış maç yok." },
       {
         name: "Transferler",
         value: p.transfers.length > 0
@@ -127,15 +137,12 @@ export function buildPlayerProfileEmbeds(p: PlayerProfile, avatarAttachment: str
       },
       {
         name: "Kupalar / Ödüller",
-        value: `🏆 Şampiyonluk **${p.honours.champion}** · ⚽ Gol Kralı **${p.honours.goals}** · 🅰️ Asist Kralı **${p.honours.assists}** · 🧤 CS Kralı **${p.honours.cleanSheets}**\n⭐ Maçın Adamı **${p.honours.potw}** · 🏅 Haftanın Takımı **${p.honours.totw}**`,
+        value: `🏆 Şampiyonluk **${p.honours.champion}** · ⚽ Gol Kralı **${p.honours.goals}** · 🅰️ Asist Kralı **${p.honours.assists}** · 🧤 CS Kralı **${p.honours.cleanSheets}**\n⭐ Maçın Adamı **${p.honours.potw}** · 🏅 Haftanın Takımı **${p.honours.totw}**${tournamentHonours(p.honours)}`,
       },
       {
         name: "Piyasa Değeri (sezonluk)",
         value: valueHistory(p).slice(0, FIELD_MAX),
       },
-      ...(p.tournaments.length > 0
-        ? [{ name: "⚔️ 1v1 Turnuvaları", value: p.tournaments.slice(0, 5).map((t) => `**${t.name}** · ${t.placement} · ${t.won}G-${t.lost}M${t.matches.length > 0 ? `\n-# ${t.matches.join(" · ")}` : ""}`).join("\n").slice(0, FIELD_MAX) }]
-        : []),
     )
     .setFooter({ text: `${FOOTER} · Maç: kadrodayken takımın oynadığı maçlar · yalnızca onaylı sonuçlar` })
     .setTimestamp();
