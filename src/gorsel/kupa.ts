@@ -148,7 +148,8 @@ export interface FixtureRowInput {
 
 export interface CupFixtureImageInput {
   readonly cupName: string;
-  readonly seasonNumber: number;
+  /** null → alt bantta sezon yazmaz (1v1 turnuva sezonsuz olabilir) */
+  readonly seasonNumber: number | null;
   readonly title: string;
   readonly chip: string;
   readonly rows: readonly FixtureRowInput[];
@@ -219,7 +220,7 @@ export interface BracketTie {
 
 export interface BracketImageInput {
   readonly cupName: string;
-  readonly seasonNumber: number;
+  readonly seasonNumber: number | null;
   readonly chip: string;
   /** İlk eleme turundan finale; her tur bir öncekinin yarısı kadar eşleşme */
   readonly rounds: ReadonlyArray<{ readonly label: string; readonly ties: readonly BracketTie[] }>;
@@ -309,7 +310,7 @@ export async function renderBracketImage(input: BracketImageInput): Promise<Buff
 
 export interface CupChampionInput {
   readonly cupName: string;
-  readonly seasonNumber: number;
+  readonly seasonNumber: number | null;
   readonly team: KupaTeam;
   /** Final: "ŞAMPİYON 2 - 1 RAKİP" satırı için */
   readonly finalLine: string;
@@ -339,7 +340,7 @@ export async function renderCupChampionImage(input: CupChampionInput): Promise<B
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
   await background(ctx, W, H, { watermark: { cx: W / 2, cy: 340 + heroH / 2, h: 700 } });
-  let y = (await header(ctx, W, { kicker: "ŞAMPİYON", title: upper(input.cupName), chip: `${input.seasonNumber}. SEZON` })) + 10;
+  let y = (await header(ctx, W, { kicker: "ŞAMPİYON", title: upper(input.cupName), chip: input.seasonNumber === null ? "ŞAMPİYON" : `${input.seasonNumber}. SEZON` })) + 10;
 
   chamfer(ctx, 50, y, W - 100, heroH, 36, "diag");
   panel(ctx, y, heroH, { hot: true, stroke: GOLD, lineWidth: 5 });

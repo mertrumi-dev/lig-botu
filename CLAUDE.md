@@ -248,6 +248,16 @@ bot aynı anda yalnızca bir makinede çalışır.
   İkinci arayan en eski bekleyenle eşleşir (kişi ve takım adı başına tek arama, 60 dk sonra düşer) → hazırlık kanalına eşleşme görseli +
   ondan alt başlık, sohbet kanalına yazı (Kanal Ayarla → Hazırlık Maçı: kanal + sohbet), iki tarafa DM. Oda `TYL HZ #N`, ilk arayan kurar;
   **2 haneli şifre yalnızca DM'de** (DM kapalıysa konudaki Şifreyi Göster). Puan/sonuç yok; **Maç Bitti** (ya da 3 saat) → konu silinir.
+- **1v1 turnuva (kullanıcı isteği 2026-10-09; migration 38; `src/turnuva/`, `src/db/turnuva.ts`, `components/turnuva.ts` prefix `tv`):**
+  yetkili paneli → **1v1 Turnuva** (ana yönetici) → ad + başvuru / fikstür / maç kanalı; başvuru kanalına görsel panel (Başvur /
+  Başvurumu Geri Çek; başvuru sayısı panelde). Veritabanında olan direkt katılır, olmayana yalnızca **isim + ID** formu (mevki yok)
+  → `insertApproved` + `welcomeAddedPlayer` (takım başvurusuyla aynı giriş). Başvuruları Kapat → Kurayı Çek ve Başlat (geri alınamaz):
+  rastgele, tek eleme, tek maç 2×3 dk, beraberlik yok; 2'nin kuvveti değilse eksik kadar oyuncu 1. turu **bay** geçer (eşit aralıklı).
+  3.lük maçı yok (yarı finalde elenenler 3.-4.). Fikstür kanalına tur fikstürü görseli (sonuçla düzenlenir; 16 maç/görsel) + canlı eleme
+  ağacı (≤ 64 oyuncu) + şampiyon görseli. Her maça maç kanalında alt başlık (iki oyuncu etiketli, saati yazışarak ayarlarlar; lig saat
+  ayarlama sistemi YOK). Sonuç: oyuncu **Sonucu Bildir** → bildirenin rakibi ya da yetkili **Onayla**; rakip itiraz edip kendi skorunu
+  bildirebilir; yetkili **Skoru Yaz** / **Hükmen**. Kesinleşen sonuç geri alınmaz; tur bitince sıradaki tur kendiliğinden açılır.
+  Profil: "1v1 Turnuvaları" kutusu (derece + maçlar), derece saklanmaz, maçlardan hesaplanır. /kurulum turnuva kanalı açmaz.
 - **Sunucu kurulumu (kullanıcı isteği 2026-10-04; `src/kurulum/`, `/kurulum [lig]`):** sunucu sahibi / Yönetici. Önce önizleme
   (➕ açılacak · 🔗 bağlanacak · ✔️ zaten ayarlı · 🖼️ panel), **Onayla** ile: sunucu rolünü AÇMAZ (sunucuda var; ayar boşsa Yetkili/Kaptan/Kayıtlı Oyuncu adlı role bağlanır, yoksa uyarır; tek istisna bota özgü **TYL HZ** — yoksa açılır, 2026-10-08), kanallar,
   bot ayarları, paneller (kural kartı, kayıt/takım afişi + paneli, yetkili paneli, ELO kuyruğu, Ranked paneli, liderlikler). Adlar TYL

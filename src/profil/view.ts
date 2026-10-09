@@ -133,6 +133,9 @@ export function buildPlayerProfileEmbeds(p: PlayerProfile, avatarAttachment: str
         name: "Piyasa Değeri (sezonluk)",
         value: valueHistory(p).slice(0, FIELD_MAX),
       },
+      ...(p.tournaments.length > 0
+        ? [{ name: "⚔️ 1v1 Turnuvaları", value: p.tournaments.slice(0, 5).map((t) => `**${t.name}** · ${t.placement} · ${t.won}G-${t.lost}M${t.matches.length > 0 ? `\n-# ${t.matches.join(" · ")}` : ""}`).join("\n").slice(0, FIELD_MAX) }]
+        : []),
     )
     .setFooter({ text: `${FOOTER} · Maç: kadrodayken takımın oynadığı maçlar · yalnızca onaylı sonuçlar` })
     .setTimestamp();
