@@ -44,7 +44,7 @@ import { log } from "../../logger.ts";
 import { isDemoUser } from "../../demo/state.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { applyRoleChanges, roleChangesForApproval } from "../../takim/roles.ts";
-import { resolveRoster } from "../../takim/roster.ts";
+import { playersNeedingIdentity, resolveRoster } from "../../takim/roster.ts";
 import {
   TAKIM_FIELDS,
   TAKIM_IDS,
@@ -67,6 +67,7 @@ import {
 import { audit } from "../audit.ts";
 import { isStaff } from "../permissions.ts";
 import { welcomeAddedPlayer } from "../../kayit/welcome.ts";
+import { teamIdChangeRow } from "./kimlik.ts";
 import type { AppContext, ComponentHandler } from "../types.ts";
 import { EPHEMERAL, msg, ui, withWarnings } from "../ui.ts";
 
@@ -248,7 +249,7 @@ function uploadedFile(interaction: ModalSubmitInteraction<"cached">, fieldId: st
 // ---------------------------------------------------------------- Başvuru taslağı ve ID adımı
 //
 // Ayrı "lige kayıt" adımı kalktı (kullanıcı kararı 2026-10-07): veritabanına giriş takım başvurusuyla olur. Discord formu
-// en fazla 5 alan aldığından (ad, logo, C1, C2, oyuncular) kadrodaki herkesin oyun içi isim + ID'si ikinci
+// en fazla 5 alan aldığından (ad, logo, C1, C2, oyuncular) kadroda veritabanında olmayanların oyun içi isim + ID'si ikinci
 // adımda (takim:ids → takim:idsform, formda en fazla 5 kişi) girilir. Bu sırada başvuru bellekte taslak olarak bekler;
 // süre dolarsa ya da bot yeniden başlarsa kaptan formu baştan doldurur (veritabanına henüz hiçbir şey yazılmamıştır).
 
@@ -262,7 +263,7 @@ interface Draft {
   readonly name: string;
   readonly shape: RosterShape;
   readonly logo: { readonly url: string; readonly contentType: string } | null;
-  /** ID'si sorulacak kadro üyeleri (Discord ID; yeni başvuruda herkes) ve formda görünecek adları. */
+  /** ID'si sorulacak kadro üyeleri (Discord ID; veritabanında onaylı kaydı olmayanlar) ve formda görünecek adları. */
   readonly missing: readonly string[];
   readonly labels: ReadonlyMap<string, string>;
   readonly entered: Map<string, QuickIdentity>;
@@ -288,7 +289,7 @@ function idsPrompt(draft: Draft, errors: readonly string[] = []): Payload {
   const embed = ui
     .warning(
       "Oyuncu bilgileri gerekli",
-      `Başvurunun tamamlanması için kadrodaki **${left.length}** kişinin oyun içi isim ve ID'sini gir. Daha önce kayıtlı olan, aynı ID ile eski kaydından devam eder:\n` +
+      `Başvurunun tamamlanması için kadroda veritabanında olmayan **${left.length}** kişinin oyun içi isim ve ID'sini gir. Kayıtlı oyunculardan ID istenmez:\n` +
         left.map((id) => `• ${userMention(id)}`).join("\n"),
     )
     .addFields({ name: "Nasıl yazılır?", value: QUICK_HELP });
@@ -344,10 +345,11 @@ async function handleForm(
     if (!image.ok) return void (await fail(image.error));
   }
 
-  // Kullanıcı kararı 2026-10-07: kayıtlı olsa da kadrodaki herkesin ID'si istenir; girilen ID mevcut kayıtla eşleşirse
-  // o kayıttan devam edilir (yeni kayıt açılmaz). Düzenlemede yalnızca kadroya yeni giren kişiler sorulur.
+  // Kullanıcı kararı 2026-10-09: yalnızca veritabanında onaylı kaydı olmayanların ID'si istenir; kayıtlıların ID'si
+  // değişecekse başvurudan sonra kartın altındaki "ID Değiştir" ile yetkili onaylı talep açılır.
+  // Düzenlemede kadroda zaten olanlar da sorulmaz.
   const current = editAppId !== null ? new Set(getRoster(ctx.db, editAppId).map((m) => m.discordUserId)) : new Set<string>();
-  const missing = roster.value.all.filter((id) => !current.has(id));
+  const missing = playersNeedingIdentity(ctx.db, guildId, roster.value.all, current);
   const draft: Draft = {
     guildId,
     seasonId: season.id,
@@ -419,7 +421,7 @@ async function handleIdsForm(interaction: ModalSubmitInteraction<"cached">, ctx:
     }
     const own = findActiveByUser(ctx.db, interaction.guildId, discordId);
     if (own && own.gameId !== parsed.value.gameId) {
-      errors.push(`**${label}** veritabanında **${own.gameId}** ID'siyle kayıtlı; o ID'yi yaz. ID'si değiştiyse kayıt kanalından **İsim/ID Değişikliği İste**.`);
+      errors.push(`**${label}** veritabanında **${own.gameId}** ID'siyle kayıtlı; o ID'yi yaz. ID'si değiştiyse başvurudan sonra **ID Değiştir** butonunu kullan.`);
       continue;
     }
     const owner = findActiveByGameId(ctx.db, interaction.guildId, parsed.value.gameId);
@@ -533,8 +535,8 @@ async function submitApplication(interaction: ModalSubmitInteraction<"cached">, 
       log.info("Takım başvurusu düzenlendi", { appId: editing.id, by: userId, season: season.number });
       const done = ui
         .success("Başvurun güncellendi", `**${draft.name}**`)
-        .addFields({ name: "Kadro", value: rosterLines(getRoster(ctx.db, editing.id)) }, ...addedField);
-      await interaction.editReply({ embeds: [withWarnings(done, [...warnings])], components: [] });
+        .addFields({ name: "Kadro", value: rosterLines(getRoster(ctx.db, editing.id)) }, ...addedField, ID_CHANGE_FIELD);
+      await interaction.editReply({ embeds: [withWarnings(done, [...warnings])], components: [teamIdChangeRow(editing.id)] });
     } else {
       const app = createApplication(ctx.db, {
         seasonId: season.id,
@@ -551,9 +553,10 @@ async function submitApplication(interaction: ModalSubmitInteraction<"cached">, 
         .addFields(
           { name: "Kadro", value: rosterLines(getRoster(ctx.db, app.id)) },
           ...addedField,
+          ID_CHANGE_FIELD,
           { name: "Sırada ne var?", value: "Başvurular kapanana kadar **Başvurumu Düzenle** ile değiştirebilirsin. Kapanışta yetkililer onaylar; sonuç kaptanlara DM ile gelir." },
         );
-      await interaction.editReply({ embeds: [withWarnings(done, [...warnings])], components: [] });
+      await interaction.editReply({ embeds: [withWarnings(done, [...warnings])], components: [teamIdChangeRow(app.id)] });
     }
   } catch (err) {
     if (newLogo) await removeFile(newLogo.absolutePath);
@@ -570,6 +573,11 @@ async function submitApplication(interaction: ModalSubmitInteraction<"cached">, 
     throw err;
   }
 }
+
+const ID_CHANGE_FIELD = {
+  name: "ID değişecek mi?",
+  value: "Kayıtlı oyuncuların ID'si sorulmadı, kayıttaki bilgi kullanıldı. Birinin isim/ID'si değiştiyse **ID Değiştir**'e bas; yetkili onaylayınca güncellenir.",
+};
 
 async function removeFile(path: string): Promise<void> {
   try {

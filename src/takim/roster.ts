@@ -9,6 +9,15 @@ import type { RosterShape } from "./validation.ts";
 
 export type ResolvedMember = RosterInput & { readonly discordUserId: string };
 
+/**
+ * Başvuruda isim/ID'si sorulacak kadro üyeleri (kullanıcı kararı 2026-10-09): yalnızca veritabanında onaylı kaydı olmayanlar.
+ * `alreadyInRoster`: düzenlemede kadroda zaten olanlar (onlar da sorulmaz). Sıra kadro sırasıdır.
+ */
+export function playersNeedingIdentity(db: Database, guildId: string, all: readonly string[], alreadyInRoster: ReadonlySet<string>): string[] {
+  const registered = findApprovedByUsers(db, guildId, all);
+  return all.filter((id) => !alreadyInRoster.has(id) && !registered.has(id));
+}
+
 /** Discord kullanıcılarını kayıtlı oyunculara çevirir; kayıtsız ve başka takımdakileri listeler. ownAppId: kendi kadrosu çakışma sayılmaz. */
 export function resolveRoster(
   db: Database,
