@@ -259,6 +259,10 @@ bot aynı anda yalnızca bir makinede çalışır.
   ayarlama sistemi YOK). Sonuç: oyuncu **Sonucu Bildir** → bildirenin rakibi ya da yetkili **Onayla**; rakip itiraz edip kendi skorunu
   bildirebilir; yetkili **Skoru Yaz** / **Hükmen**. Kesinleşen sonuç geri alınmaz; tur bitince sıradaki tur kendiliğinden açılır.
   Profil: "1v1 Turnuvaları" kutusu (derece + maçlar), derece saklanmaz, maçlardan hesaplanır. /kurulum turnuva kanalı açmaz.
+- **Kayıt Sil (yetkili paneli, yetki `oyuncu-duzenle`, 2026-10-09; `src/kayit/remove.ts`, `components/kayitsil.ts` prefix `kayitsil`):**
+  üye seç → kırmızı "Evet, kaydı sil" → kayıt `rejected` olur (satır silinmez, eski maç/istatistik durur; hesap ve oyun ID'si serbest),
+  açık turnuva başvurusu ve bekleyen isim/ID talebi silinir, kayıtlı rolü alınır, ID kartı silinir, log kanalına kayıt. Bu sezon
+  takımdaki oyuncu (önce Zorunlu Fesih; kaptan önce kadrodan), bekleyen transferi ya da kurası çekilmiş turnuvası olan silinemez.
 - **/oyuncular (yetkili, 2026-10-09; `src/kayit/export.ts`):** veritabanındaki onaylı oyuncuların listesi (isim, oyun ID, mevki, takım,
   Discord) kişiye özel kartta ilk 25 + tamamı `kayitli-oyuncular.csv` dosyası.
 - **/duyuru-dm (ana yönetici, 2026-10-09; `src/duyuru/dm.ts`, prefix `dmd`):** kanaldaki mesajın linki + hedef (kayıtlı oyuncular /
