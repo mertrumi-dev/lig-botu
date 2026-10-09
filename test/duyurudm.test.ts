@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { slashCommands } from "../src/discord/commands/index.ts";
 import { componentHandlers } from "../src/discord/components/index.ts";
-import { DM_DELAY_MS, DM_MAX_FAIL_STREAK, estimateMinutes, outcomeOfError, progressText, parseMessageLink, sendSequential } from "../src/duyuru/dm.ts";
+import { DM_DELAY_MS, DM_MAX_FAIL_STREAK, DUYURU_DM_ACTIVE, estimateMinutes, outcomeOfError, progressText, parseMessageLink, sendSequential } from "../src/duyuru/dm.ts";
 
 const G = "1343134947418046486";
 
@@ -71,7 +71,8 @@ describe("duyuru DM", () => {
   it("süre tahmini ve kayıt", () => {
     assert.equal(estimateMinutes(300), 15);
     assert.equal(estimateMinutes(1), 1);
-    assert.ok(slashCommands.some((c) => c.data.name === "duyuru-dm"));
+    // Toplu DM kapalı (2026-10-09): komut kaydedilmez, buton işleyicisi kalır ("kapalı" der).
+    assert.equal(slashCommands.some((c) => c.data.name === "duyuru-dm"), DUYURU_DM_ACTIVE);
     assert.ok(componentHandlers.some((h) => h.prefix === "dmd"));
   });
 });

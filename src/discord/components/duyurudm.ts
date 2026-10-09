@@ -4,7 +4,7 @@
 
 import type { Guild, Message } from "discord.js";
 import { listRegisteredPlayers } from "../../kayit/export.ts";
-import { DM_MAX_FAIL_STREAK, progressText, runningGuilds, sendSequential, type DmTarget } from "../../duyuru/dm.ts";
+import { DM_MAX_FAIL_STREAK, DUYURU_DM_ACTIVE, progressText, runningGuilds, sendSequential, type DmTarget } from "../../duyuru/dm.ts";
 import { getGuildSettings } from "../../db/settings.ts";
 import { log } from "../../logger.ts";
 import { audit } from "../audit.ts";
@@ -56,6 +56,7 @@ export const duyuruDmHandler: ComponentHandler = {
       return void (await interaction.reply({ ...msg.error("Bu buton geçerli değil."), ...EPHEMERAL }));
     }
     if (!isMainAdmin(interaction.member, ctx.db)) return void (await interaction.reply({ ...msg.error("Bunu yalnızca ana yönetici yapabilir.", "Yetki yok"), ...EPHEMERAL }));
+    if (!DUYURU_DM_ACTIVE) return void (await interaction.update({ embeds: [ui.info("Toplu DM kapalı", "Duyuru DM gönderimi kapatıldı; gönderim başlatılmadı.")], components: [] }));
     if (runningGuilds.has(interaction.guildId)) return void (await interaction.reply({ ...msg.info("Gönderim zaten sürüyor"), ...EPHEMERAL }));
     runningGuilds.add(interaction.guildId);
     try {
