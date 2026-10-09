@@ -18,6 +18,7 @@ import { computeStandings, type StandingRow } from "../lig/standings.ts";
 import { computeValue, type ValueInput } from "../deger/value.ts";
 import { getRating, rankOf } from "../db/elo.ts";
 import { ALL_MODES, type EloMode } from "../elo/rating.ts";
+import { tournamentHistory, type TournamentHistoryLine } from "../turnuva/history.ts";
 
 export type ResultLetter = "G" | "B" | "M";
 
@@ -172,6 +173,8 @@ export interface PlayerProfile {
   readonly elo: PlayerEloLine[];
   /** Sezonluk piyasa değerleri (yeni sezon önce); `current` = güncel sezon (yoksa taban), `peak` = en yüksek */
   readonly values: { readonly current: number; readonly peak: number; readonly seasons: Array<{ readonly seasonNumber: number; readonly value: number; readonly input: ValueInput }> };
+  /** 1v1 turnuvaları (2026-10-09): derece + maçlar, yeni önce */
+  readonly tournaments: readonly TournamentHistoryLine[];
 }
 
 /** Bir ligin haftalık ödülleri: oyuncu → {maçın adamı, haftanın takımı} (onaylı haftalar; bir kez hesaplanır). */
@@ -398,7 +401,7 @@ export function loadPlayerProfile(db: Database, playerId: number, currentSeason:
     }),
   ];
 
-  return { player, current, career, seasons, recentMatches: lines.slice(-8).reverse(), teams, transfers, honours, elo, values };
+  return { player, current, career, seasons, recentMatches: lines.slice(-8).reverse(), teams, transfers, honours, elo, values, tournaments: tournamentHistory(db, playerId) };
 }
 
 /** Sezonun oyuncu değer sıralaması: bu sezon bir takımda olan onaylı oyuncular (Transfermarkt "en değerli oyuncular"). */

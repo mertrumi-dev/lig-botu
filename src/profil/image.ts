@@ -566,6 +566,28 @@ export async function renderPlayerProfileImage(input: PlayerImageInput): Promise
   });
   y = Math.max(hl, hr) + 10;
 
+  // 1v1 turnuvaları (2026-10-09): yalnızca girdiği turnuva varsa
+  if (p.tournaments.length > 0) {
+    y += 10;
+    y = await box(ctx, PAD, y, INNER, "1v1 Turnuvaları", (top) => {
+      const end = table(
+        ctx, PAD + 20, top, INNER - 40,
+        [{ label: "Turnuva", flex: 2 }, { label: "Derece", flex: 2.2 }, { label: "G-M", flex: 0.7, align: "center" }],
+        p.tournaments.slice(0, 6).map((t) => [{ text: t.name, bold: true }, t.champion ? { text: t.placementPlain, color: K.red, bold: true } : t.placementPlain, `${t.won}-${t.lost}`]),
+        "",
+      );
+      const rows = p.tournaments.slice(0, 3).flatMap((t) => t.rows.map((r) => ({ ...r, name: t.name }))).slice(0, 10);
+      if (rows.length === 0) return end;
+      return table(
+        ctx, PAD + 20, end + 16, INNER - 40,
+        [{ label: "Turnuva", flex: 1.8 }, { label: "Tur", flex: 1.4 }, { label: "Rakip", flex: 2 }, { label: "Skor", flex: 0.9, align: "center" }, { label: "", flex: 0.5, align: "center" }],
+        rows.map((r) => [r.name, r.round, { text: r.opponent, bold: true }, { text: r.score, bold: true }, r.result ? { text: r.result, badge: RESULT_COLOR[r.result] } : { text: "–", color: K.sub }]),
+        "",
+      );
+    }, "derece: şampiyon · finalist · 3.-4. · elendiği tur");
+    y += 10;
+  }
+
   y = footer(ctx, y, "TYL Lig Botu · Maç: oyuncu kadrodayken takımının oynadığı maçlar · yalnızca onaylı sonuçlar");
   return crop(canvas, y);
 }

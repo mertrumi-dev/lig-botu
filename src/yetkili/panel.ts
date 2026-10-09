@@ -33,6 +33,7 @@ import { ELO_IDS } from "../elo/view.ts";
 import { CHANNEL_GROUPS, channelSettingsOf, visibleChannelGroups, type ChannelGroup } from "./channels.ts";
 import { ELO_RANKED_ACTIVE } from "../elo/season.ts";
 import { HZ_IDS } from "../hazirlik/view.ts";
+import { TV_IDS } from "../turnuva/view.ts";
 import { PERMISSIONS, PERMISSION_KEYS } from "./permissions.ts";
 
 export const YETKILI_IDS = {
@@ -93,6 +94,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
         "🏆 **Kupa Ayarla** — UCL / UEL / UKL: takımları (hangi ligden), grupları, gruptan çıkanları ve kupanın kanallarını ayarla, kura çek, başlat; maçlar ligdeki gibi kaptan bildirimiyle *(kurulum yalnızca ana yönetici)*",
         "📜 **Kural Kartı** — kurallar kanalındaki sabit kural kartını atar/yeniler *(yalnızca ana yönetici)*",
         `🛠️ **Zorunlu Transfer / Zorunlu Fesih** — sezon içinde de: oyuncuyu bir takıma zorla geçirir (takımı varsa önce feshedilir) ya da takımından çıkarır; transfer/fesih kanalına yansır *(yetki: ${PERMISSIONS["takim-duzenle"].label})*`,
+        "⚔️ **1v1 Turnuva** — turnuva oluştur (ad + başvuru / fikstür / maç kanalı), başvuruları kapat, kura çek; tek eleme, maçlar alt başlıkta *(yalnızca ana yönetici)*",
         "🤝 **Hazırlık Panelini Kur** — hazırlık maçı kanalına Rakip Ara panelini atar/yeniler; TYL HZ rolü `/ayar hazirlik-rol` *(yalnızca ana yönetici)*",
         ...(ELO_RANKED_ACTIVE
           ? [
@@ -124,6 +126,7 @@ export function buildYetkiliPanel(): { embeds: EmbedBuilder[]; components: Actio
     new ButtonBuilder().setCustomId(TRANSFER_IDS.forced).setLabel("Zorunlu Transfer").setEmoji("🛠️").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(TRANSFER_IDS.forcedRelease).setLabel("Zorunlu Fesih").setEmoji("📤").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(HZ_IDS.setup).setLabel("Hazırlık Panelini Kur").setEmoji("🤝").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(TV_IDS.panel).setLabel("1v1 Turnuva").setEmoji("⚔️").setStyle(ButtonStyle.Primary),
   );
   const elo = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder().setCustomId(ELO_IDS.setup("elo")).setLabel("ELO Panellerini Kur").setEmoji("⚡").setStyle(ButtonStyle.Primary),
