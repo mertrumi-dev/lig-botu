@@ -964,4 +964,69 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE guild_settings ADD COLUMN hz_panel_message_id TEXT;
     `,
   },
+  {
+    id: 38,
+    name: "turnuva_1v1",
+    sql: `
+      -- 1v1 turnuva (kullanıcı isteği 2026-10-09): lig gibi yetkili panelinden kurulur, başvuru kanalından oyuncu girer
+      -- (veritabanında yoksa isim + ID ile oyuncu kaydı açılır), kura → tek eleme, tek maç. Derece maçlardan hesaplanır
+      -- (saklanmaz): şampiyon, finalist, yarı finalde elenenler 3.-4., diğerleri elendiği tur.
+      CREATE TABLE tournaments (
+        id                 INTEGER PRIMARY KEY,
+        guild_id           TEXT NOT NULL,
+        season_id          INTEGER REFERENCES seasons (id),
+        name               TEXT NOT NULL,
+        status             TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed', 'running', 'finished', 'cancelled')),
+        apply_channel_id   TEXT,
+        fixture_channel_id TEXT,
+        match_channel_id   TEXT,
+        apply_message_id   TEXT,
+        bracket_message_id TEXT,
+        total_rounds       INTEGER NOT NULL DEFAULT 0,
+        current_round      INTEGER NOT NULL DEFAULT 0,
+        champion_player_id INTEGER REFERENCES players (id),
+        created_by         TEXT NOT NULL,
+        created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        started_at         TEXT,
+        finished_at        TEXT
+      );
+      CREATE TABLE tournament_entries (
+        tournament_id INTEGER NOT NULL REFERENCES tournaments (id),
+        player_id     INTEGER NOT NULL REFERENCES players (id),
+        created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        PRIMARY KEY (tournament_id, player_id)
+      );
+      CREATE TABLE tournament_matches (
+        id                INTEGER PRIMARY KEY,
+        tournament_id     INTEGER NOT NULL REFERENCES tournaments (id),
+        round             INTEGER NOT NULL,
+        slot              INTEGER NOT NULL,
+        p1_player_id      INTEGER NOT NULL REFERENCES players (id),
+        -- NULL: bay (p1 rakipsiz üst tura çıkar)
+        p2_player_id      INTEGER REFERENCES players (id),
+        status            TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reported', 'done')),
+        p1_score          INTEGER,
+        p2_score          INTEGER,
+        winner_player_id  INTEGER REFERENCES players (id),
+        forfeit           INTEGER NOT NULL DEFAULT 0,
+        -- Bildirilen (henüz onaylanmamış) skoru giren oyuncu; onayı diğer oyuncu ya da yetkili verir
+        reported_by_player_id INTEGER REFERENCES players (id),
+        reported_at       TEXT,
+        decided_by        TEXT,
+        decided_at        TEXT,
+        thread_id         TEXT,
+        UNIQUE (tournament_id, round, slot)
+      );
+      CREATE INDEX tournament_matches_p1 ON tournament_matches (p1_player_id);
+      CREATE INDEX tournament_matches_p2 ON tournament_matches (p2_player_id);
+      -- Her turun fikstür görsel mesajları (sonuç gelince aynı mesajlar düzenlenir)
+      CREATE TABLE tournament_rounds (
+        tournament_id INTEGER NOT NULL REFERENCES tournaments (id),
+        round         INTEGER NOT NULL,
+        message_ids   TEXT NOT NULL DEFAULT '[]',
+        PRIMARY KEY (tournament_id, round)
+      );
+    `,
+  },
 ];
+
