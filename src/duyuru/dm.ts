@@ -16,31 +16,67 @@ export function parseMessageLink(raw: string, guildId: string): { channelId: str
   return { channelId: m[2]!, messageId: m[3]! };
 }
 
+/**
+ * Emniyet freni (kullanıcı isteği 2026-10-09): Discord "çok hızlı DM açıyorsun" (40003) ya da "spam sistemi işaretledi" (20026)
+ * derse, ya da arka arkaya bu kadar kişiye gitmezse gönderim durur. Çok sayıda başarısız DM denemesi spam işareti sayılabiliyor.
+ */
+export const DM_STOP_CODES: readonly number[] = [40003, 20026];
+export const DM_MAX_FAIL_STREAK = 20;
+
+/** Bir kişiye gönderimin sonucu: gitti / gitmedi (DM kapalı vb.) / Discord uyardı, dur. */
+export type DmOutcome = "sent" | "failed" | "halt";
+
+/** Discord hatasını sonuca çevirir: durdurma kodlarından biriyse "halt", değilse "failed". (saf) */
+export function outcomeOfError(err: unknown): DmOutcome {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "number" && DM_STOP_CODES.includes(code) ? "halt" : "failed";
+}
+
 export interface DmRunResult {
   readonly sent: number;
   readonly failed: number;
+  /** Fren devreye girdiyse sebebi: Discord uyarısı ya da arka arkaya başarısızlık. Normal bittiyse null. */
+  readonly stopped: "discord" | "streak" | null;
+  /** Hiç denenmeden kalan kişi sayısı */
+  readonly remaining: number;
 }
 
 /**
- * Kişilere sırayla gönderir; her biri arasında `delayMs` bekler. Bir kişiye gitmezse (DM kapalı vb.) sayılır ve geçilir.
- * `send` true dönerse gönderildi. (Discord'dan bağımsız; test edilebilir)
+ * Kişilere sırayla gönderir; her biri arasında `delayMs` bekler. Bir kişiye gitmezse (DM kapalı vb.) sayılır ve geçilir;
+ * `send` "halt" dönerse ya da arka arkaya `maxFailStreak` kişiye gitmezse durur. (Discord'dan bağımsız; test edilebilir)
  */
 export async function sendSequential(
   userIds: readonly string[],
-  send: (userId: string) => Promise<boolean>,
-  o: { delayMs?: number; sleep?: (ms: number) => Promise<void>; onProgress?: (done: number, r: DmRunResult) => void } = {},
+  send: (userId: string) => Promise<DmOutcome>,
+  o: {
+    delayMs?: number;
+    maxFailStreak?: number;
+    sleep?: (ms: number) => Promise<void>;
+    onProgress?: (done: number, r: DmRunResult) => void;
+  } = {},
 ): Promise<DmRunResult> {
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const maxStreak = o.maxFailStreak ?? DM_MAX_FAIL_STREAK;
   let sent = 0;
   let failed = 0;
+  let streak = 0;
   const unique = [...new Set(userIds)];
   for (const [i, id] of unique.entries()) {
     if (i > 0) await sleep(o.delayMs ?? DM_DELAY_MS);
-    if (await send(id).catch(() => false)) sent += 1;
-    else failed += 1;
-    o.onProgress?.(i + 1, { sent, failed });
+    const outcome = await send(id).catch(outcomeOfError);
+    if (outcome === "halt") return { sent, failed, stopped: "discord", remaining: unique.length - i };
+    if (outcome === "sent") {
+      sent += 1;
+      streak = 0;
+    } else {
+      failed += 1;
+      streak += 1;
+    }
+    const remaining = unique.length - i - 1;
+    o.onProgress?.(i + 1, { sent, failed, stopped: null, remaining });
+    if (streak >= maxStreak && remaining > 0) return { sent, failed, stopped: "streak", remaining };
   }
-  return { sent, failed };
+  return { sent, failed, stopped: null, remaining: 0 };
 }
 
 /** Süre tahmini (dakika, yukarı yuvarlanır). (saf) */

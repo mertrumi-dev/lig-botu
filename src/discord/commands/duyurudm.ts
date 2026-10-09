@@ -2,7 +2,7 @@
 // Önce kişiye özel önizleme (kaç kişiye, ne kadar sürer) + "Evet, gönder"; gönderim components/duyurudm.ts'de. 2026-10-09.
 
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, InteractionContextType, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
-import { estimateMinutes, parseMessageLink, runningGuilds, type DmTarget } from "../../duyuru/dm.ts";
+import { DM_MAX_FAIL_STREAK, estimateMinutes, parseMessageLink, runningGuilds, type DmTarget } from "../../duyuru/dm.ts";
 import { collectTargets } from "../components/duyurudm.ts";
 import { isMainAdmin } from "../permissions.ts";
 import type { SlashCommand } from "../types.ts";
@@ -45,6 +45,7 @@ export const duyuruDm: SlashCommand = {
         `**Mesaj:** ${message.url}`,
         `**Kime:** ${target === "kayitli" ? "veritabanındaki kayıtlı oyuncular" : "sunucudaki herkes (botlar hariç)"} · **${targets.ids.length} kişi**`,
         `**Süre:** yaklaşık ${estimateMinutes(targets.ids.length)} dk (Discord spam saymasın diye yavaş gönderilir)`,
+        `🛑 Discord uyarırsa ya da arka arkaya ${DM_MAX_FAIL_STREAK} kişiye gitmezse gönderim kendiliğinden durur.`,
         ...(target === "herkes" ? ["", "⚠️ Discord, bir botun herkese toplu DM atmasını spam sayıp botu kısıtlayabilir."] : []),
         "",
         "Gönderilen DM'ler **geri alınamaz**.",

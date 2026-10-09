@@ -3,7 +3,7 @@
 
 import type { Guild } from "discord.js";
 import { listRegisteredPlayers } from "../../kayit/export.ts";
-import { runningGuilds, sendSequential, type DmTarget } from "../../duyuru/dm.ts";
+import { DM_MAX_FAIL_STREAK, runningGuilds, sendSequential, type DmTarget } from "../../duyuru/dm.ts";
 import { log } from "../../logger.ts";
 import { audit } from "../audit.ts";
 import { isMainAdmin } from "../permissions.ts";
@@ -52,9 +52,11 @@ export const duyuruDmHandler: ComponentHandler = {
         targets.ids,
         async (id) => {
           const user = await ctx.client.users.fetch(id).catch(() => null);
-          if (!user || user.bot) return false;
-          const dm = await user.createDM().catch(() => null);
-          return dm ? message.forward(dm).then(() => true).catch(() => false) : false;
+          if (!user || user.bot) return "failed";
+          // DM açma ve iletme hataları fırlatılır: sendSequential kodu okuyup Discord uyarısında durur.
+          const dm = await user.createDM();
+          await message.forward(dm);
+          return "sent";
         },
         {
           onProgress: (done, s) => {
@@ -65,8 +67,21 @@ export const duyuruDmHandler: ComponentHandler = {
         },
       );
       log.info("Duyuru DM gönderimi bitti", { by: interaction.user.id, target, ...r });
-      await interaction.editReply({ embeds: [ui.success("Gönderim bitti", `✅ **${r.sent}** kişiye gitti · ❌ **${r.failed}** kişiye gitmedi (DM kapalı ya da sunucudan çıkmış).`)] }).catch(() => null);
-      await audit(ctx, interaction.guild, { action: "Duyuru DM ile iletildi", actorId: interaction.user.id, lines: [message.url, `Hedef: ${target === "kayitli" ? "kayıtlı oyuncular" : "sunucudaki herkes"}`, `Gitti: ${r.sent} · Gitmedi: ${r.failed}`] });
+      const counts = `✅ **${r.sent}** kişiye gitti · ❌ **${r.failed}** kişiye gitmedi (DM kapalı ya da sunucudan çıkmış).`;
+      const why =
+        r.stopped === "discord"
+          ? "Discord botu fazla hızlı DM attığı için uyardı."
+          : `Arka arkaya **${DM_MAX_FAIL_STREAK}** kişiye gitmedi (çoğunun DM'i kapalı).`;
+      const embed = r.stopped
+        ? ui.warning("Gönderim durduruldu", `${counts}\n**${r.remaining}** kişiye hiç denenmedi. ${why} Spam işareti almamak için bot kendiliğinden durdu; tekrar denemeden önce birkaç saat bekle, mümkünse **kayıtlı oyuncular** hedefini kullan.`)
+        : ui.success("Gönderim bitti", counts);
+      await interaction.editReply({ embeds: [embed] }).catch(() => null);
+      await audit(ctx, interaction.guild, {
+        action: r.stopped ? "Duyuru DM gönderimi durduruldu" : "Duyuru DM ile iletildi",
+        actorId: interaction.user.id,
+        kind: r.stopped ? "warning" : "info",
+        lines: [message.url, `Hedef: ${target === "kayitli" ? "kayıtlı oyuncular" : "sunucudaki herkes"}`, `Gitti: ${r.sent} · Gitmedi: ${r.failed}${r.stopped ? ` · Denenmedi: ${r.remaining} (${why})` : ""}`],
+      });
     } finally {
       runningGuilds.delete(interaction.guildId);
     }

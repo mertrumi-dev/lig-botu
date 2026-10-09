@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { slashCommands } from "../src/discord/commands/index.ts";
 import { componentHandlers } from "../src/discord/components/index.ts";
-import { DM_DELAY_MS, estimateMinutes, parseMessageLink, sendSequential } from "../src/duyuru/dm.ts";
+import { DM_DELAY_MS, DM_MAX_FAIL_STREAK, estimateMinutes, outcomeOfError, parseMessageLink, sendSequential } from "../src/duyuru/dm.ts";
 
 const G = "1343134947418046486";
 
@@ -22,13 +22,43 @@ describe("duyuru DM", () => {
       async (id) => {
         if (id === "c") throw new Error("DM kapalı");
         sent.push(id);
-        return id !== "d";
+        return id !== "d" ? "sent" : "failed";
       },
       { sleep: async (ms) => void waits.push(ms) },
     );
-    assert.deepEqual(r, { sent: 2, failed: 2 });
+    assert.deepEqual(r, { sent: 2, failed: 2, stopped: null, remaining: 0 });
     assert.deepEqual(sent, ["a", "b", "d"]);
     assert.deepEqual(waits, [DM_DELAY_MS, DM_DELAY_MS, DM_DELAY_MS]);
+  });
+
+  it("fren: Discord 'çok hızlı DM' (40003) ya da spam (20026) derse hemen durur", async () => {
+    assert.equal(outcomeOfError({ code: 40003 }), "halt");
+    assert.equal(outcomeOfError({ code: 20026 }), "halt");
+    assert.equal(outcomeOfError({ code: 50007 }), "failed", "DM kapalı: geç, durma");
+    assert.equal(outcomeOfError(new Error("ağ")), "failed");
+    const tried: string[] = [];
+    const r = await sendSequential(
+      ["a", "b", "c", "d"],
+      async (id) => {
+        tried.push(id);
+        if (id === "b") throw Object.assign(new Error("Opening DMs too fast"), { code: 40003 });
+        return "sent";
+      },
+      { sleep: async () => {} },
+    );
+    assert.deepEqual(r, { sent: 1, failed: 0, stopped: "discord", remaining: 3 });
+    assert.deepEqual(tried, ["a", "b"]);
+  });
+
+  it("fren: arka arkaya N kişiye gitmezse durur; araya giden girerse sayaç sıfırlanır", async () => {
+    assert.equal(DM_MAX_FAIL_STREAK, 20);
+    const ids = Array.from({ length: 10 }, (_, i) => `u${i}`);
+    const r = await sendSequential(ids, async () => "failed", { sleep: async () => {}, maxFailStreak: 3 });
+    assert.deepEqual(r, { sent: 0, failed: 3, stopped: "streak", remaining: 7 });
+    const mixed = await sendSequential(ids, async (id) => (id === "u2" || id === "u5" ? "sent" : "failed"), { sleep: async () => {}, maxFailStreak: 3 });
+    assert.deepEqual(mixed, { sent: 2, failed: 7, stopped: "streak", remaining: 1 });
+    const last = await sendSequential(["a", "b", "c"], async () => "failed", { sleep: async () => {}, maxFailStreak: 3 });
+    assert.equal(last.stopped, null, "son kişide sınıra ulaşmak 'durdu' sayılmaz");
   });
 
   it("süre tahmini ve kayıt", () => {
