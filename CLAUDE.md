@@ -248,6 +248,8 @@ bot aynı anda yalnızca bir makinede çalışır.
   İkinci arayan en eski bekleyenle eşleşir (kişi ve takım adı başına tek arama, 60 dk sonra düşer) → hazırlık kanalına eşleşme görseli +
   ondan alt başlık, sohbet kanalına yazı (Kanal Ayarla → Hazırlık Maçı: kanal + sohbet), iki tarafa DM. Oda `TYL HZ #N`, ilk arayan kurar;
   **2 haneli şifre yalnızca DM'de** (DM kapalıysa konudaki Şifreyi Göster). Puan/sonuç yok; **Maç Bitti** (ya da 3 saat) → konu silinir.
+- **/oyuncular (yetkili, 2026-10-09; `src/kayit/export.ts`):** veritabanındaki onaylı oyuncuların listesi (isim, oyun ID, mevki, takım,
+  Discord) kişiye özel kartta ilk 25 + tamamı `kayitli-oyuncular.csv` dosyası.
 - **Sunucu kurulumu (kullanıcı isteği 2026-10-04; `src/kurulum/`, `/kurulum [lig]`):** sunucu sahibi / Yönetici. Önce önizleme
   (➕ açılacak · 🔗 bağlanacak · ✔️ zaten ayarlı · 🖼️ panel), **Onayla** ile: sunucu rolünü AÇMAZ (sunucuda var; ayar boşsa Yetkili/Kaptan/Kayıtlı Oyuncu adlı role bağlanır, yoksa uyarır; tek istisna bota özgü **TYL HZ** — yoksa açılır, 2026-10-08), kanallar,
   bot ayarları, paneller (kural kartı, kayıt/takım afişi + paneli, yetkili paneli, ELO kuyruğu, Ranked paneli, liderlikler). Adlar TYL
