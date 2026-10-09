@@ -102,6 +102,8 @@ function inInterval(playedAt: string | null, m: Membership): boolean {
 }
 
 export interface PlayerMatchLine {
+  /** null: lig/kupa maçı; doluysa 1v1 turnuva maçı ("1V1 Turnuvası · YF"; istatistik yok — kullanıcı kararı 2026-10-09) */
+  readonly stage: string | null;
   readonly seasonNumber: number;
   readonly leagueName: string;
   readonly round: number;
@@ -165,7 +167,11 @@ export interface PlayerProfile {
   readonly recentMatches: PlayerMatchLine[];
   readonly teams: Array<{ readonly seasonNumber: number; readonly teamName: string; readonly role: MemberRole | null; readonly current: boolean }>;
   readonly transfers: PlayerTransferLine[];
-  readonly honours: { readonly champion: number; readonly goals: number; readonly assists: number; readonly cleanSheets: number; readonly potw: number; readonly totw: number };
+  readonly honours: {
+    readonly champion: number; readonly goals: number; readonly assists: number; readonly cleanSheets: number; readonly potw: number; readonly totw: number;
+    /** 1v1 turnuva dereceleri (bitmiş turnuvalar): şampiyon / finalist / yarı finalist */
+    readonly tournamentChampion: number; readonly tournamentRunnerUp: number; readonly tournamentSemi: number;
+  };
   /**
    * Rekabet: ilk satır (`rush`) ORTAK puan ve tüm ELO+Ranked maçlarının toplamı (puan tek; 2026-09-26). Diğer satırlar mod bazında
    * maç / G-M (kesin maçlardan); onlarda `rating` ortak puandır, `rank` yok.
@@ -205,7 +211,7 @@ function honoursFor(db: Database, cache: HonourCache, leagueId: number, playerId
   return m.get(playerId) ?? { potw: 0, totw: 0 };
 }
 
-type MatchLine = PlayerMatchLine & { teamId: number; leagueId: number; matchId: number };
+type MatchLine = PlayerMatchLine & { teamId: number; leagueId: number; matchId: number; playedAt: string | null };
 
 /** Sezon bazında değer girdileri ve değerler (tüm ligler/takımlar toplanır). */
 export function seasonValues(
@@ -285,6 +291,7 @@ export function playerMatchLines(db: Database, playerId: number, memberships: re
       seen.add(row.id);
       const st = stats.get(row.id);
       lines.push({
+        stage: null, playedAt: row.played_at,
         seasonNumber: row.season_number, leagueName: row.league_name, round: row.round, playRound: row.play_round,
         homeName: name(row.home_team_id), awayName: name(row.away_team_id), homeScore: row.home_score, awayScore: row.away_score,
         result: resultFor(m.teamId, row), forfeit: row.status === "forfeit", unreported: row.unreported === 1,
@@ -305,6 +312,7 @@ export function playerMatchLines(db: Database, playerId: number, memberships: re
     if (!row) continue;
     seen.add(matchId);
     lines.push({
+      stage: null, playedAt: null,
       seasonNumber: row.season_number, leagueName: row.league_name, round: row.round, playRound: row.play_round,
       homeName: name(row.home_team_id), awayName: name(row.away_team_id), homeScore: row.home_score, awayScore: row.away_score,
       result: resultFor(st.teamId, row), forfeit: row.status === "forfeit", unreported: row.unreported === 1,
@@ -313,6 +321,43 @@ export function playerMatchLines(db: Database, playerId: number, memberships: re
   }
   lines.sort((a, b) => a.seasonNumber - b.seasonNumber || a.playRound - b.playRound || a.round - b.round || a.matchId - b.matchId);
   return lines;
+}
+
+/** Tur adının kısası (Maçları tablosunun dar ilk sütunu için). */
+function shortRound(label: string): string {
+  if (label === "Final") return "F";
+  if (label === "Yarı Final") return "YF";
+  if (label === "Çeyrek Final") return "ÇF";
+  return label.replace(/^Son /, "S").replace(/^(\d+)\. Tur$/, "T$1");
+}
+
+/**
+ * "Maçları" tablosu (son 8): lig/kupa maçları + kesinleşmiş 1v1 turnuva maçları (bay hariç), eskiden yeniye sıralanıp sondan 8'i, yeni önce.
+ * Turnuva maçı profil sahibi solda "Oyuncu 5 - 1 Rakip" diye yazılır; gol/asist/CS yok.
+ */
+function recentMatches(lines: readonly MatchLine[], tournaments: readonly TournamentHistoryLine[], playerName: string): PlayerMatchLine[] {
+  const timed: Array<{ line: PlayerMatchLine; season: number; at: string }> = lines.map((l) => ({ line: l, season: l.seasonNumber, at: l.playedAt ?? "" }));
+  for (const t of tournaments) {
+    for (const r of t.rows) {
+      if (r.result === null) continue;
+      // 1v1'de ev sahibi yok: profil sahibi solda, rakip sağda ("Onbir 5 - 1 Gunes"; kullanıcı örneği 2026-10-09).
+      const left = { name: playerName, score: r.own };
+      const right = { name: r.opponent, score: r.their };
+      const season = t.seasonNumber ?? 0;
+      timed.push({
+        season,
+        at: r.decidedAt ?? "",
+        line: {
+          stage: `1V1 Turnuvası · ${shortRound(r.round)}`, seasonNumber: season, leagueName: t.name, round: 0, playRound: 0,
+          homeName: left.name, awayName: right.name, homeScore: r.forfeit ? null : left.score, awayScore: r.forfeit ? null : right.score,
+          result: r.result, forfeit: r.forfeit, unreported: false, goals: 0, assists: 0, cleanSheets: 0,
+        },
+      });
+    }
+  }
+  // Kararlı sıralama: lig satırları zaten sıralı; sezon, sonra tarih (tarihsiz eski satırlar sezonun başında kalır).
+  timed.sort((a, b) => a.season - b.season || a.at.localeCompare(b.at));
+  return timed.slice(-8).reverse().map((x) => x.line);
 }
 
 export function loadPlayerProfile(db: Database, playerId: number, currentSeason: Season | null): PlayerProfile | null {
@@ -368,7 +413,9 @@ export function loadPlayerProfile(db: Database, playerId: number, currentSeason:
     ...(db.prepare("SELECT team_id, kind, created_at FROM releases WHERE player_id = ?").all(playerId) as Array<{ team_id: number; kind: "captain" | "self" | "forced"; created_at: string }>).map((r) => ({ at: r.created_at, kind: `release_${r.kind}` as PlayerTransferLine["kind"], teamName: name(r.team_id) })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 
-  // Ödüller: arşivlerden (şampiyonluk, krallıklar) + tüm liglerde haftalık ödüller.
+  const tournaments = tournamentHistory(db, playerId);
+
+  // Ödüller: arşivlerden (şampiyonluk, krallıklar) + tüm liglerde haftalık ödüller + 1v1 turnuva dereceleri.
   const archives = listArchives(db, player.guildId);
   const teamIdsBySeason = new Map<number, Set<number>>();
   for (const m of memberships) teamIdsBySeason.set(m.seasonNumber, new Set([...(teamIdsBySeason.get(m.seasonNumber) ?? []), m.teamId]));
@@ -379,6 +426,9 @@ export function loadPlayerProfile(db: Database, playerId: number, currentSeason:
     assists: archives.filter((a) => isLeader(a.leaders.assists)).length,
     cleanSheets: archives.filter((a) => isLeader(a.leaders.cleanSheets)).length,
     ...weeklyHonours(db, cache, playerId, [...new Set(lines.map((l) => l.leagueId))]),
+    tournamentChampion: tournaments.filter((t) => t.placementKind === "champion").length,
+    tournamentRunnerUp: tournaments.filter((t) => t.placementKind === "runnerUp").length,
+    tournamentSemi: tournaments.filter((t) => t.placementKind === "semi").length,
   };
 
   // Piyasa değerleri (sezonluk).
@@ -401,7 +451,7 @@ export function loadPlayerProfile(db: Database, playerId: number, currentSeason:
     }),
   ];
 
-  return { player, current, career, seasons, recentMatches: lines.slice(-8).reverse(), teams, transfers, honours, elo, values, tournaments: tournamentHistory(db, playerId) };
+  return { player, current, career, seasons, recentMatches: recentMatches(lines, tournaments, player.gameName), teams, transfers, honours, elo, values, tournaments };
 }
 
 /** Sezonun oyuncu değer sıralaması: bu sezon bir takımda olan onaylı oyuncular (Transfermarkt "en değerli oyuncular"). */

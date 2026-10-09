@@ -258,7 +258,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   ağacı (≤ 64 oyuncu) + şampiyon görseli. Her maça maç kanalında alt başlık (iki oyuncu etiketli, saati yazışarak ayarlarlar; lig saat
   ayarlama sistemi YOK). Sonuç: oyuncu **Sonucu Bildir** → bildirenin rakibi ya da yetkili **Onayla**; rakip itiraz edip kendi skorunu
   bildirebilir; yetkili **Skoru Yaz** / **Hükmen**. Kesinleşen sonuç geri alınmaz; tur bitince sıradaki tur kendiliğinden açılır.
-  Profil: "1v1 Turnuvaları" kutusu (derece + maçlar), derece saklanmaz, maçlardan hesaplanır. /kurulum turnuva kanalı açmaz.
+  Profil (kullanıcı kararı 2026-10-09: ayrı bölüm YOK): kesinleşen turnuva maçları "Maçları" tablosunda ("1V1 Turnuvası · YF", profil sahibi solda, G/A/CS yok — 1v1'de istatistik olmaz), derece Kupalar / Ödüller'de ("Turnuva Şampiyonluğu / İkinciliği / 3.-4." — 1v1 yazmaz, ileride başka turnuvalar da sayılsın diye; yalnızca varsa); derece saklanmaz, maçlardan hesaplanır. /kurulum turnuva kanalı açmaz.
 - **Kayıt Sil (yetkili paneli, yetki `oyuncu-duzenle`, 2026-10-09; `src/kayit/remove.ts`, `components/kayitsil.ts` prefix `kayitsil`):**
   üye seç → kırmızı "Evet, kaydı sil" → kayıt `rejected` olur (satır silinmez, eski maç/istatistik durur; hesap ve oyun ID'si serbest),
   açık turnuva başvurusu ve bekleyen isim/ID talebi silinir, kayıtlı rolü alınır, ID kartı silinir, log kanalına kayıt. Bu sezon
