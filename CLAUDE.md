@@ -258,6 +258,8 @@ bot aynı anda yalnızca bir makinede çalışır.
   ayarlama sistemi YOK). Sonuç: oyuncu **Sonucu Bildir** → bildirenin rakibi ya da yetkili **Onayla**; rakip itiraz edip kendi skorunu
   bildirebilir; yetkili **Skoru Yaz** / **Hükmen**. Kesinleşen sonuç geri alınmaz; tur bitince sıradaki tur kendiliğinden açılır.
   Profil: "1v1 Turnuvaları" kutusu (derece + maçlar), derece saklanmaz, maçlardan hesaplanır. /kurulum turnuva kanalı açmaz.
+- **/oyuncular (yetkili, 2026-10-09; `src/kayit/export.ts`):** veritabanındaki onaylı oyuncuların listesi (isim, oyun ID, mevki, takım,
+  Discord) kişiye özel kartta ilk 25 + tamamı `kayitli-oyuncular.csv` dosyası.
 - **Sunucu kurulumu (kullanıcı isteği 2026-10-04; `src/kurulum/`, `/kurulum [lig]`):** sunucu sahibi / Yönetici. Önce önizleme
   (➕ açılacak · 🔗 bağlanacak · ✔️ zaten ayarlı · 🖼️ panel), **Onayla** ile: sunucu rolünü AÇMAZ (sunucuda var; ayar boşsa Yetkili/Kaptan/Kayıtlı Oyuncu adlı role bağlanır, yoksa uyarır; tek istisna bota özgü **TYL HZ** — yoksa açılır, 2026-10-08), kanallar,
   bot ayarları, paneller (kural kartı, kayıt/takım afişi + paneli, yetkili paneli, ELO kuyruğu, Ranked paneli, liderlikler). Adlar TYL
