@@ -263,7 +263,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   Discord) kişiye özel kartta ilk 25 + tamamı `kayitli-oyuncular.csv` dosyası.
 - **/duyuru-dm (ana yönetici, 2026-10-09; `src/duyuru/dm.ts`, prefix `dmd`):** kanaldaki mesajın linki + hedef (kayıtlı oyuncular /
   sunucudaki herkes — REST üye listesi, Server Members Intent gerekir) → önizleme + "Evet, gönder" → Discord "ilet" ile DM, 3 sn arayla
-  (spam riski; kullanıcıya anlatıldı). Gönderim bellekte; restart yarıda keser. Özet log kanalına.
+  (spam riski; kullanıcıya anlatıldı). **Fren:** Discord 40003/20026 derse ya da arka arkaya 20 kişiye gitmezse durur, kalan sayıyı söyler. Gönderim bellekte; restart yarıda keser. Özet log kanalına.
 - **Sunucu kurulumu (kullanıcı isteği 2026-10-04; `src/kurulum/`, `/kurulum [lig]`):** sunucu sahibi / Yönetici. Önce önizleme
   (➕ açılacak · 🔗 bağlanacak · ✔️ zaten ayarlı · 🖼️ panel), **Onayla** ile: sunucu rolünü AÇMAZ (sunucuda var; ayar boşsa Yetkili/Kaptan/Kayıtlı Oyuncu adlı role bağlanır, yoksa uyarır; tek istisna bota özgü **TYL HZ** — yoksa açılır, 2026-10-08), kanallar,
   bot ayarları, paneller (kural kartı, kayıt/takım afişi + paneli, yetkili paneli, ELO kuyruğu, Ranked paneli, liderlikler). Adlar TYL
