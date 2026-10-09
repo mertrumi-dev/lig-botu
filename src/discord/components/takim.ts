@@ -44,6 +44,7 @@ import { log } from "../../logger.ts";
 import { isDemoUser } from "../../demo/state.ts";
 import { UploadError, saveUploadFromUrl, uploadAbsolutePath } from "../../storage/uploads.ts";
 import { applyRoleChanges, roleChangesForApproval } from "../../takim/roles.ts";
+import { shrinkLogo } from "../../takim/logo.ts";
 import { playersNeedingIdentity, resolveRoster } from "../../takim/roster.ts";
 import {
   TAKIM_FIELDS,
@@ -53,7 +54,7 @@ import {
   type TeamDecisionInfo,
 } from "../../takim/staffMessage.ts";
 import {
-  LOGO_MAX_BYTES,
+  LOGO_UPLOAD_MAX_BYTES,
   PLAYERS_MAX,
   PLAYERS_MIN,
   TEAM_NAME_MAX,
@@ -218,7 +219,7 @@ export function buildTeamModal(customId: string, title: string, d: ModalDefaults
       new LabelBuilder()
         .setLabel("Takım logosu")
         .setDescription(
-          (d.logoOptional ? "Boş bırakırsan mevcut logo kalır. " : "") + `PNG/JPG, en fazla ${LOGO_MAX_BYTES / 1024} KB; takım rolünün ikonu olur.`,
+          (d.logoOptional ? "Boş bırakırsan mevcut logo kalır. " : "") + "PNG/JPG; büyükse bot küçültür. Takım rolünün ikonu olur.",
         )
         .setFileUploadComponent(
           // Discord'da hiç zorunlu değil: dosya alanını göstermeyen eski Discord uygulamalarında zorunlu alan formu
@@ -500,7 +501,8 @@ async function submitApplication(interaction: ModalSubmitInteraction<"cached">, 
   if (draft.logo) {
     const fileName = `${season.id}-${userId}-${Date.now()}.${imageExtension(draft.logo.contentType)}`;
     try {
-      newLogo = await saveUploadFromUrl(ctx.config.dataDir, "teams", fileName, draft.logo.url, LOGO_MAX_BYTES);
+      newLogo = await saveUploadFromUrl(ctx.config.dataDir, "teams", fileName, draft.logo.url, LOGO_UPLOAD_MAX_BYTES);
+      await shrinkLogo(newLogo.absolutePath);
     } catch (err) {
       if (err instanceof UploadError) return void (await fail(err.message));
       throw err;
