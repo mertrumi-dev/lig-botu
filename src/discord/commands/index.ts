@@ -18,9 +18,11 @@ import { panel } from "./panel.ts";
 import { profil } from "./profil.ts";
 import { takim } from "./takim.ts";
 import { ELO_RANKED_ACTIVE } from "../../elo/season.ts";
+import { DUYURU_DM_ACTIVE } from "../../duyuru/dm.ts";
 
 // /elo ve /rank: ELO ve Ranked bu sezon kapalı (2026-10-08); kayıt edilmezler, Discord'dan kalkarlar.
-export const slashCommands: readonly SlashCommand[] = [durum, ayar, panel, basvuru, gecmis, profil, kart, takim, degerler, ...(ELO_RANKED_ACTIVE ? [elo, rank] : []), demo, kurulum, oyuncular, duyuruDm];
+// /duyuru-dm: toplu DM kapalı (2026-10-09).
+export const slashCommands: readonly SlashCommand[] = [durum, ayar, panel, basvuru, gecmis, profil, kart, takim, degerler, ...(ELO_RANKED_ACTIVE ? [elo, rank] : []), demo, kurulum, oyuncular, ...(DUYURU_DM_ACTIVE ? [duyuruDm] : [])];
 
 export function buildCommandMap(): ReadonlyMap<string, SlashCommand> {
   const map = new Map<string, SlashCommand>();

@@ -95,5 +95,11 @@ export function estimateMinutes(count: number, delayMs = DM_DELAY_MS): number {
   return Math.max(1, Math.ceil((count * delayMs) / 60_000));
 }
 
+/**
+ * Toplu DM kapalı (kullanıcı kararı 2026-10-09 "mesaj olayını komple durdur"): /duyuru-dm kaydedilmez, eski önizlemelerdeki
+ * "Evet, gönder" butonu gönderim başlatmaz. Kod silinmedi; açmak için true yap.
+ */
+export const DUYURU_DM_ACTIVE = false;
+
 /** Sunucu başına çalışan gönderim (aynı anda ikincisi başlatılmaz). */
 export const runningGuilds = new Set<string>();
