@@ -161,6 +161,39 @@ export function removeEntry(db: Database, tournamentId: number, playerId: number
   return db.prepare("DELETE FROM tournament_entries WHERE tournament_id = ? AND player_id = ?").run(tournamentId, playerId).changes > 0;
 }
 
+/**
+ * Başvurulardaki oyuncuyu oyun ID'si (# isteğe bağlı) ya da oyun içi isimle bulur (büyük/küçük harf fark etmez).
+ * Yetkili "Oyuncu Değiştir" için: sunucudan çıkmış oyuncu kişi seçicide görünmediğinden yazıyla aranır.
+ */
+export function findEntryByIdentity(db: Database, tournamentId: number, query: string): { playerId: number; gameName: string; gameId: string }[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const id = q.startsWith("#") ? q : `#${q}`;
+  const rows = db
+    .prepare("SELECT p.id, p.game_name, p.game_id FROM tournament_entries e JOIN players p ON p.id = e.player_id WHERE e.tournament_id = ?")
+    .all(tournamentId) as Array<{ id: number; game_name: string; game_id: string }>;
+  const byId = rows.filter((r) => r.game_id.toLowerCase() === id);
+  const hits = byId.length > 0 ? byId : rows.filter((r) => r.game_name.toLowerCase() === q);
+  return hits.map((r) => ({ playerId: r.id, gameName: r.game_name, gameId: r.game_id }));
+}
+
+/** Kura çekilmeden (başvurular açık ya da kapalı) yetkili bir oyuncuyu başkasıyla değiştirir; oyuncu sayısı aynı kalır. */
+export function replaceEntry(db: Database, tournamentId: number, outPlayerId: number, inPlayerId: number): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const t = findTournament(db, tournamentId);
+    if (!t || (t.status !== "open" && t.status !== "closed")) throw new TurnuvaError("Kura çekilmiş turnuvada oyuncu değiştirilemez. Önce **Kurayı Sıfırla**.");
+    if (!hasEntry(db, tournamentId, outPlayerId)) throw new TurnuvaError("Çıkacak oyuncu bu turnuvanın başvurularında yok.");
+    if (hasEntry(db, tournamentId, inPlayerId)) throw new TurnuvaError("Girecek oyuncu zaten bu turnuvada.");
+    db.prepare("DELETE FROM tournament_entries WHERE tournament_id = ? AND player_id = ?").run(tournamentId, outPlayerId);
+    db.prepare("INSERT INTO tournament_entries (tournament_id, player_id) VALUES (?, ?)").run(tournamentId, inPlayerId);
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
 // ---------------------------------------------------------------- Maçlar
 
 export type MatchStatus = "open" | "reported" | "done";
@@ -246,6 +279,42 @@ function insertSlots(db: Database, tournamentId: number, round: number, slots: r
   for (const s of slots) {
     ins.run(tournamentId, round, s.slot, s.p1, s.p2);
     if (s.p2 === null) bye.run(tournamentId, round, s.slot);
+  }
+}
+
+export interface ResetLeftovers {
+  readonly threadIds: string[];
+  readonly fixtureMessageIds: string[];
+  readonly bracketMessageId: string | null;
+}
+
+/**
+ * Kurayı sıfırlar (kullanıcı isteği 2026-10-11: kuradan sonra sunucuda olmayan oyuncu fark edildi): yalnızca 1. turda ve hiçbir
+ * gerçek maç kesinleşmemişken. Maçlar ve tur mesaj kayıtları silinir, turnuva "başvurular kapalı" durumuna döner (başvurular
+ * durur). Discord'da silinecek alt başlık / mesaj kimlikleri döner. Hata: TurnuvaError.
+ */
+export function resetDraw(db: Database, tournamentId: number): ResetLeftovers {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const t = findTournament(db, tournamentId);
+    if (!t) throw new TurnuvaError("Turnuva bulunamadı.");
+    if (t.status !== "running") throw new TurnuvaError("Yalnızca kurası çekilmiş, devam eden turnuvada kura sıfırlanır.");
+    if (t.currentRound !== 1) throw new TurnuvaError("1. tur bitmiş; kura artık sıfırlanamaz.");
+    const matches = listTMatches(db, tournamentId);
+    if (matches.some((m) => !isBye(m) && m.status === "done")) throw new TurnuvaError("1. turda kesinleşmiş maç var; kura sıfırlanamaz. Sorunlu maçı yetkili **Hükmen** ile kapatabilir.");
+    const left: ResetLeftovers = {
+      threadIds: matches.map((m) => m.threadId).filter((x): x is string => x !== null),
+      fixtureMessageIds: roundMessages(db, tournamentId, 1),
+      bracketMessageId: t.bracketMessageId,
+    };
+    db.prepare("DELETE FROM tournament_matches WHERE tournament_id = ?").run(tournamentId);
+    db.prepare("DELETE FROM tournament_rounds WHERE tournament_id = ?").run(tournamentId);
+    db.prepare("UPDATE tournaments SET status = 'closed', total_rounds = 0, current_round = 0, started_at = NULL, bracket_message_id = NULL WHERE id = ?").run(tournamentId);
+    db.exec("COMMIT");
+    return left;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
   }
 }
 

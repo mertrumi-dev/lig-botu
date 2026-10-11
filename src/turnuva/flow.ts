@@ -18,11 +18,13 @@ import {
   setMatchThread,
   setRoundMessages,
   type DecideResult,
+  type ResetLeftovers,
   type TMatch,
   type Tournament,
 } from "../db/turnuva.ts";
 import type { AppContext } from "../discord/types.ts";
-import { renderBracketImage, renderCupChampionImage, renderCupFixtureImage, type BracketTie, type FixtureRowInput } from "../gorsel/kupa.ts";
+import { renderCupChampionImage } from "../gorsel/kupa.ts";
+import { renderTournamentBracket, renderTournamentFixture, type BracketMatch, type TourneyMatchView } from "../gorsel/turnuva.ts";
 import { renderRankedPanelImage } from "../gorsel/rekabet.ts";
 import { upper } from "../gorsel/tyl.ts";
 import { log } from "../logger.ts";
@@ -31,8 +33,6 @@ import { APPLY_RULES, MATCH_FORMAT, buildApplyButtons, buildApplyEmbed, buildMat
 
 type Payload = MessageCreateOptions & MessageEditOptions;
 
-/** Bir fikstür görselinde en fazla bu kadar maç; fazlası ikinci görsele. */
-export const ROWS_PER_IMAGE = 16;
 /** Eleme ağacı bu kadar turdan büyükse (64'ten fazla oyuncu) çizilmez: görsel okunmayacak kadar uzar. */
 export const BRACKET_MAX_ROUNDS = 6;
 /** Maç sonucu ve kapanış satırı alt başlıkta kalır; konu kesinleşince arşivlenir (silinmez: maç kaydı). */
@@ -109,89 +109,94 @@ export async function refreshApplyPanel(ctx: AppContext, guild: Guild, tournamen
 
 // ---------------------------------------------------------------- Fikstür ve ağaç
 
-function fixtureRow(ctx: AppContext, m: TMatch): FixtureRowInput {
+/** Maçın görseldeki hâli: kesin skor, galip, bay / hükmen / onay bekliyor notu. */
+function matchView(ctx: AppContext, m: TMatch): TourneyMatchView {
   const n = matchNames(ctx, m);
+  const done = m.status === "done";
+  const scored = done && !m.forfeit && !isBye(m);
   return {
-    tag: String(m.slot),
-    tagSmall: "MAÇ",
-    home: { name: n.p1, logoPath: null },
-    away: { name: n.p2, logoPath: null },
-    score: scoreText(m),
-    ...(isBye(m) ? { sub: "bay geçti" } : m.status === "reported" ? { sub: "onay bekliyor" } : m.forfeit ? { sub: "hükmen" } : {}),
+    p1: n.p1,
+    p2: isBye(m) ? null : n.p2,
+    s1: scored ? m.p1Score : null,
+    s2: scored ? m.p2Score : null,
+    winner: done ? (m.winner === m.p1 ? 1 : 2) : null,
+    bye: isBye(m),
+    note: isBye(m) ? "bay geçti" : m.forfeit ? "hükmen" : m.status === "reported" ? "onay bekliyor" : "",
   };
 }
 
-async function roundPayloads(ctx: AppContext, t: Tournament, round: number): Promise<Payload[]> {
+/** Turun tek fikstür görseli (bütün maçlar ızgarada); çizilemezse yazılı liste. */
+async function roundPayload(ctx: AppContext, t: Tournament, round: number): Promise<Payload> {
   const matches = listTMatches(ctx.db, t.id, round);
-  const chunks: TMatch[][] = [];
-  for (let i = 0; i < matches.length; i += ROWS_PER_IMAGE) chunks.push(matches.slice(i, i + ROWS_PER_IMAGE));
   const label = roundText(t, round);
-  const out: Payload[] = [];
-  for (const [i, chunk] of chunks.entries()) {
-    const part = chunks.length > 1 ? ` · ${i + 1}/${chunks.length}` : "";
-    try {
-      const buf = await renderCupFixtureImage({ cupName: t.name, seasonNumber: seasonNo(ctx, t), title: t.name, chip: `${label}${part}`, rows: chunk.map((m) => fixtureRow(ctx, m)), note: "1v1 Turnuva · 2×3 dk" });
-      out.push({ content: "", embeds: [], files: [png(buf, `turnuva-${t.id}-tur${round}-${i + 1}.png`)], attachments: [] });
-    } catch (err) {
-      log.error("Turnuva fikstür görseli çizilemedi; yazılı listeye düşülüyor", { err, tournamentId: t.id, round });
-      const lines = chunk.map((m) => {
-        const n = matchNames(ctx, m);
-        return `${m.slot}. ${n.p1} ${scoreText(m) ?? "vs"} ${n.p2}${isBye(m) ? " (bay)" : ""}`;
-      });
-      out.push({ content: `**${t.name} · ${label}${part}**\n${lines.join("\n")}`, embeds: [], files: [], attachments: [] });
-    }
+  try {
+    const buf = await renderTournamentFixture({ title: t.name, seasonNumber: seasonNo(ctx, t), chip: `${label} · ${matches.filter((m) => !isBye(m)).length} MAÇ`, note: "1v1 Turnuva · 2×3 dk", matches: matches.map((m) => ({ ...matchView(ctx, m), no: m.slot })) });
+    return { content: "", embeds: [], files: [png(buf, `turnuva-${t.id}-tur${round}.png`)], attachments: [] };
+  } catch (err) {
+    log.error("Turnuva fikstür görseli çizilemedi; yazılı listeye düşülüyor", { err, tournamentId: t.id, round });
+    const lines = matches.map((m) => {
+      const n = matchNames(ctx, m);
+      return `${m.slot}. ${n.p1} ${scoreText(m) ?? "vs"} ${n.p2}${isBye(m) ? " (bay)" : ""}`;
+    });
+    return { content: `**${t.name} · ${label}**\n${lines.join("\n")}`.slice(0, 2000), embeds: [], files: [], attachments: [] };
   }
-  return out;
 }
 
-/** Turun fikstürünü atar (ilk kez) ya da var olan mesajları düzenler. */
+/** Turun fikstürünü atar (ilk kez) ya da var olan mesajı düzenler; eski düzenden kalan fazla mesajlar silinir. */
 export async function publishRound(ctx: AppContext, guild: Guild, t: Tournament, round: number): Promise<string[]> {
   const ch = await textChannel(guild, t.fixtureChannelId);
   if (!ch) return ["Fikstür kanalı bulunamadı ya da bot yazamıyor."];
-  const payloads = await roundPayloads(ctx, t, round);
-  const old = roundMessages(ctx.db, t.id, round);
-  const ids: string[] = [];
-  for (const [i, p] of payloads.entries()) {
-    const prev = old[i] ? await ch.messages.fetch(old[i]!).catch(() => null) : null;
-    if (prev && (await prev.edit(p).then(() => true).catch(() => false))) {
-      ids.push(prev.id);
-      continue;
-    }
-    try {
-      ids.push((await ch.send(p)).id);
-    } catch (err) {
-      log.error("Turnuva fikstürü atılamadı", { err, tournamentId: t.id, round });
-      return ["Fikstür kanala atılamadı."];
-    }
+  const payload = await roundPayload(ctx, t, round);
+  const [first, ...extra] = roundMessages(ctx.db, t.id, round);
+  for (const id of extra) await ch.messages.fetch(id).then((m) => m.delete()).catch(() => null);
+  const prev = first ? await ch.messages.fetch(first).catch(() => null) : null;
+  if (prev && (await prev.edit(payload).then(() => true).catch(() => false))) {
+    setRoundMessages(ctx.db, t.id, round, [prev.id]);
+    return [];
   }
-  setRoundMessages(ctx.db, t.id, round, ids);
-  return [];
+  try {
+    setRoundMessages(ctx.db, t.id, round, [(await ch.send(payload)).id]);
+    return [];
+  } catch (err) {
+    log.error("Turnuva fikstürü atılamadı", { err, tournamentId: t.id, round });
+    return ["Fikstür kanala atılamadı."];
+  }
 }
 
-function bracketTies(ctx: AppContext, t: Tournament): Array<{ label: string; ties: BracketTie[] }> {
+/**
+ * Ağacın turları: oynanmış / açık turlar gerçek maçlardan (kaynak = oyuncunun geldiği önceki tur maçı), gelecek turlar
+ * sırayla ikişer eşleşen yer tutucular (tek kalan sona; galip belliyse adı yazılır).
+ */
+export function bracketRounds(ctx: AppContext, t: Tournament): Array<{ label: string; matches: BracketMatch[] }> {
   const all = listTMatches(ctx.db, t.id);
-  const rounds: Array<{ label: string; ties: BracketTie[] }> = [];
+  const rounds: Array<{ label: string; matches: BracketMatch[] }> = [];
+  const winners: Array<Array<number | null>> = [];
   for (let r = 1; r <= t.totalRounds; r++) {
-    const count = 2 ** (t.totalRounds - r);
-    const ties: BracketTie[] = [];
-    for (let slot = 1; slot <= count; slot++) {
-      const m = all.find((x) => x.round === r && x.slot === slot);
-      if (!m) {
-        ties.push({ first: null, second: null, aggFirst: null, aggSecond: null, detail: "", winner: null });
-        continue;
-      }
-      const n = matchNames(ctx, m);
-      const done = m.status === "done";
-      ties.push({
-        first: { name: n.p1, logoPath: null },
-        second: { name: n.p2, logoPath: null },
-        aggFirst: done && !m.forfeit && !isBye(m) ? m.p1Score : null,
-        aggSecond: done && !m.forfeit && !isBye(m) ? m.p2Score : null,
-        detail: isBye(m) ? "bay" : m.forfeit ? "hükmen" : "",
-        winner: done ? (m.winner === m.p1 ? "first" : "second") : null,
+    const real = all.filter((m) => m.round === r);
+    if (real.length > 0) {
+      const prev = r > 1 ? all.filter((m) => m.round === r - 1) : [];
+      rounds.push({
+        label: roundText(t, r),
+        matches: real.map((m) => ({
+          ...matchView(ctx, m),
+          sources: [m.p1, m.p2].map((p) => prev.findIndex((x) => x.status === "done" && x.winner === p)).filter((i) => i >= 0),
+        })),
       });
+      winners.push(real.map((m) => (m.status === "done" ? m.winner : null)));
+      continue;
     }
-    rounds.push({ label: roundText(t, r), ties });
+    const prevW = winners[winners.length - 1] ?? [];
+    const matches: BracketMatch[] = [];
+    const next: Array<number | null> = [];
+    for (let i = 0; i < prevW.length; i += 2) {
+      const a = prevW[i] ?? null;
+      const single = i + 1 >= prevW.length;
+      const b = single ? null : (prevW[i + 1] ?? null);
+      matches.push({ p1: a === null ? null : playerInfo(ctx, a).name, p2: b === null ? null : playerInfo(ctx, b).name, s1: null, s2: null, winner: null, bye: false, note: "", sources: single ? [i] : [i, i + 1] });
+      next.push(null);
+    }
+    rounds.push({ label: roundText(t, r), matches });
+    winners.push(next);
   }
   return rounds;
 }
@@ -204,7 +209,14 @@ export async function refreshBracket(ctx: AppContext, guild: Guild, tournamentId
   if (!ch) return;
   let payload: Payload;
   try {
-    const buf = await renderBracketImage({ cupName: t.name, seasonNumber: seasonNo(ctx, t), chip: t.status === "finished" ? "TAMAMLANDI" : "ELEME AĞACI", rounds: bracketTies(ctx, t), note: "1v1 Turnuva" });
+    const buf = await renderTournamentBracket({
+      title: t.name,
+      seasonNumber: seasonNo(ctx, t),
+      chip: t.status === "finished" ? "TAMAMLANDI" : "ELEME AĞACI",
+      rounds: bracketRounds(ctx, t),
+      note: "1v1 Turnuva · 2×3 dk",
+      champion: t.championPlayerId === null ? null : playerInfo(ctx, t.championPlayerId).name,
+    });
     payload = { content: "", embeds: [], files: [png(buf, `turnuva-${t.id}-agac.png`)], attachments: [] };
   } catch (err) {
     log.error("Turnuva eleme ağacı çizilemedi", { err, tournamentId: t.id });
@@ -226,7 +238,7 @@ export async function refreshBracket(ctx: AppContext, guild: Guild, tournamentId
 /** Maçın tek satırlık görseli (konu açılışı ve sonuç). */
 async function matchImage(ctx: AppContext, t: Tournament, m: TMatch): Promise<AttachmentBuilder | null> {
   try {
-    const buf = await renderCupFixtureImage({ cupName: t.name, seasonNumber: seasonNo(ctx, t), title: t.name, chip: roundText(t, m.round), rows: [fixtureRow(ctx, m)], note: MATCH_FORMAT });
+    const buf = await renderTournamentFixture({ title: t.name, seasonNumber: seasonNo(ctx, t), chip: roundText(t, m.round), note: MATCH_FORMAT, matches: [{ ...matchView(ctx, m), no: m.slot }] });
     return png(buf, `turnuva-mac-${m.id}.png`);
   } catch (err) {
     log.error("Turnuva maç görseli çizilemedi", { err, matchId: m.id });
@@ -350,4 +362,20 @@ export async function announceStart(ctx: AppContext, guild: Guild, tournamentId:
   const w = await refreshApplyPanel(ctx, guild, t.id);
   if (w) warnings.push(w);
   return warnings;
+}
+
+/** Sıfırlanan kuranın Discord'daki izlerini siler: maç alt başlıkları, 1. tur fikstür mesajları, eleme ağacı. Uyarılar döner. */
+export async function cleanupReset(guild: Guild, t: Tournament, left: ResetLeftovers): Promise<string[]> {
+  let failed = 0;
+  for (const id of left.threadIds) {
+    const th = await guild.channels.fetch(id).catch(() => null);
+    if (th && !(await th.delete("1v1 turnuva kurası sıfırlandı").then(() => true).catch(() => false))) failed += 1;
+  }
+  const ch = await textChannel(guild, t.fixtureChannelId);
+  for (const id of [...left.fixtureMessageIds, ...(left.bracketMessageId ? [left.bracketMessageId] : [])]) {
+    const m = ch ? await ch.messages.fetch(id).catch(() => null) : null;
+    if (m && !(await m.delete().then(() => true).catch(() => false))) failed += 1;
+  }
+  if (failed > 0) log.warn("Turnuva kura sıfırlama: bazı mesaj/konular silinemedi", { tournamentId: t.id, failed });
+  return failed > 0 ? [`${failed} eski fikstür mesajı / maç konusu silinemedi (izin); elle silinebilir.`] : [];
 }

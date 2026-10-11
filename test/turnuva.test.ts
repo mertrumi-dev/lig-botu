@@ -15,21 +15,27 @@ import {
   entryCount,
   findTournament,
   listTMatches,
+  findEntryByIdentity,
   removeEntry,
+  replaceEntry,
   reportScore,
   setRegistrationOpen,
+  resetDraw,
+  setMatchThread,
   startTournament,
   type TMatch,
 } from "../src/db/turnuva.ts";
 import { componentHandlers } from "../src/discord/components/index.ts";
 import { renderBracketImage, renderCupChampionImage, renderCupFixtureImage } from "../src/gorsel/kupa.ts";
+import { bracketSides, renderTournamentBracket, renderTournamentFixture, type BracketMatch } from "../src/gorsel/turnuva.ts";
+import { removalProblems, removeRegistration } from "../src/kayit/remove.ts";
 import { setLevel } from "../src/logger.ts";
 import { loadPlayerProfile } from "../src/profil/data.ts";
 import { renderPlayerProfileImage } from "../src/profil/image.ts";
 import { buildPlayerProfileEmbeds } from "../src/profil/view.ts";
 import { bracketSize, drawFirstRound, nextRoundSlots, placementOf, placementText, roundCount, roundLabel, scoreProblem } from "../src/turnuva/bracket.ts";
 import { tournamentHistory } from "../src/turnuva/history.ts";
-import { TV_IDS, buildApplyModal, buildCard, buildManager, buildMatchButtons, buildReportCard, buildSetupModal, scoreText } from "../src/turnuva/view.ts";
+import { TV_IDS, buildApplyModal, buildCard, buildManager, buildMatchButtons, buildReportCard, buildSetupModal, buildSwapModal, scoreText } from "../src/turnuva/view.ts";
 
 const G = "1000";
 /** Sabit sıralı "rastgele": kura testleri tekrarlanabilir olsun. */
@@ -249,6 +255,47 @@ describe("1v1 turnuva: veritabanı akışı", () => {
     assert.ok(champ.rows.some((r) => r.round === "Final" && r.score === "2 - 1" && r.result === "G"));
   });
 
+  it("oyuncu değiştir: kura öncesi ID ya da isimle bulunur, yerine başkası girer; sayı aynı kalır; kurada olmaz", () => {
+    const t = make(4);
+    assert.deepEqual(findEntryByIdentity(db, t.id, "ID2").map((e) => e.playerId), [players[2]]);
+    assert.deepEqual(findEntryByIdentity(db, t.id, "#id2").map((e) => e.playerId), [players[2]]);
+    assert.deepEqual(findEntryByIdentity(db, t.id, " oyuncu1 ").map((e) => e.playerId), [players[1]]);
+    assert.deepEqual(findEntryByIdentity(db, t.id, "Oyuncu5"), []); // başvurmamış
+    setRegistrationOpen(db, t.id, false);
+    replaceEntry(db, t.id, players[2]!, players[5]!);
+    assert.equal(entryCount(db, t.id), 4);
+    assert.deepEqual(findEntryByIdentity(db, t.id, "#id5").map((e) => e.playerId), [players[5]]);
+    assert.deepEqual(findEntryByIdentity(db, t.id, "#id2"), []);
+    assert.throws(() => replaceEntry(db, t.id, players[2]!, players[4]!), /başvurularında yok/);
+    assert.throws(() => replaceEntry(db, t.id, players[0]!, players[1]!), /zaten/);
+    startTournament(db, t.id, () => 0.5);
+    assert.throws(() => replaceEntry(db, t.id, players[0]!, players[4]!), /Kurayı Sıfırla/);
+    assert.equal(entryCount(db, t.id), 4);
+  });
+
+  it("kura sıfırlama: 1. turda maçlar silinir, turnuva kapalıya döner, oyuncu çıkarılıp yeniden çekilir; kesin maç varsa olmaz", () => {
+    const t = make(5);
+    setRegistrationOpen(db, t.id, false);
+    startTournament(db, t.id, seq());
+    const [m1] = listTMatches(db, t.id, 1);
+    setMatchThread(db, m1!.id, "th1");
+    const left = resetDraw(db, t.id);
+    assert.deepEqual(left.threadIds, ["th1"]);
+    const back = findTournament(db, t.id)!;
+    assert.deepEqual([back.status, back.totalRounds, back.currentRound], ["closed", 0, 0]);
+    assert.equal(listTMatches(db, t.id).length, 0);
+    assert.equal(entryCount(db, t.id), 5);
+    assert.throws(() => resetDraw(db, t.id), /devam eden/);
+    // kurası çekilmemiş turnuvadan kayıt silinebilir ve başvurudan çıkar
+    assert.deepEqual(removalProblems(db, findById(db, players[4]!)!), []);
+    assert.deepEqual(removeRegistration(db, players[4]!, "admin").tournamentIds, [t.id]);
+    assert.equal(entryCount(db, t.id), 4);
+    startTournament(db, t.id, seq());
+    assert.equal(listTMatches(db, t.id, 1).filter((m) => m.p2 === null).length, 0);
+    playOut(listTMatches(db, t.id, 1)[0]!);
+    assert.throws(() => resetDraw(db, t.id), /kesinleşmiş/);
+  });
+
   it("2 oyuncu: tek maç final; iptal yalnızca kura öncesi; iptal edilen profilde görünmez", () => {
     const t = make(2);
     setRegistrationOpen(db, t.id, false);
@@ -291,6 +338,29 @@ describe("1v1 turnuva: veritabanı akışı", () => {
   });
 });
 
+describe("1v1 turnuva: yeni görseller", () => {
+  const bm = (sources: number[], p1: string | null = "A", p2: string | null = "B"): BracketMatch => ({ p1, p2, s1: null, s2: null, winner: null, bye: false, note: "", sources });
+  it("simetrik ağaç: finalin iki kaynağı iki yarıya ayrılır, alt turlar yarısını devralır", () => {
+    const rounds = [
+      { label: "ÇF", matches: [bm([]), bm([]), bm([]), bm([], "D", null)] },
+      { label: "YF", matches: [bm([0, 1]), bm([2, 3])] },
+      { label: "Final", matches: [bm([0, 1])] },
+    ];
+    assert.deepEqual(bracketSides(rounds), [[0, 0, 1, 1], [0, 1], [-1]]);
+  });
+  it("56 oyunculuk ağaç ve 28 maçlık fikstür çizilir", async () => {
+    const r1 = Array.from({ length: 28 }, () => bm([]));
+    const up = (n: number) => Array.from({ length: Math.ceil(n / 2) }, (_, i) => bm(2 * i + 1 < n ? [2 * i, 2 * i + 1] : [2 * i], null, null));
+    const rounds = [{ label: "Son 64", matches: r1 }];
+    for (let n = 28; n > 1; n = Math.ceil(n / 2)) rounds.push({ label: "x", matches: up(n) });
+    assert.equal(rounds.length, 6);
+    const png = await renderTournamentBracket({ title: "TYL 1v1", seasonNumber: 1, chip: "ELEME AĞACI", note: "1v1", rounds });
+    assert.equal(png.subarray(1, 4).toString("ascii"), "PNG");
+    const fx = await renderTournamentFixture({ title: "TYL 1v1", seasonNumber: null, chip: "Son 64 · 28 MAÇ", note: "1v1", matches: r1.map((m, i) => ({ ...m, no: i + 1 })) });
+    assert.equal(fx.subarray(1, 4).toString("ascii"), "PNG");
+  });
+});
+
 describe("1v1 turnuva: görünüm", () => {
   it("handler kayıtlı; customId'ler 100 karakteri aşmaz", () => {
     assert.ok(componentHandlers.some((h) => h.prefix === "tv"));
@@ -301,13 +371,15 @@ describe("1v1 turnuva: görünüm", () => {
     const t = { id: 1, guildId: G, seasonId: null, name: "Kupa", status: "open" as const, applyChannelId: "1", fixtureChannelId: "2", matchChannelId: "3", applyMessageId: null, bracketMessageId: null, totalRounds: 0, currentRound: 0, championPlayerId: null, createdAt: "", startedAt: null, finishedAt: null };
     assert.equal(buildSetupModal(TV_IDS.createForm, null).toJSON().components.length, 4);
     assert.equal(buildApplyModal(t).toJSON().components.length, 2);
+    assert.equal(buildSwapModal(t).toJSON().components.length, 4);
     for (const status of ["open", "closed", "running", "finished"] as const) {
-      const card = buildCard({ ...t, status }, { entries: 3, roundText: null, roundDone: 0, roundTotal: 0, championName: null });
+      const card = buildCard({ ...t, status, currentRound: 1 }, { entries: 3, roundText: null, roundDone: 0, roundTotal: 0, championName: null });
       assert.ok(card.components[0]!.components.length <= 5);
-      const ids = card.components[0]!.components.map((c) => (c.toJSON() as { custom_id: string }).custom_id);
+      assert.equal(card.components.some((r) => r.components.some((c) => (c.toJSON() as { custom_id: string }).custom_id === TV_IDS.swap(1))), status === "open" || status === "closed");
+      const ids = card.components.flatMap((r) => r.components).map((c) => (c.toJSON() as { custom_id: string }).custom_id);
       assert.equal(new Set(ids).size, ids.length);
       // Discord yalnızca gerçek emojiyi kabul eder; "↻" gibi bir karakter tüm kartı "Invalid emoji" ile düşürür.
-      for (const c of card.components[0]!.components) {
+      for (const c of card.components.flatMap((r) => r.components)) {
         const name = (c.toJSON() as { emoji?: { name?: string } }).emoji?.name ?? "";
         assert.match(name, new RegExp("^\\p{RGI_Emoji}$", "v"), `geçersiz buton emojisi: ${name}`);
       }

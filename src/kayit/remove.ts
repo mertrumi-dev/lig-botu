@@ -26,7 +26,7 @@ export function removalProblems(db: Database, player: Player): string[] {
   const busy = db
     .prepare(
       `SELECT t.name FROM tournament_entries e JOIN tournaments t ON t.id = e.tournament_id
-       WHERE e.player_id = ? AND t.status IN ('closed', 'running')`,
+       WHERE e.player_id = ? AND t.status = 'running'`,
     )
     .all(player.id) as { name: string }[];
   for (const t of busy) problems.push(`**${t.name}** 1v1 turnuvasında (kura çekilmiş). Turnuva bitmeden silinemez.`);
@@ -34,7 +34,7 @@ export function removalProblems(db: Database, player: Player): string[] {
 }
 
 /**
- * Kaydı kapatır: başvurusu açık turnuvalardan çıkarır, bekleyen isim/ID talebini siler, kaydı "silindi" yapar. Tek işlem.
+ * Kaydı kapatır: kurası çekilmemiş (açık ya da kapalı) turnuvalardan çıkarır, bekleyen isim/ID talebini siler, kaydı "silindi" yapar. Tek işlem.
  * Döner: kaydı kapandı mı (başkası aynı anda sildiyse false) ve çıkarıldığı açık turnuvalar.
  */
 export function removeRegistration(db: Database, playerId: number, by: string): { removed: boolean; tournamentIds: number[] } {
@@ -43,7 +43,7 @@ export function removeRegistration(db: Database, playerId: number, by: string): 
     const open = db
       .prepare(
         `SELECT e.tournament_id AS id FROM tournament_entries e JOIN tournaments t ON t.id = e.tournament_id
-         WHERE e.player_id = ? AND t.status = 'open'`,
+         WHERE e.player_id = ? AND t.status IN ('open', 'closed')`,
       )
       .all(playerId) as { id: number }[];
     const r = db
