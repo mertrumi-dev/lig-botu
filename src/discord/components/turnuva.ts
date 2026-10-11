@@ -23,6 +23,7 @@ import {
   listTournaments,
   removeEntry,
   reportScore,
+  resetDraw,
   setRegistrationOpen,
   startTournament,
   updateTournamentSetup,
@@ -35,7 +36,7 @@ import { validateGameId, validateGameName } from "../../kayit/validation.ts";
 import { welcomeAddedPlayer } from "../../kayit/welcome.ts";
 import { log } from "../../logger.ts";
 import { firstRoundByes, parseGoals, roundCount, scoreProblem } from "../../turnuva/bracket.ts";
-import { afterDecision, announceStart, matchNames, openRoundThreads, playerInfo, postReport, publishRound, refreshApplyPanel, refreshBracket, roundText } from "../../turnuva/flow.ts";
+import { afterDecision, announceStart, cleanupReset, matchNames, openRoundThreads, playerInfo, postReport, publishRound, refreshApplyPanel, refreshBracket, roundText } from "../../turnuva/flow.ts";
 import {
   TV_FIELDS,
   TV_IDS,
@@ -59,7 +60,7 @@ export { TV_IDS };
 type Replyable = ButtonInteraction<"cached"> | ModalSubmitInteraction<"cached"> | StringSelectMenuInteraction<"cached">;
 
 /** Ana yönetici işlemleri (turnuva kurulumu). */
-const ADMIN_ACTIONS = new Set(["panel", "yeni", "yeniform", "sec", "kart", "ayar", "ayarform", "panelat", "kapat", "ac", "kura", "kuraonay", "iptal", "iptalonay", "yenile"]);
+const ADMIN_ACTIONS = new Set(["panel", "yeni", "yeniform", "sec", "kart", "ayar", "ayarform", "panelat", "kapat", "ac", "kura", "kuraonay", "iptal", "iptalonay", "yenile", "sifirla", "sifirlaonay"]);
 const MAIN_ADMIN_ONLY = msg.error("Turnuva yönetimini yalnızca ana yönetici yapabilir.", "Yetki yok");
 
 export const turnuvaHandler: ComponentHandler = {
@@ -89,6 +90,8 @@ export const turnuvaHandler: ComponentHandler = {
       if (action === "iptal" && interaction.isButton()) return await handleCancelAsk(interaction, ctx, id);
       if (action === "iptalonay" && interaction.isButton()) return await handleCancel(interaction, ctx, id);
       if (action === "yenile" && interaction.isButton()) return await handleRefresh(interaction, ctx, id);
+      if (action === "sifirla" && interaction.isButton()) return await handleResetAsk(interaction, ctx, id);
+      if (action === "sifirlaonay" && interaction.isButton()) return await handleReset(interaction, ctx, id);
       if (action === "basvur" && interaction.isButton()) return await handleApply(interaction, ctx, id);
       if (action === "basvurform" && interaction.isModalSubmit()) return await handleApplyForm(interaction, ctx, id);
       if (action === "geri" && interaction.isButton()) return await handleWithdraw(interaction, ctx, id);
@@ -266,6 +269,33 @@ async function handleCancel(interaction: ButtonInteraction<"cached">, ctx: AppCo
   log.info("1v1 turnuva iptal edildi", { tournamentId: t.id, by: interaction.user.id });
   await interaction.editReply({ ...msg.success("Turnuva iptal edildi", `**${t.name}** listeden kalktı.`), components: [] });
   await audit(ctx, interaction.guild, { action: `1v1 turnuva iptal edildi: ${t.name}`, actorId: interaction.user.id, lines: [] });
+}
+
+async function handleResetAsk(interaction: ButtonInteraction<"cached">, ctx: AppContext, id: number): Promise<void> {
+  const t = await requireTournament(interaction, ctx, id);
+  if (!t) return;
+  const embed = ui.warning(
+    `${t.name}: kura sıfırlansın mı?`,
+    [
+      "1. tur maçları, maç alt başlıkları, fikstür görselleri ve eleme ağacı **silinir**; başvurular (oyuncu listesi) kalır.",
+      "Turnuva **başvurular kapalı** durumuna döner. Sonra oyuncu çıkarmak için yetkili paneli → **Kayıt Sil**, ardından **Kurayı Çek ve Başlat**.",
+      "Yalnızca 1. turda ve hiçbir maç kesinleşmemişken yapılabilir.",
+    ].join("\n"),
+  );
+  await interaction.reply({ embeds: [embed], components: [confirmRow(TV_IDS.resetConfirm(t.id), "Evet, kurayı sıfırla", "♻️")], ...EPHEMERAL });
+}
+
+async function handleReset(interaction: ButtonInteraction<"cached">, ctx: AppContext, id: number): Promise<void> {
+  if (!(await requireTournament(interaction, ctx, id))) return;
+  await interaction.deferUpdate();
+  const left = resetDraw(ctx.db, id);
+  const t = findTournament(ctx.db, id)!;
+  log.info("1v1 turnuva kurası sıfırlandı", { tournamentId: t.id, by: interaction.user.id, threads: left.threadIds.length });
+  const warnings = await cleanupReset(interaction.guild, t, left);
+  const w = await refreshApplyPanel(ctx, interaction.guild, t.id);
+  if (w) warnings.push(w);
+  await interaction.editReply({ ...buildCard(t, cardState(ctx, t)), embeds: [withWarnings(buildCard(t, cardState(ctx, t)).embeds[0]!, warnings)] });
+  await audit(ctx, interaction.guild, { action: `1v1 turnuva kurası sıfırlandı: ${t.name}`, actorId: interaction.user.id, kind: "warning", lines: [`${entryCount(ctx.db, t.id)} başvuru kaldı`, ...warnings.map((x) => `⚠️ ${x}`)] });
 }
 
 /** Fikstür görsellerini, ağacı ve açılamamış alt başlıkları yeniden dener. */

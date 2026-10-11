@@ -249,6 +249,42 @@ function insertSlots(db: Database, tournamentId: number, round: number, slots: r
   }
 }
 
+export interface ResetLeftovers {
+  readonly threadIds: string[];
+  readonly fixtureMessageIds: string[];
+  readonly bracketMessageId: string | null;
+}
+
+/**
+ * Kurayı sıfırlar (kullanıcı isteği 2026-10-11: kuradan sonra sunucuda olmayan oyuncu fark edildi): yalnızca 1. turda ve hiçbir
+ * gerçek maç kesinleşmemişken. Maçlar ve tur mesaj kayıtları silinir, turnuva "başvurular kapalı" durumuna döner (başvurular
+ * durur). Discord'da silinecek alt başlık / mesaj kimlikleri döner. Hata: TurnuvaError.
+ */
+export function resetDraw(db: Database, tournamentId: number): ResetLeftovers {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const t = findTournament(db, tournamentId);
+    if (!t) throw new TurnuvaError("Turnuva bulunamadı.");
+    if (t.status !== "running") throw new TurnuvaError("Yalnızca kurası çekilmiş, devam eden turnuvada kura sıfırlanır.");
+    if (t.currentRound !== 1) throw new TurnuvaError("1. tur bitmiş; kura artık sıfırlanamaz.");
+    const matches = listTMatches(db, tournamentId);
+    if (matches.some((m) => !isBye(m) && m.status === "done")) throw new TurnuvaError("1. turda kesinleşmiş maç var; kura sıfırlanamaz. Sorunlu maçı yetkili **Hükmen** ile kapatabilir.");
+    const left: ResetLeftovers = {
+      threadIds: matches.map((m) => m.threadId).filter((x): x is string => x !== null),
+      fixtureMessageIds: roundMessages(db, tournamentId, 1),
+      bracketMessageId: t.bracketMessageId,
+    };
+    db.prepare("DELETE FROM tournament_matches WHERE tournament_id = ?").run(tournamentId);
+    db.prepare("DELETE FROM tournament_rounds WHERE tournament_id = ?").run(tournamentId);
+    db.prepare("UPDATE tournaments SET status = 'closed', total_rounds = 0, current_round = 0, started_at = NULL, bracket_message_id = NULL WHERE id = ?").run(tournamentId);
+    db.exec("COMMIT");
+    return left;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
 /** Kura + başlat: başvurular kapalı olmalı, en az 2 oyuncu. 1. tur maçları (baylar kesin) yazılır. */
 export function startTournament(db: Database, tournamentId: number, rng: Rng = Math.random): Tournament {
   db.exec("BEGIN IMMEDIATE");

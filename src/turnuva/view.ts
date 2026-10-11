@@ -38,6 +38,8 @@ export const TV_IDS = {
   cancel: (id: number) => `tv:iptal:${id}`,
   cancelConfirm: (id: number) => `tv:iptalonay:${id}`,
   refresh: (id: number) => `tv:yenile:${id}`,
+  reset: (id: number) => `tv:sifirla:${id}`,
+  resetConfirm: (id: number) => `tv:sifirlaonay:${id}`,
   apply: (id: number) => `tv:basvur:${id}`,
   applyForm: (id: number) => `tv:basvurform:${id}`,
   withdraw: (id: number) => `tv:geri:${id}`,
@@ -177,6 +179,7 @@ export function buildCard(t: Tournament, s: CardState) {
     row.addComponents(b(TV_IDS.setup(t.id), "Ad / Kanallar", "📡"), b(TV_IDS.reopen(t.id), "Başvuruları Aç", "🔓"), b(TV_IDS.draw(t.id), "Kurayı Çek ve Başlat", "🎲", ButtonStyle.Success), b(TV_IDS.cancel(t.id), "İptal Et", "⛔", ButtonStyle.Danger));
   } else if (t.status === "running") {
     row.addComponents(b(TV_IDS.refresh(t.id), "Fikstürü Yenile", "🔄"));
+    if (t.currentRound === 1) row.addComponents(b(TV_IDS.reset(t.id), "Kurayı Sıfırla", "♻️", ButtonStyle.Danger));
   }
   row.addComponents(b(TV_IDS.card(t.id), "Kartı Yenile", "🔁"));
   return { embeds: [embed], components: [row] };
