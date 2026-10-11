@@ -9,7 +9,7 @@ import { buildComponentMap, customIdPrefix } from "./components/index.ts";
 import type { AppContext, ComponentHandler, SlashCommand } from "./types.ts";
 import { EPHEMERAL, msg } from "./ui.ts";
 
-const GENERIC_ERROR = msg.error("Bir hata oluştu, işlem tamamlanamadı. Sorun sürerse yetkililere haber verin.", "Beklenmeyen hata");
+const GENERIC_TEXT = "Bir hata oluştu, işlem tamamlanamadı. Sorun sürerse yetkililere haber verin.";
 const WRONG_GUILD = msg.error("Bu bot yalnızca lig sunucusunda çalışır.");
 const UNKNOWN_COMMAND = msg.error("Bu komut artık mevcut değil.");
 const UNKNOWN_COMPONENT = msg.error("Bu buton artık geçerli değil.");
@@ -87,8 +87,25 @@ async function dispatch(
       name: interaction.isChatInputCommand() ? interaction.commandName : undefined,
       customId: interaction.isMessageComponent() || interaction.isModalSubmit() ? interaction.customId : undefined,
     });
-    if (interaction.isRepliable()) await safeReply(interaction, GENERIC_ERROR);
+    if (interaction.isRepliable()) await safeReply(interaction, genericError(err));
   }
+}
+
+/**
+ * Hatanın kısa, tek satırlık özeti (Discord hata kodu + mesajı ya da hata adı + mesajı). Sunucu loguna erişim olmadan da
+ * ekran görüntüsünden kök neden bulunabilsin diye "Beklenmeyen hata" kartına yazılır (stack trace yazılmaz). (saf)
+ */
+export function errorDetail(err: unknown): string | null {
+  if (!(err instanceof Error)) return null;
+  const code = (err as { code?: unknown }).code;
+  const head = err.name === "DiscordAPIError" || typeof code === "number" ? `Discord ${String(code ?? "?")}` : err.name;
+  const text = `${head}: ${err.message}`.replace(/\s+/g, " ").trim();
+  return text.length > 300 ? `${text.slice(0, 299)}…` : text;
+}
+
+export function genericError(err: unknown): ReturnType<typeof msg.error> {
+  const detail = errorDetail(err);
+  return msg.error(detail ? `${GENERIC_TEXT}\n\nHata ayrıntısı: \`${detail.replace(/`/g, "'")}\`` : GENERIC_TEXT, "Beklenmeyen hata");
 }
 
 /** Interaction'ın durumuna göre (henüz cevaplanmadı / ertelendi / cevaplandı) uygun yolla, sadece kullanıcıya görünen mesaj gönderir. */
