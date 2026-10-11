@@ -161,6 +161,39 @@ export function removeEntry(db: Database, tournamentId: number, playerId: number
   return db.prepare("DELETE FROM tournament_entries WHERE tournament_id = ? AND player_id = ?").run(tournamentId, playerId).changes > 0;
 }
 
+/**
+ * Başvurulardaki oyuncuyu oyun ID'si (# isteğe bağlı) ya da oyun içi isimle bulur (büyük/küçük harf fark etmez).
+ * Yetkili "Oyuncu Değiştir" için: sunucudan çıkmış oyuncu kişi seçicide görünmediğinden yazıyla aranır.
+ */
+export function findEntryByIdentity(db: Database, tournamentId: number, query: string): { playerId: number; gameName: string; gameId: string }[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const id = q.startsWith("#") ? q : `#${q}`;
+  const rows = db
+    .prepare("SELECT p.id, p.game_name, p.game_id FROM tournament_entries e JOIN players p ON p.id = e.player_id WHERE e.tournament_id = ?")
+    .all(tournamentId) as Array<{ id: number; game_name: string; game_id: string }>;
+  const byId = rows.filter((r) => r.game_id.toLowerCase() === id);
+  const hits = byId.length > 0 ? byId : rows.filter((r) => r.game_name.toLowerCase() === q);
+  return hits.map((r) => ({ playerId: r.id, gameName: r.game_name, gameId: r.game_id }));
+}
+
+/** Kura çekilmeden (başvurular açık ya da kapalı) yetkili bir oyuncuyu başkasıyla değiştirir; oyuncu sayısı aynı kalır. */
+export function replaceEntry(db: Database, tournamentId: number, outPlayerId: number, inPlayerId: number): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const t = findTournament(db, tournamentId);
+    if (!t || (t.status !== "open" && t.status !== "closed")) throw new TurnuvaError("Kura çekilmiş turnuvada oyuncu değiştirilemez. Önce **Kurayı Sıfırla**.");
+    if (!hasEntry(db, tournamentId, outPlayerId)) throw new TurnuvaError("Çıkacak oyuncu bu turnuvanın başvurularında yok.");
+    if (hasEntry(db, tournamentId, inPlayerId)) throw new TurnuvaError("Girecek oyuncu zaten bu turnuvada.");
+    db.prepare("DELETE FROM tournament_entries WHERE tournament_id = ? AND player_id = ?").run(tournamentId, outPlayerId);
+    db.prepare("INSERT INTO tournament_entries (tournament_id, player_id) VALUES (?, ?)").run(tournamentId, inPlayerId);
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
 // ---------------------------------------------------------------- Maçlar
 
 export type MatchStatus = "open" | "reported" | "done";

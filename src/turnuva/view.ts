@@ -14,6 +14,7 @@ import {
   StringSelectMenuOptionBuilder,
   TextInputBuilder,
   TextInputStyle,
+  UserSelectMenuBuilder,
   channelMention,
   userMention,
 } from "discord.js";
@@ -40,6 +41,8 @@ export const TV_IDS = {
   refresh: (id: number) => `tv:yenile:${id}`,
   reset: (id: number) => `tv:sifirla:${id}`,
   resetConfirm: (id: number) => `tv:sifirlaonay:${id}`,
+  swap: (id: number) => `tv:degis:${id}`,
+  swapForm: (id: number) => `tv:degisform:${id}`,
   apply: (id: number) => `tv:basvur:${id}`,
   applyForm: (id: number) => `tv:basvurform:${id}`,
   withdraw: (id: number) => `tv:geri:${id}`,
@@ -63,6 +66,10 @@ export const TV_FIELDS = {
   their: "rakip",
   p1: "s1",
   p2: "s2",
+  swapOut: "cikan",
+  swapIn: "giren",
+  swapName: "girenisim",
+  swapId: "girenid",
 } as const;
 
 /** Maç kuralı (kullanıcı isteği): tek maç, 3 dakikadan 2 yarı, beraberlik yok. */
@@ -182,11 +189,29 @@ export function buildCard(t: Tournament, s: CardState) {
     if (t.currentRound === 1) row.addComponents(b(TV_IDS.reset(t.id), "Kurayı Sıfırla", "♻️", ButtonStyle.Danger));
   }
   row.addComponents(b(TV_IDS.card(t.id), "Kartı Yenile", "🔁"));
-  return { embeds: [embed], components: [row] };
+  const rows = [row];
+  // kura öncesi oyuncu değiştirme (ör. sunucudan çıkmış oyuncunun yerine yenisi; kullanıcı isteği 2026-10-11)
+  if (t.status === "open" || t.status === "closed") rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(b(TV_IDS.swap(t.id), "Oyuncu Değiştir", "🔀")));
+  return { embeds: [embed], components: rows };
 }
 
 export function confirmRow(customId: string, label: string, emoji: string) {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(customId).setLabel(label).setEmoji(emoji).setStyle(ButtonStyle.Danger));
+}
+
+/** Yetkili "Oyuncu Değiştir": çıkan oyuncu yazıyla (sunucuda olmayabilir), giren kişi seçiciyle; girenin kaydı yoksa isim + ID. */
+export function buildSwapModal(t: Tournament): ModalBuilder {
+  const text = (id: string, required: boolean, placeholder: string, min: number, max: number) =>
+    new TextInputBuilder().setCustomId(id).setStyle(TextInputStyle.Short).setMinLength(min).setMaxLength(max).setPlaceholder(placeholder).setRequired(required);
+  return new ModalBuilder()
+    .setCustomId(TV_IDS.swapForm(t.id))
+    .setTitle("Oyuncu Değiştir")
+    .addLabelComponents(
+      new LabelBuilder().setLabel("Çıkacak oyuncu").setDescription("Oyun içi ID'si (#d5sdl6) ya da oyun içi ismi.").setTextInputComponent(text(TV_FIELDS.swapOut, true, "#c48f57", 2, GAME_NAME_MAX)),
+      new LabelBuilder().setLabel("Girecek oyuncu").setDescription("Sunucudaki Discord hesabı.").setUserSelectMenuComponent(new UserSelectMenuBuilder().setCustomId(TV_FIELDS.swapIn).setMinValues(1).setMaxValues(1)),
+      new LabelBuilder().setLabel("Girecek oyuncunun oyun içi ismi").setDescription("Yalnızca veritabanında kaydı yoksa gerekir.").setTextInputComponent(text(TV_FIELDS.swapName, false, "Oyundaki adı", GAME_NAME_MIN, GAME_NAME_MAX)),
+      new LabelBuilder().setLabel("Girecek oyuncunun oyun içi ID'si").setDescription("Yalnızca veritabanında kaydı yoksa gerekir.").setTextInputComponent(text(TV_FIELDS.swapId, false, "#c48f57", 3, 13)),
+    );
 }
 
 // ---------------------------------------------------------------- Başvuru

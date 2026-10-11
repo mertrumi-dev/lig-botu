@@ -15,7 +15,9 @@ import {
   entryCount,
   findTournament,
   listTMatches,
+  findEntryByIdentity,
   removeEntry,
+  replaceEntry,
   reportScore,
   setRegistrationOpen,
   resetDraw,
@@ -33,7 +35,7 @@ import { renderPlayerProfileImage } from "../src/profil/image.ts";
 import { buildPlayerProfileEmbeds } from "../src/profil/view.ts";
 import { bracketSize, drawFirstRound, nextRoundSlots, placementOf, placementText, roundCount, roundLabel, scoreProblem } from "../src/turnuva/bracket.ts";
 import { tournamentHistory } from "../src/turnuva/history.ts";
-import { TV_IDS, buildApplyModal, buildCard, buildManager, buildMatchButtons, buildReportCard, buildSetupModal, scoreText } from "../src/turnuva/view.ts";
+import { TV_IDS, buildApplyModal, buildCard, buildManager, buildMatchButtons, buildReportCard, buildSetupModal, buildSwapModal, scoreText } from "../src/turnuva/view.ts";
 
 const G = "1000";
 /** Sabit sıralı "rastgele": kura testleri tekrarlanabilir olsun. */
@@ -253,6 +255,24 @@ describe("1v1 turnuva: veritabanı akışı", () => {
     assert.ok(champ.rows.some((r) => r.round === "Final" && r.score === "2 - 1" && r.result === "G"));
   });
 
+  it("oyuncu değiştir: kura öncesi ID ya da isimle bulunur, yerine başkası girer; sayı aynı kalır; kurada olmaz", () => {
+    const t = make(4);
+    assert.deepEqual(findEntryByIdentity(db, t.id, "ID2").map((e) => e.playerId), [players[2]]);
+    assert.deepEqual(findEntryByIdentity(db, t.id, "#id2").map((e) => e.playerId), [players[2]]);
+    assert.deepEqual(findEntryByIdentity(db, t.id, " oyuncu1 ").map((e) => e.playerId), [players[1]]);
+    assert.deepEqual(findEntryByIdentity(db, t.id, "Oyuncu5"), []); // başvurmamış
+    setRegistrationOpen(db, t.id, false);
+    replaceEntry(db, t.id, players[2]!, players[5]!);
+    assert.equal(entryCount(db, t.id), 4);
+    assert.deepEqual(findEntryByIdentity(db, t.id, "#id5").map((e) => e.playerId), [players[5]]);
+    assert.deepEqual(findEntryByIdentity(db, t.id, "#id2"), []);
+    assert.throws(() => replaceEntry(db, t.id, players[2]!, players[4]!), /başvurularında yok/);
+    assert.throws(() => replaceEntry(db, t.id, players[0]!, players[1]!), /zaten/);
+    startTournament(db, t.id, () => 0.5);
+    assert.throws(() => replaceEntry(db, t.id, players[0]!, players[4]!), /Kurayı Sıfırla/);
+    assert.equal(entryCount(db, t.id), 4);
+  });
+
   it("kura sıfırlama: 1. turda maçlar silinir, turnuva kapalıya döner, oyuncu çıkarılıp yeniden çekilir; kesin maç varsa olmaz", () => {
     const t = make(5);
     setRegistrationOpen(db, t.id, false);
@@ -351,13 +371,15 @@ describe("1v1 turnuva: görünüm", () => {
     const t = { id: 1, guildId: G, seasonId: null, name: "Kupa", status: "open" as const, applyChannelId: "1", fixtureChannelId: "2", matchChannelId: "3", applyMessageId: null, bracketMessageId: null, totalRounds: 0, currentRound: 0, championPlayerId: null, createdAt: "", startedAt: null, finishedAt: null };
     assert.equal(buildSetupModal(TV_IDS.createForm, null).toJSON().components.length, 4);
     assert.equal(buildApplyModal(t).toJSON().components.length, 2);
+    assert.equal(buildSwapModal(t).toJSON().components.length, 4);
     for (const status of ["open", "closed", "running", "finished"] as const) {
       const card = buildCard({ ...t, status, currentRound: 1 }, { entries: 3, roundText: null, roundDone: 0, roundTotal: 0, championName: null });
       assert.ok(card.components[0]!.components.length <= 5);
-      const ids = card.components[0]!.components.map((c) => (c.toJSON() as { custom_id: string }).custom_id);
+      assert.equal(card.components.some((r) => r.components.some((c) => (c.toJSON() as { custom_id: string }).custom_id === TV_IDS.swap(1))), status === "open" || status === "closed");
+      const ids = card.components.flatMap((r) => r.components).map((c) => (c.toJSON() as { custom_id: string }).custom_id);
       assert.equal(new Set(ids).size, ids.length);
       // Discord yalnızca gerçek emojiyi kabul eder; "↻" gibi bir karakter tüm kartı "Invalid emoji" ile düşürür.
-      for (const c of card.components[0]!.components) {
+      for (const c of card.components.flatMap((r) => r.components)) {
         const name = (c.toJSON() as { emoji?: { name?: string } }).emoji?.name ?? "";
         assert.match(name, new RegExp("^\\p{RGI_Emoji}$", "v"), `geçersiz buton emojisi: ${name}`);
       }

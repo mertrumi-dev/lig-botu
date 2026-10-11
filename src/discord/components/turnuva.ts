@@ -5,7 +5,7 @@
 // Akış: src/turnuva/flow.ts; veritabanı: src/db/turnuva.ts.
 
 import { ChannelType, type ButtonInteraction, type ModalSubmitInteraction, type StringSelectMenuInteraction, userMention } from "discord.js";
-import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, insertApproved, type Player } from "../../db/players.ts";
+import { DuplicateRegistrationError, findActiveByGameId, findActiveByUser, findById, insertApproved, type Player } from "../../db/players.ts";
 import { getCurrentSeason } from "../../db/seasons.ts";
 import { getGuildSettings } from "../../db/settings.ts";
 import {
@@ -15,6 +15,7 @@ import {
   createTournament,
   decideMatch,
   entryCount,
+  findEntryByIdentity,
   findTMatch,
   findTournament,
   isBye,
@@ -22,6 +23,7 @@ import {
   listTMatches,
   listTournaments,
   removeEntry,
+  replaceEntry,
   reportScore,
   resetDraw,
   setRegistrationOpen,
@@ -47,6 +49,7 @@ import {
   buildManager,
   buildReportModal,
   buildSetupModal,
+  buildSwapModal,
   confirmRow,
   type CardState,
 } from "../../turnuva/view.ts";
@@ -60,7 +63,7 @@ export { TV_IDS };
 type Replyable = ButtonInteraction<"cached"> | ModalSubmitInteraction<"cached"> | StringSelectMenuInteraction<"cached">;
 
 /** Ana yönetici işlemleri (turnuva kurulumu). */
-const ADMIN_ACTIONS = new Set(["panel", "yeni", "yeniform", "sec", "kart", "ayar", "ayarform", "panelat", "kapat", "ac", "kura", "kuraonay", "iptal", "iptalonay", "yenile", "sifirla", "sifirlaonay"]);
+const ADMIN_ACTIONS = new Set(["panel", "yeni", "yeniform", "sec", "kart", "ayar", "ayarform", "panelat", "kapat", "ac", "kura", "kuraonay", "iptal", "iptalonay", "yenile", "sifirla", "sifirlaonay", "degis", "degisform"]);
 const MAIN_ADMIN_ONLY = msg.error("Turnuva yönetimini yalnızca ana yönetici yapabilir.", "Yetki yok");
 
 export const turnuvaHandler: ComponentHandler = {
@@ -92,6 +95,8 @@ export const turnuvaHandler: ComponentHandler = {
       if (action === "yenile" && interaction.isButton()) return await handleRefresh(interaction, ctx, id);
       if (action === "sifirla" && interaction.isButton()) return await handleResetAsk(interaction, ctx, id);
       if (action === "sifirlaonay" && interaction.isButton()) return await handleReset(interaction, ctx, id);
+      if (action === "degis" && interaction.isButton()) return await handleSwapButton(interaction, ctx, id);
+      if (action === "degisform" && interaction.isModalSubmit()) return await handleSwapForm(interaction, ctx, id);
       if (action === "basvur" && interaction.isButton()) return await handleApply(interaction, ctx, id);
       if (action === "basvurform" && interaction.isModalSubmit()) return await handleApplyForm(interaction, ctx, id);
       if (action === "geri" && interaction.isButton()) return await handleWithdraw(interaction, ctx, id);
@@ -278,7 +283,7 @@ async function handleResetAsk(interaction: ButtonInteraction<"cached">, ctx: App
     `${t.name}: kura sıfırlansın mı?`,
     [
       "1. tur maçları, maç alt başlıkları, fikstür görselleri ve eleme ağacı **silinir**; başvurular (oyuncu listesi) kalır.",
-      "Turnuva **başvurular kapalı** durumuna döner. Sonra oyuncu çıkarmak için yetkili paneli → **Kayıt Sil**, ardından **Kurayı Çek ve Başlat**.",
+      "Turnuva **başvurular kapalı** durumuna döner. Sonra gerekirse **Oyuncu Değiştir** (sunucudan çıkmış oyuncunun yerine yenisi), ardından **Kurayı Çek ve Başlat**.",
       "Yalnızca 1. turda ve hiçbir maç kesinleşmemişken yapılabilir.",
     ].join("\n"),
   );
@@ -296,6 +301,71 @@ async function handleReset(interaction: ButtonInteraction<"cached">, ctx: AppCon
   if (w) warnings.push(w);
   await interaction.editReply({ ...buildCard(t, cardState(ctx, t)), embeds: [withWarnings(buildCard(t, cardState(ctx, t)).embeds[0]!, warnings)] });
   await audit(ctx, interaction.guild, { action: `1v1 turnuva kurası sıfırlandı: ${t.name}`, actorId: interaction.user.id, kind: "warning", lines: [`${entryCount(ctx.db, t.id)} başvuru kaldı`, ...warnings.map((x) => `⚠️ ${x}`)] });
+}
+
+async function handleSwapButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, id: number): Promise<void> {
+  const t = await requireTournament(interaction, ctx, id);
+  if (!t) return;
+  if (t.status !== "open" && t.status !== "closed") return void (await interaction.reply({ ...msg.error("Kura çekilmiş turnuvada oyuncu değiştirilemez. Önce **Kurayı Sıfırla**.", "Değiştirilemedi"), ...EPHEMERAL }));
+  await interaction.showModal(buildSwapModal(t));
+}
+
+/** Kura öncesi bir başvuranı başkasıyla değiştirir; giren kayıtlı değilse isim + ID ile kaydı açılır (başvuru formuyla aynı yol). */
+async function handleSwapForm(interaction: ModalSubmitInteraction<"cached">, ctx: AppContext, id: number): Promise<void> {
+  const t = await requireTournament(interaction, ctx, id);
+  if (!t) return;
+  await interaction.deferReply(EPHEMERAL);
+  const fail = (text: string) => interaction.editReply(msg.error(text, "Oyuncu değiştirilemedi"));
+  const query = interaction.fields.getTextInputValue(TV_FIELDS.swapOut);
+  const outs = findEntryByIdentity(ctx.db, t.id, query);
+  if (outs.length === 0) return void (await fail(`**${query.trim()}** bu turnuvanın başvurularında bulunamadı. Oyun içi ID'sini (#… ile) ya da ismini birebir yaz.`));
+  if (outs.length > 1) return void (await fail(`**${query.trim()}** adında ${outs.length} oyuncu var; oyun içi ID'siyle yaz: ${outs.map((o) => o.gameId).join(", ")}.`));
+  const out = outs[0]!;
+  const user = interaction.fields.getSelectedUsers(TV_FIELDS.swapIn, true).first();
+  if (!user) return void (await fail("Girecek oyuncuyu seç."));
+  if (user.bot) return void (await fail("Bot hesabı turnuvaya giremez."));
+
+  let player = findActiveByUser(ctx.db, interaction.guildId, user.id);
+  let created = false;
+  if (player?.status !== "approved") {
+    const rawName = interaction.fields.getTextInputValue(TV_FIELDS.swapName).trim();
+    const rawId = interaction.fields.getTextInputValue(TV_FIELDS.swapId).trim();
+    if (!player && (!rawName || !rawId)) return void (await fail(`${userMention(user.id)} veritabanında yok; oyun içi **isim** ve **ID** alanlarını da doldur.`));
+    let gameName = player?.gameName ?? "";
+    let gameId = player?.gameId ?? "";
+    if (!player) {
+      const name = validateGameName(rawName);
+      if (!name.ok) return void (await fail(name.error));
+      const gid = validateGameId(rawId);
+      if (!gid.ok) return void (await fail(gid.error));
+      const owner = findActiveByGameId(ctx.db, interaction.guildId, gid.value);
+      if (owner && owner.discordUserId !== user.id) return void (await fail(`**${gid.value}** ID'si başka bir hesapta kayıtlı (${userMention(owner.discordUserId)}).`));
+      gameName = name.value;
+      gameId = gid.value;
+    }
+    try {
+      player = insertApproved(ctx.db, { guildId: interaction.guildId, discordUserId: user.id, gameName, gameId, position: player?.position ?? null, addedBy: interaction.user.id });
+      created = true;
+    } catch (err) {
+      if (err instanceof DuplicateRegistrationError) return void (await fail("Bu hesap ya da ID az önce kaydedildi; tekrar dene."));
+      throw err;
+    }
+    log.info("1v1 turnuva oyuncu değişimiyle oyuncu kaydı açıldı", { playerId: player.id, userId: user.id, tournamentId: t.id, by: interaction.user.id });
+  }
+  replaceEntry(ctx.db, t.id, out.playerId, player!.id);
+  log.info("1v1 turnuva oyuncu değiştirildi", { tournamentId: t.id, outPlayerId: out.playerId, inPlayerId: player!.id, by: interaction.user.id });
+  const warnings: string[] = [];
+  if (created) warnings.push(...(await welcomeAddedPlayer(interaction.guild, ctx, player!, null)));
+  const w = await refreshApplyPanel(ctx, interaction.guild, t.id);
+  if (w) warnings.push(w);
+  const outDiscord = findById(ctx.db, out.playerId)?.discordUserId;
+  const lines = [
+    `➖ Çıktı: **${out.gameName} ${out.gameId}**${outDiscord ? ` (${userMention(outDiscord)})` : ""}`,
+    `➕ Girdi: **${player!.gameName} ${player!.gameId}** (${userMention(user.id)})${created ? " · oyuncu kaydı açıldı" : ""}`,
+    `Oyuncu sayısı: **${entryCount(ctx.db, t.id)}**`,
+  ];
+  await interaction.editReply({ embeds: [withWarnings(ui.success("Oyuncu değiştirildi", lines.join("\n")), warnings)] });
+  await audit(ctx, interaction.guild, { action: `1v1 turnuva oyuncu değişikliği: ${t.name}`, actorId: interaction.user.id, lines: [...lines, ...warnings.map((x) => `⚠️ ${x}`)] });
 }
 
 /** Fikstür görsellerini, ağacı ve açılamamış alt başlıkları yeniden dener. */

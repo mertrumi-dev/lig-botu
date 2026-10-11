@@ -257,7 +257,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   3.lük maçı yok (yarı finalde elenenler 3.-4.). Fikstür kanalına tur fikstürü görseli (sonuçla düzenlenir; 16 maç/görsel) + canlı eleme
   ağacı (≤ 64 oyuncu) + şampiyon görseli. Her maça maç kanalında alt başlık (iki oyuncu etiketli, saati yazışarak ayarlarlar; lig saat
   ayarlama sistemi YOK). Sonuç: oyuncu **Sonucu Bildir** → bildirenin rakibi ya da yetkili **Onayla**; rakip itiraz edip kendi skorunu
-  bildirebilir; yetkili **Skoru Yaz** / **Hükmen**. Kesinleşen sonuç geri alınmaz; tur bitince sıradaki tur kendiliğinden açılır.
+  bildirebilir; yetkili **Skoru Yaz** / **Hükmen**. Kesinleşen sonuç geri alınmaz; tur bitince sıradaki tur kendiliğinden açılır. **Kurayı Sıfırla** (kart, 1. turda ve kesin maç yokken; 2026-10-11): maçlar/konular/fikstür/ağaç silinir, turnuva kapalıya döner. **Oyuncu Değiştir** (kart, kura öncesi): çıkan oyun ID'si/isimle yazılır (sunucudan çıkmış olabilir), giren kişi seçiciyle (kaydı yoksa isim + ID ile açılır).
   Profil (kullanıcı kararı 2026-10-09: ayrı bölüm YOK): kesinleşen turnuva maçları "Maçları" tablosunda ("1V1 Turnuvası · YF", profil sahibi solda, G/A/CS yok — 1v1'de istatistik olmaz), derece Kupalar / Ödüller'de ("Turnuva Şampiyonluğu / İkinciliği / 3.-4." — 1v1 yazmaz, ileride başka turnuvalar da sayılsın diye; yalnızca varsa); derece saklanmaz, maçlardan hesaplanır. /kurulum turnuva kanalı açmaz.
 - **Kayıt Sil (yetkili paneli, yetki `oyuncu-duzenle`, 2026-10-09; `src/kayit/remove.ts`, `components/kayitsil.ts` prefix `kayitsil`):**
   üye seç → kırmızı "Evet, kaydı sil" → kayıt `rejected` olur (satır silinmez, eski maç/istatistik durur; hesap ve oyun ID'si serbest),
