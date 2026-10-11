@@ -270,6 +270,11 @@ describe("1v1 turnuva: görünüm", () => {
       assert.ok(card.components[0]!.components.length <= 5);
       const ids = card.components[0]!.components.map((c) => (c.toJSON() as { custom_id: string }).custom_id);
       assert.equal(new Set(ids).size, ids.length);
+      // Discord yalnızca gerçek emojiyi kabul eder; "↻" gibi bir karakter tüm kartı "Invalid emoji" ile düşürür.
+      for (const c of card.components[0]!.components) {
+        const name = (c.toJSON() as { emoji?: { name?: string } }).emoji?.name ?? "";
+        assert.match(name, new RegExp("^\\p{RGI_Emoji}$", "v"), `geçersiz buton emojisi: ${name}`);
+      }
     }
     assert.equal(buildManager([t], new Map([[1, 3]])).components.length, 2);
     const m: TMatch = { id: 5, tournamentId: 1, round: 1, slot: 1, p1: 1, p2: 2, status: "reported", p1Score: 3, p2Score: 1, winner: null, forfeit: false, reportedBy: 1, decidedBy: null, decidedAt: null, threadId: null };
