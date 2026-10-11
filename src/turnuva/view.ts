@@ -178,7 +178,7 @@ export function buildCard(t: Tournament, s: CardState) {
   } else if (t.status === "running") {
     row.addComponents(b(TV_IDS.refresh(t.id), "Fikstürü Yenile", "🔄"));
   }
-  row.addComponents(b(TV_IDS.card(t.id), "Kartı Yenile", "↻"));
+  row.addComponents(b(TV_IDS.card(t.id), "Kartı Yenile", "🔁"));
   return { embeds: [embed], components: [row] };
 }
 
