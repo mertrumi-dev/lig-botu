@@ -34,7 +34,7 @@ import {
 import { validateGameId, validateGameName } from "../../kayit/validation.ts";
 import { welcomeAddedPlayer } from "../../kayit/welcome.ts";
 import { log } from "../../logger.ts";
-import { bracketSize, parseGoals, roundCount, scoreProblem } from "../../turnuva/bracket.ts";
+import { firstRoundByes, parseGoals, roundCount, scoreProblem } from "../../turnuva/bracket.ts";
 import { afterDecision, announceStart, matchNames, openRoundThreads, playerInfo, postReport, publishRound, refreshApplyPanel, refreshBracket, roundText } from "../../turnuva/flow.ts";
 import {
   TV_FIELDS,
@@ -222,13 +222,14 @@ async function handleDrawAsk(interaction: ButtonInteraction<"cached">, ctx: AppC
   const n = entryCount(ctx.db, t.id);
   if (t.status !== "closed") return void (await interaction.reply({ ...msg.error("Önce başvuruları kapat.", "Kura çekilemedi"), ...EPHEMERAL }));
   if (n < 2) return void (await interaction.reply({ ...msg.error(`Kura için en az 2 başvuru gerekir (şu an ${n}).`, "Kura çekilemedi"), ...EPHEMERAL }));
-  const size = bracketSize(n);
-  const byes = size - n;
+  const byes = firstRoundByes(n);
   const embed = ui.warning(
     `${t.name}: kura çekilsin mi?`,
     [
       `**${n} oyuncu**, ${roundCount(n)} tur (ilk tur: **${roundText({ ...t, totalRounds: roundCount(n) }, 1)}**).`,
-      byes > 0 ? `Oyuncu sayısı 2'nin kuvveti değil: **${byes} oyuncu** 1. turu bay geçer (kurada rastgele).` : "Bay yok, herkes 1. turda oynar.",
+      byes > 0
+        ? `Oyuncu sayısı tek: **${n - 1} oyuncu** oynar, **1 oyuncu** 1. turu bay geçer (kurada rastgele). Sonraki turlarda da sayı tek kalırsa yalnızca 1 kişi bay geçer.`
+        : `**${n} oyuncunun hepsi** 1. turda oynar. Sonraki turlarda sayı tek kalırsa yalnızca 1 kişi bay geçer.`,
       `1. tur fikstürü ve eleme ağacı <#${t.fixtureChannelId}> kanalına atılır, her maça <#${t.matchChannelId}> kanalında alt başlık açılır.`,
       "Kuradan sonra başvuru alınmaz ve kura **geri alınamaz**.",
     ].join("\n"),

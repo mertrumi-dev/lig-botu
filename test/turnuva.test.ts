@@ -50,22 +50,48 @@ describe("1v1 turnuva: eleme mantığı (saf)", () => {
     assert.equal(roundLabel(1, 8), "1. Tur"); // 256 oyuncu
   });
 
-  for (const n of [2, 3, 5, 6, 7, 8, 13, 17, 31, 64]) {
-    it(`${n} oyuncu: herkes tam bir kez, bay sayısı = ağaç − oyuncu, bay bay'la eşleşmez`, () => {
+  for (const n of [2, 3, 5, 6, 7, 8, 13, 17, 31, 57, 64]) {
+    it(`${n} oyuncu: herkes tam bir kez, tek sayıda yalnızca 1 bay (sonda), her tur en fazla 1 bay, tur sayısı tutar`, () => {
       const ids = Array.from({ length: n }, (_, i) => i + 1);
       const slots = drawFirstRound(ids, seq());
-      assert.equal(slots.length, bracketSize(n) / 2);
+      assert.equal(slots.length, Math.ceil(n / 2));
       const seen = slots.flatMap((s) => (s.p2 === null ? [s.p1] : [s.p1, s.p2]));
       assert.deepEqual([...seen].sort((a, b) => a - b), ids);
-      assert.equal(slots.filter((s) => s.p2 === null).length, bracketSize(n) - n);
+      assert.equal(slots.filter((s) => s.p2 === null).length, n % 2);
+      if (n % 2 === 1) assert.equal(slots.at(-1)!.p2, null);
       assert.deepEqual(slots.map((s) => s.slot), slots.map((_, i) => i + 1));
+      // turları p1 kazanacak şekilde sonuna kadar oynat
+      const byes = new Set(slots.filter((s) => s.p2 === null).map((s) => s.p1));
+      let round = slots;
+      let rounds = 1;
+      while (round.length > 1) {
+        round = nextRoundSlots(round.map((s) => s.p1), byes);
+        const b = round.filter((s) => s.p2 === null);
+        assert.ok(b.length <= 1);
+        for (const x of b) {
+          assert.ok(!byes.has(x.p1), "aynı oyuncu iki kez bay geçmez");
+          byes.add(x.p1);
+        }
+        rounds++;
+      }
+      assert.equal(round[0]!.p2 === null, n === 1);
+      assert.equal(rounds, roundCount(n));
     });
   }
 
-  it("baylar ağaca yayılır (13 oyuncu → 3 bay, aynı yarıda toplanmaz)", () => {
-    const slots = drawFirstRound(Array.from({ length: 13 }, (_, i) => i + 1), seq());
-    const byeSlots = slots.filter((s) => s.p2 === null).map((s) => s.slot);
-    assert.deepEqual(byeSlots, [1, 3, 6]);
+  it("57 oyuncu: 56'sı oynar, 1 bay; turlar 29 → 15 → 8 → 4 → 2 → 1 eşleşme", () => {
+    const slots = drawFirstRound(Array.from({ length: 57 }, (_, i) => i + 1), seq());
+    assert.equal(slots.filter((s) => s.p2 !== null).length, 28);
+    const sizes = [slots.length];
+    const byes = new Set(slots.filter((s) => s.p2 === null).map((s) => s.p1));
+    let round = slots;
+    while (round.length > 1) {
+      round = nextRoundSlots(round.map((s) => s.p1), byes);
+      for (const x of round) if (x.p2 === null) byes.add(x.p1);
+      sizes.push(round.length);
+    }
+    assert.deepEqual(sizes, [29, 15, 8, 4, 2, 1]);
+    assert.equal(byes.size, 3);
   });
 
   it("tek oyuncu ve tekrar eden oyuncu reddedilir", () => {
@@ -77,6 +103,12 @@ describe("1v1 turnuva: eleme mantığı (saf)", () => {
     assert.deepEqual(nextRoundSlots([5, 6, 7, 8]), [
       { slot: 1, p1: 5, p2: 6 },
       { slot: 2, p1: 7, p2: 8 },
+    ]);
+
+    // tek sayı: daha önce bay geçmemiş en sondaki bay, sona yazılır
+    assert.deepEqual(nextRoundSlots([5, 6, 7], new Set([7])), [
+      { slot: 1, p1: 5, p2: 7 },
+      { slot: 2, p1: 6, p2: null },
     ]);
   });
 
@@ -148,7 +180,7 @@ describe("1v1 turnuva: veritabanı akışı", () => {
     assert.throws(() => startTournament(db, t.id), /en az 2/);
   });
 
-  it("5 oyuncu: 3 bay + 1 maç, tur ilerler, final bitince şampiyon; dereceler profilde", () => {
+  it("5 oyuncu: 2 maç + 1 bay, 2. turda yine tek bay (başka oyuncu), final bitince şampiyon; dereceler profilde", () => {
     const t = make(5);
     setRegistrationOpen(db, t.id, false);
     const started = startTournament(db, t.id, seq());
@@ -156,9 +188,11 @@ describe("1v1 turnuva: veritabanı akışı", () => {
     assert.equal(started.totalRounds, 3);
     assert.throws(() => startTournament(db, t.id), /zaten/);
     const r1 = listTMatches(db, t.id, 1);
-    assert.equal(r1.length, 4);
-    assert.equal(r1.filter((m) => m.p2 === null && m.status === "done").length, 3);
-    const real = r1.find((m) => m.p2 !== null)!;
+    assert.equal(r1.length, 3);
+    const bye1 = r1[2]!;
+    assert.deepEqual([bye1.p2, bye1.status], [null, "done"]);
+    const [real, other] = [r1[0]!, r1[1]!];
+    assert.ok(real.p2 !== null && other.p2 !== null);
     assert.equal(real.status, "open");
 
     // yetkisiz bildirim / beraberlik / onaysız kesinleştirme
@@ -174,24 +208,26 @@ describe("1v1 turnuva: veritabanı akışı", () => {
     assert.deepEqual([re.p1Score, re.p2Score], [2, 4]);
     const d1 = decideMatch(db, real.id, "u-staff", { kind: "confirm" });
     assert.equal(d1.match.winner, real.p2);
-    assert.equal(d1.newRound, 2);
+    assert.equal(d1.newRound, null);
+    assert.equal(playOut(other).newRound, 2);
     assert.equal(findTournament(db, t.id)!.currentRound, 2);
     assert.throws(() => reportScore(db, real.id, real.p1, 5, 0), /turu kapandı/);
 
-    // 2. tur: 2 maç (yarı final); biri hükmen
+    // 2. tur: 3 oyuncu → 1 maç + 1 bay; 1. turda bay geçen yine bay geçmez
     const r2 = listTMatches(db, t.id, 2);
     assert.equal(r2.length, 2);
-    assert.ok(r2.every((m) => m.p2 !== null && m.status === "open"));
-    assert.equal(playOut(r2[0]!).newRound, null);
-    assert.throws(() => decideMatch(db, r2[1]!.id, "s", { kind: "forfeit", winner: -1 }), /galibi/);
-    const d2 = decideMatch(db, r2[1]!.id, "s", { kind: "forfeit", winner: r2[1]!.p2! });
+    const [semi, bye2] = [r2[0]!, r2[1]!];
+    assert.deepEqual([bye2.p1, bye2.p2, bye2.status], [other.p1, null, "done"]);
+    assert.deepEqual([semi.p1, semi.p2, semi.status], [real.p2, bye1.p1, "open"]);
+    assert.throws(() => decideMatch(db, semi.id, "s", { kind: "forfeit", winner: -1 }), /galibi/);
+    const d2 = decideMatch(db, semi.id, "s", { kind: "forfeit", winner: semi.p2! });
     assert.equal(d2.newRound, 3);
     assert.equal(d2.match.forfeit, true);
     assert.equal(scoreText(d2.match), "H");
 
     // final: yetkili skoru yazar
     const [fin] = listTMatches(db, t.id, 3);
-    assert.deepEqual([fin!.p1, fin!.p2], [r2[0]!.p1, r2[1]!.p2]);
+    assert.deepEqual([fin!.p1, fin!.p2], [bye1.p1, other.p1]);
     assert.throws(() => decideMatch(db, fin!.id, "s", { kind: "score", p1Score: 1, p2Score: 1 }), /berabere/);
     const d3 = decideMatch(db, fin!.id, "s", { kind: "score", p1Score: 1, p2Score: 2 });
     assert.equal(d3.finished, true);
@@ -204,12 +240,12 @@ describe("1v1 turnuva: veritabanı akışı", () => {
     const place = (p: number) => tournamentHistory(db, p)[0]!.placement;
     assert.equal(place(fin!.p2!), "🏆 Şampiyon");
     assert.equal(place(fin!.p1), "🥈 2. (Finalist)");
-    assert.equal(place(r2[0]!.p2!), "🥉 3.-4. (Yarı Final)");
-    assert.equal(place(r2[1]!.p1), "🥉 3.-4. (Yarı Final)");
+    assert.equal(place(semi.p1), "🥉 3.-4. (Yarı Final)");
     assert.equal(place(real.p1), "Elendi · Çeyrek Final");
+    const finalist = tournamentHistory(db, fin!.p1)[0]!;
+    assert.ok(finalist.matches.some((x) => x.startsWith("Yarı Final") && x.includes("hükmen G")));
     const champ = tournamentHistory(db, fin!.p2!)[0]!;
     assert.equal(champ.lost, 0);
-    assert.ok(champ.matches.some((x) => x.startsWith("Yarı Final") && x.includes("hükmen G")));
     assert.ok(champ.rows.some((r) => r.round === "Final" && r.score === "2 - 1" && r.result === "G"));
   });
 

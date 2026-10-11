@@ -253,7 +253,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   yetkili paneli → **1v1 Turnuva** (ana yönetici) → ad + başvuru / fikstür / maç kanalı; başvuru kanalına görsel panel (Başvur /
   Başvurumu Geri Çek; başvuru sayısı panelde). Veritabanında olan direkt katılır, olmayana yalnızca **isim + ID** formu (mevki yok)
   → `insertApproved` + `welcomeAddedPlayer` (takım başvurusuyla aynı giriş). Başvuruları Kapat → Kurayı Çek ve Başlat (geri alınamaz):
-  rastgele, tek eleme, tek maç 2×3 dk, beraberlik yok; 2'nin kuvveti değilse eksik kadar oyuncu 1. turu **bay** geçer (eşit aralıklı).
+  rastgele, tek eleme, tek maç 2×3 dk, beraberlik yok; turdaki oyuncu sayısı tekse yalnızca **1 oyuncu bay** geçer (kullanıcı kararı 2026-10-11: "57 kişide 56 oynasın, 1 bay"; 1. turda kurada rastgele, sonraki turlarda henüz bay geçmemiş en sondaki galip).
   3.lük maçı yok (yarı finalde elenenler 3.-4.). Fikstür kanalına tur fikstürü görseli (sonuçla düzenlenir; 16 maç/görsel) + canlı eleme
   ağacı (≤ 64 oyuncu) + şampiyon görseli. Her maça maç kanalında alt başlık (iki oyuncu etiketli, saati yazışarak ayarlarlar; lig saat
   ayarlama sistemi YOK). Sonuç: oyuncu **Sonucu Bildir** → bildirenin rakibi ya da yetkili **Onayla**; rakip itiraz edip kendi skorunu

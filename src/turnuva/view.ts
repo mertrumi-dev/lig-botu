@@ -165,7 +165,7 @@ export function buildCard(t: Tournament, s: CardState) {
   if (s.roundText) lines.push(`**Tur:** ${s.roundText} · ${s.roundDone}/${s.roundTotal} maç kesin`);
   if (s.championName) lines.push(`**Şampiyon:** 🏆 ${s.championName}`);
   if (t.status === "open") lines.push("", "Başvurular bitince **Başvuruları Kapat**, sonra **Kurayı Çek ve Başlat**.");
-  if (t.status === "closed") lines.push("", "Kura rastgele çekilir. Oyuncu sayısı 2'nin kuvveti değilse eksik kadar oyuncu 1. turu bay geçer.");
+  if (t.status === "closed") lines.push("", "Kura rastgele çekilir. Oyuncu sayısı tekse yalnızca 1 oyuncu turu bay geçer.");
   if (t.status === "running") lines.push("", "Sonuçları oyuncular alt başlıktan bildirir; rakip ya da yetkili onaylar. Tur bitince sıradaki tur kendiliğinden açılır.");
   const embed = new EmbedBuilder().setColor(MANAGE_COLOR).setTitle(`⚔️ ${t.name}`).setDescription(lines.join("\n")).setFooter({ text: FOOTER });
 

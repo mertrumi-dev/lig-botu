@@ -344,7 +344,8 @@ function advanceIfRoundDone(db: Database, t: Tournament): { newRound: number | n
     return { newRound: null, finished: true };
   }
   const next = t.currentRound + 1;
-  insertSlots(db, t.id, next, nextRoundSlots(round.map((m) => m.winner!)));
+  const hadBye = new Set(listTMatches(db, t.id).filter(isBye).map((m) => m.p1));
+  insertSlots(db, t.id, next, nextRoundSlots(round.map((m) => m.winner!), hadBye));
   db.prepare("UPDATE tournaments SET current_round = ? WHERE id = ?").run(next, t.id);
   return { newRound: next, finished: false };
 }
