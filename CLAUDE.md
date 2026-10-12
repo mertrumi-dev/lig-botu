@@ -194,7 +194,7 @@ bot aynı anda yalnızca bir makinede çalışır.
   tutulmadığından oyuncu kadrodayken takımının oynadığı (played/forfeit) maçlar — kadro aralığı transfer/fesih tarihleriyle,
   maç tarihi `match_scheduling.deadline_at` (yoksa bildirim tarihi); kart altbilgisinde yazar. **Görünüm (2026-09-26):** tek PNG, Maçkolik sayfasına benzer
   açık tema (koyu üst şerit, beyaz başlık kartı + sağda piyasa değeri kutusu, başlık şeritli kutular/tablolar; Barlow fontu) + Rush/Ranked
-  kutusu; `src/profil/image.ts`. Çizim hata verirse eski yazılı kartlar (`view.ts`) gönderilir. Kod: `src/profil/{data,image,view}.ts`.
+  kutusu; başlıktaki fotoğraf oyuncunun **Discord profil fotoğrafı** (kullanıcı isteği 2026-10-12; `src/discord/avatar.ts`, /kart ile ortak; alınamazsa baş harfler); `src/profil/image.ts`. Çizim hata verirse eski yazılı kartlar (`view.ts`) gönderilir. Kod: `src/profil/{data,image,view}.ts`.
 - **Piyasa değeri (Transfermarkt usulü; kullanıcı isteği 2026-09-20):** SEZONLUK, istatistik bazlı, milyon € (`src/deger/value.ts`,
   saf formül; saklanmaz, her seferinde hesaplanır): taban 1,00 + maç 0,10 + galibiyet 0,15 / beraberlik 0,05 + mevkiye göre
   gol/asist/CS (FW 0,5/0,3/0,1 · OS 0,4/0,4/0,1 · DEF 0,4/0,3/0,3 · GK 0,5/0,4/0,6 · mevkisiz 0,4/0,3/0,3) + maçın adamı 0,50 +

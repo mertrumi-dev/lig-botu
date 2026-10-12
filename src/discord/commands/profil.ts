@@ -9,6 +9,7 @@ import { getCurrentSeason } from "../../db/seasons.ts";
 import { searchPlayers } from "../../profil/data.ts";
 import { playerProfilePayload } from "../../profil/payload.ts";
 import type { AppContext, SlashCommand } from "../types.ts";
+import { discordPhoto } from "../avatar.ts";
 import { EPHEMERAL, msg } from "../ui.ts";
 
 export async function playerAutocomplete(interaction: AutocompleteInteraction<"cached">, ctx: AppContext): Promise<void> {
@@ -45,7 +46,9 @@ export const profil: SlashCommand = {
       playerId = p.id;
     }
     await interaction.deferReply();
-    const payload = await playerProfilePayload(ctx.db, ctx.config.dataDir, playerId, getCurrentSeason(ctx.db, interaction.guildId));
+    const discordUserId = findById(ctx.db, playerId)?.discordUserId;
+    const photo = discordUserId ? await discordPhoto(interaction.guild, discordUserId) : null;
+    const payload = await playerProfilePayload(ctx.db, ctx.config.dataDir, playerId, getCurrentSeason(ctx.db, interaction.guildId), photo);
     if (!payload) return void (await interaction.editReply(msg.error("Oyuncu bulunamadı.")));
     await interaction.editReply(payload);
   },

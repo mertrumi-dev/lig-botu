@@ -330,7 +330,7 @@ describe("1v1 turnuva: veritabanı akışı", () => {
     assert.deepEqual([lrow.homeName, lrow.homeScore, lrow.awayScore, lrow.awayName, lrow.result], [name(m!.p2!), 1, 5, name(m!.p1), "M"]);
     assert.equal(loser.honours.tournamentRunnerUp, 1);
 
-    const png = await renderPlayerProfileImage({ profile: winner, avatarPath: null, teamLogoPath: null });
+    const png = await renderPlayerProfileImage({ profile: winner, photo: null, teamLogoPath: null });
     assert.ok(png.length > 1000);
     const json = JSON.stringify(buildPlayerProfileEmbeds(winner, null).map((e) => e.toJSON()));
     assert.ok(!json.includes("1v1 Turnuvaları"));

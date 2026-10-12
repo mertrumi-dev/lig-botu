@@ -191,10 +191,19 @@ describe("profiller (veritabanı)", () => {
   it("profil görselleri (Maçkolik düzeni): geçerli PNG, 1400 genişlik, içerik arttıkça uzar; resim/logo yoksa da çizilir", async () => {
     const pngSize = (b: Buffer) => ({ sig: b.subarray(1, 4).toString(), w: b.readUInt32BE(16), h: b.readUInt32BE(20) });
     const p = loadPlayerProfile(db, players[0]![2]!, getCurrentSeason(db, GUILD))!;
-    const pi = pngSize(await renderPlayerProfileImage({ profile: p, avatarPath: null, teamLogoPath: null }));
+    const pi = pngSize(await renderPlayerProfileImage({ profile: p, photo: null, teamLogoPath: null }));
     assert.equal(pi.sig, "PNG");
     assert.equal(pi.w, 1400);
     assert.ok(pi.h > 1000 && pi.h < 9000, `oyuncu yüksekliği ${pi.h}`);
+    // Discord fotoğrafı verilince baş harfler yerine o çizilir; bozuk fotoğraf görseli düşürmez
+    const { createCanvas } = await import("@napi-rs/canvas");
+    const c = createCanvas(64, 64);
+    const cx = c.getContext("2d");
+    cx.fillStyle = "#00ff00";
+    cx.fillRect(0, 0, 64, 64);
+    const withPhoto = await renderPlayerProfileImage({ profile: p, photo: c.toBuffer("image/png"), teamLogoPath: null });
+    assert.notDeepEqual(withPhoto, await renderPlayerProfileImage({ profile: p, photo: null, teamLogoPath: null }));
+    assert.equal(pngSize(await renderPlayerProfileImage({ profile: p, photo: Buffer.from("bozuk"), teamLogoPath: null })).sig, "PNG");
     const t = loadTeamProfile(db, teamIds[0]!)!;
     const small = pngSize(await renderTeamProfileImage({ profile: t, logoPath: null }));
     assert.equal(small.sig, "PNG");

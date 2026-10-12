@@ -4,7 +4,7 @@
 //   Maçkolik'te olmayan tek ek: ELO / Ranked (ortak puan) kutusu.
 // Yükseklik içeriğe göre uzar: önce uzun bir tuvale çizilir, sonra kullanılan kısım kesilir. Saf çizim (veri → PNG).
 
-import { GlobalFonts, createCanvas, type Canvas, type SKRSContext2D } from "@napi-rs/canvas";
+import { GlobalFonts, createCanvas, loadImage, type Canvas, type Image, type SKRSContext2D } from "@napi-rs/canvas";
 import { fileURLToPath } from "node:url";
 import { formatValue, valueBreakdown } from "../deger/value.ts";
 import { LEVEL_THRESHOLDS, MODES, levelFor } from "../elo/rating.ts";
@@ -243,7 +243,7 @@ function valueBox(ctx: SKRSContext2D, x: number, y: number, w: number, h: number
   for (const [i, l] of lines.entries()) txt(ctx, l, x + 24, y + 128 + i * 30, { max: w - 40, w: 500, px: 18, color: "#c9ccd2" });
 }
 
-async function headerCard(ctx: SKRSContext2D, y: number, o: { image: string | null; imageName: string; round: boolean; title: string; subtitle: string; chips: ReadonlyArray<{ text: string; color: string }>; info: ReadonlyArray<readonly [string, string]>; infoIcon?: { row: number; path: string }; value: { title: string; big: string; lines: readonly string[] } }): Promise<number> {
+async function headerCard(ctx: SKRSContext2D, y: number, o: { image: string | null; photo?: Buffer | null; imageName: string; round: boolean; title: string; subtitle: string; chips: ReadonlyArray<{ text: string; color: string }>; info: ReadonlyArray<readonly [string, string]>; infoIcon?: { row: number; path: string }; value: { title: string; big: string; lines: readonly string[] } }): Promise<number> {
   const h = 290;
   rr(ctx, PAD, y, INNER, h, 14, K.card);
   // fotoğraf / logo
@@ -251,7 +251,7 @@ async function headerCard(ctx: SKRSContext2D, y: number, o: { image: string | nu
   const px = PAD + 30;
   const py = y + 30;
   rr(ctx, px, py, ph, ph, 12, K.tile);
-  const img = await loadImageCached(o.image);
+  const img = o.photo ? await loadImage(o.photo).catch((): Image | null => null) : await loadImageCached(o.image);
   if (img) {
     if (o.round) {
       ctx.save();
@@ -437,8 +437,8 @@ function eloSection(ctx: SKRSContext2D, x: number, y: number, w: number, lines: 
 
 export interface PlayerImageInput {
   readonly profile: PlayerProfile;
-  /** Profil resminin diskteki tam yolu */
-  readonly avatarPath: string | null;
+  /** Oyuncunun Discord profil fotoğrafı (PNG); yoksa baş harfler */
+  readonly photo: Buffer | null;
   /** Güncel takım logosunun diskteki tam yolu */
   readonly teamLogoPath: string | null;
 }
@@ -455,7 +455,8 @@ export async function renderPlayerProfileImage(input: PlayerImageInput): Promise
   const role = cur?.team && cur.team.role !== "player" ? `${cur.team.role.toUpperCase()} Kaptan` : null;
   const topElo = ELO_RANKED_ACTIVE && p.elo[0] && p.elo[0].matches > 0 ? p.elo[0] : undefined;
   y = await headerCard(ctx, y, {
-    image: input.avatarPath,
+    image: null,
+    photo: input.photo,
     imageName: p.player.gameName,
     round: true,
     title: p.player.gameName,

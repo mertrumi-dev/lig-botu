@@ -20,14 +20,15 @@ export interface ProfilePayload {
 const existing = (p: string | null) => (p && existsSync(p) ? p : null);
 
 /** Oyuncu profili; oyuncu yoksa null. */
-export async function playerProfilePayload(db: Database, dataDir: string, playerId: number, season: Season | null): Promise<ProfilePayload | null> {
+/** `photo`: oyuncunun Discord profil fotoğrafı (src/discord/avatar.ts); yoksa görselde baş harfler. */
+export async function playerProfilePayload(db: Database, dataDir: string, playerId: number, season: Season | null, photo: Buffer | null = null): Promise<ProfilePayload | null> {
   const profile = loadPlayerProfile(db, playerId, season);
   if (!profile) return null;
   const teamApp = profile.current?.team ? findApplicationById(db, profile.current.team.id) : null;
   const teamLogo = teamApp ? uploadAbsolutePath(dataDir, teamApp.logoPath) : null;
   try {
-    // Asıl görünüm: Maçkolik düzeninde tek görsel (src/profil/image.ts). Kayıttaki görsel oyun içi profil ekran görüntüsüdür, fotoğraf olarak çizilmez.
-    const png = await renderPlayerProfileImage({ profile, avatarPath: null, teamLogoPath: existing(teamLogo) });
+    // Asıl görünüm: Maçkolik düzeninde tek görsel (src/profil/image.ts). Fotoğraf Discord avatarı; kayıttaki oyun içi ekran görüntüsü çizilmez.
+    const png = await renderPlayerProfileImage({ profile, photo, teamLogoPath: existing(teamLogo) });
     return { files: [new AttachmentBuilder(png, { name: `profil-${profile.player.id}.png` })] };
   } catch (err) {
     // Görsel çizilemezse eski yazılı kartlar

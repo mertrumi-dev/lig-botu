@@ -4,7 +4,7 @@
 //   /kart isim:<ara>     → oyun içi isim / ID ile arama (otomatik tamamlama, /profil ile aynı)
 // Reytingler bu sezonun onaylı maçlarından her seferinde yeniden hesaplanır (src/kart/rating.ts); fotoğraf Discord avatarıdır.
 
-import { AttachmentBuilder, InteractionContextType, SlashCommandBuilder, type Guild } from "discord.js";
+import { AttachmentBuilder, InteractionContextType, SlashCommandBuilder } from "discord.js";
 import { findActiveByUser, findById } from "../../db/players.ts";
 import { getCurrentSeason } from "../../db/seasons.ts";
 import { renderPlayerCardImage } from "../../gorsel/kart.ts";
@@ -18,21 +18,7 @@ import { uploadAbsolutePath } from "../../storage/uploads.ts";
 import type { SlashCommand } from "../types.ts";
 import { EPHEMERAL, msg, ui } from "../ui.ts";
 import { playerAutocomplete } from "./profil.ts";
-
-const PHOTO_MAX_BYTES = 4 * 1024 * 1024;
-
-/** Oyuncunun Discord avatarı (sunucu avatarı öncelikli). Üye bulunamaz ya da indirilemezse null → kartta baş harfler. */
-async function discordPhoto(guild: Guild, userId: string): Promise<Buffer | null> {
-  try {
-    const member = await guild.members.fetch(userId);
-    const res = await fetch(member.displayAvatarURL({ extension: "png", size: 512, forceStatic: true }), { signal: AbortSignal.timeout(8000) });
-    if (!res.ok) return null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    return buf.length > 0 && buf.length <= PHOTO_MAX_BYTES ? buf : null;
-  } catch {
-    return null;
-  }
-}
+import { discordPhoto } from "../avatar.ts";
 
 export const kart: SlashCommand = {
   data: new SlashCommandBuilder()
