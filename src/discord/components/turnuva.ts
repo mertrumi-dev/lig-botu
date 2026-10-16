@@ -12,6 +12,9 @@ import {
   TurnuvaError,
   addEntry,
   cancelTournament,
+  correctResult,
+  correctableMatches,
+  correctionTarget,
   createTournament,
   decideMatch,
   entryCount,
@@ -38,11 +41,14 @@ import { validateGameId, validateGameName } from "../../kayit/validation.ts";
 import { welcomeAddedPlayer } from "../../kayit/welcome.ts";
 import { log } from "../../logger.ts";
 import { firstRoundByes, parseGoals, roundCount, scoreProblem } from "../../turnuva/bracket.ts";
-import { afterDecision, announceStart, cleanupReset, matchNames, openRoundThreads, playerInfo, postReport, publishRound, refreshApplyPanel, refreshBracket, roundText } from "../../turnuva/flow.ts";
+import { afterCorrection, afterDecision, announceStart, cleanupReset, matchNames, openRoundThreads, playerInfo, postReport, publishRound, refreshApplyPanel, refreshBracket, roundText } from "../../turnuva/flow.ts";
 import {
   TV_FIELDS,
   TV_IDS,
   buildApplyModal,
+  buildCorrectionActions,
+  buildCorrectionPicker,
+  buildCorrectionScoreModal,
   buildCard,
   buildFixModal,
   buildForfeitPicker,
@@ -63,7 +69,7 @@ export { TV_IDS };
 type Replyable = ButtonInteraction<"cached"> | ModalSubmitInteraction<"cached"> | StringSelectMenuInteraction<"cached">;
 
 /** Ana yönetici işlemleri (turnuva kurulumu). */
-const ADMIN_ACTIONS = new Set(["panel", "yeni", "yeniform", "sec", "kart", "ayar", "ayarform", "panelat", "kapat", "ac", "kura", "kuraonay", "iptal", "iptalonay", "yenile", "sifirla", "sifirlaonay", "degis", "degisform"]);
+const ADMIN_ACTIONS = new Set(["panel", "yeni", "yeniform", "sec", "kart", "ayar", "ayarform", "panelat", "kapat", "ac", "kura", "kuraonay", "iptal", "iptalonay", "yenile", "sifirla", "sifirlaonay", "degis", "degisform", "gduzelt", "gmac", "gskor", "gskorform", "ghukmen"]);
 const MAIN_ADMIN_ONLY = msg.error("Turnuva yönetimini yalnızca ana yönetici yapabilir.", "Yetki yok");
 
 export const turnuvaHandler: ComponentHandler = {
@@ -97,6 +103,11 @@ export const turnuvaHandler: ComponentHandler = {
       if (action === "sifirlaonay" && interaction.isButton()) return await handleReset(interaction, ctx, id);
       if (action === "degis" && interaction.isButton()) return await handleSwapButton(interaction, ctx, id);
       if (action === "degisform" && interaction.isModalSubmit()) return await handleSwapForm(interaction, ctx, id);
+      if (action === "gduzelt" && interaction.isButton()) return await handleCorrectAsk(interaction, ctx, id);
+      if (action === "gmac" && interaction.isStringSelectMenu()) return await handleCorrectPick(interaction, ctx, Number.parseInt(interaction.values[0] ?? "", 10));
+      if (action === "gskor" && interaction.isButton()) return await handleCorrectScoreButton(interaction, ctx, id);
+      if (action === "gskorform" && interaction.isModalSubmit()) return await handleCorrect(interaction, ctx, id, "score");
+      if (action === "ghukmen" && interaction.isButton() && Number.isInteger(id2)) return await handleCorrect(interaction, ctx, id, id2);
       if (action === "basvur" && interaction.isButton()) return await handleApply(interaction, ctx, id);
       if (action === "basvurform" && interaction.isModalSubmit()) return await handleApplyForm(interaction, ctx, id);
       if (action === "geri" && interaction.isButton()) return await handleWithdraw(interaction, ctx, id);
@@ -366,6 +377,72 @@ async function handleSwapForm(interaction: ModalSubmitInteraction<"cached">, ctx
   ];
   await interaction.editReply({ embeds: [withWarnings(ui.success("Oyuncu değiştirildi", lines.join("\n")), warnings)] });
   await audit(ctx, interaction.guild, { action: `1v1 turnuva oyuncu değişikliği: ${t.name}`, actorId: interaction.user.id, lines: [...lines, ...warnings.map((x) => `⚠️ ${x}`)] });
+}
+
+// ---------------------------------------------------------------- Sonuç düzeltme (yetkili yanlış galip seçtiyse; 2026-10-16)
+
+async function handleCorrectAsk(interaction: ButtonInteraction<"cached">, ctx: AppContext, id: number): Promise<void> {
+  const t = await requireTournament(interaction, ctx, id);
+  if (!t) return;
+  const list = correctableMatches(ctx.db, t.id);
+  if (list.length === 0) {
+    return void (await interaction.reply({ ...msg.info("Düzeltilebilir sonuç yok", "Yalnızca bu turun ya da bir önceki turun kesinleşmiş maçları düzeltilebilir; önceki turda galibin sonraki maçı oynandıysa o sonuç artık değişmez."), ...EPHEMERAL }));
+  }
+  const items = list.map((m) => {
+    const n = matchNames(ctx, m);
+    return { id: m.id, label: `${roundText(t, m.round)} · ${n.p1} vs ${n.p2}`, description: `Şu an: ${playerInfo(ctx, m.winner).name} tur atladı (${m.forfeit ? "hükmen" : `${m.p1Score ?? "-"}-${m.p2Score ?? "-"}`})` };
+  });
+  await interaction.reply({
+    embeds: [ui.warning("Hangi sonuç düzeltilsin?", "Yanlış girilmiş sonucu seç. Galip değişirse sonraki tur maçında eski galibin yerine doğru oyuncu girer, o maçın alt başlığı yeni oyuncuyla yeniden açılır.")],
+    components: buildCorrectionPicker(t, items),
+    ...EPHEMERAL,
+  });
+}
+
+async function handleCorrectPick(interaction: StringSelectMenuInteraction<"cached">, ctx: AppContext, matchId: number): Promise<void> {
+  const x = await requireMatch(interaction, ctx, matchId);
+  if (!x) return;
+  correctionTarget(ctx.db, matchId);
+  const n = matchNames(ctx, x.m);
+  const now = x.m.forfeit ? "hükmen" : `${n.p1} ${x.m.p1Score ?? "-"} - ${x.m.p2Score ?? "-"} ${n.p2}`;
+  await interaction.update({
+    embeds: [ui.warning(`${roundText(x.t, x.m.round)} · ${n.p1} vs ${n.p2}`, `Şu anki sonuç: **${playerInfo(ctx, x.m.winner).name}** tur atladı (${now}).\nDoğru sonucu gir: skoru yeniden yaz ya da galibi seç.`)],
+    components: [buildCorrectionActions(x.m, n)],
+  });
+}
+
+async function handleCorrectScoreButton(interaction: ButtonInteraction<"cached">, ctx: AppContext, matchId: number): Promise<void> {
+  const x = await requireMatch(interaction, ctx, matchId);
+  if (!x) return;
+  correctionTarget(ctx.db, matchId);
+  await interaction.showModal(buildCorrectionScoreModal(x.m, matchNames(ctx, x.m)));
+}
+
+async function handleCorrect(interaction: ButtonInteraction<"cached"> | ModalSubmitInteraction<"cached">, ctx: AppContext, matchId: number, how: "score" | number): Promise<void> {
+  const x = await requireMatch(interaction, ctx, matchId);
+  if (!x) return;
+  if (interaction.isModalSubmit()) await interaction.deferReply(EPHEMERAL);
+  else await interaction.deferUpdate();
+  const before = playerInfo(ctx, x.m.winner).name;
+  let decision: { kind: "score"; p1Score: number; p2Score: number } | { kind: "forfeit"; winner: number };
+  if (how === "score" && interaction.isModalSubmit()) {
+    const s1 = parseGoals(interaction.fields.getTextInputValue(TV_FIELDS.p1));
+    const s2 = parseGoals(interaction.fields.getTextInputValue(TV_FIELDS.p2));
+    const problem = scoreProblem(s1, s2);
+    if (problem) return void (await interaction.editReply(msg.error(problem, "Sonuç düzeltilemedi")));
+    decision = { kind: "score", p1Score: s1!, p2Score: s2! };
+  } else if (typeof how === "number") decision = { kind: "forfeit", winner: how };
+  else return await invalid(interaction);
+  const r = correctResult(ctx.db, matchId, interaction.user.id, decision);
+  const warnings = await afterCorrection(ctx, interaction.guild, r);
+  const after = playerInfo(ctx, r.match.winner).name;
+  const lines = [
+    `${roundText(x.t, r.match.round)}: ${resultLine(ctx, r.match)}`,
+    r.winnerChanged ? `Tur atlayan **${before}** yerine **${after}** oldu.` : `Tur atlayan değişmedi (**${after}**).`,
+    ...(r.next ? [isBye(r.next) ? `**${after}** sonraki turu bay geçer.` : `Sonraki maç: **${matchNames(ctx, r.next).p1} vs ${matchNames(ctx, r.next).p2}** (alt başlığı yeni oyuncuyla açıldı).`] : []),
+  ];
+  await interaction.editReply({ embeds: [withWarnings(ui.success("Sonuç düzeltildi", lines.join("\n")), warnings)], components: [] });
+  await audit(ctx, interaction.guild, { action: `1v1 turnuva sonucu düzeltildi: ${x.t.name}`, actorId: interaction.user.id, kind: "warning", lines: [...lines, ...warnings.map((w) => `⚠️ ${w}`)] });
 }
 
 /** Fikstür görsellerini, ağacı ve açılamamış alt başlıkları yeniden dener. */

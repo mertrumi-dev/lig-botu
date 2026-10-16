@@ -42,6 +42,11 @@ export const TV_IDS = {
   reset: (id: number) => `tv:sifirla:${id}`,
   resetConfirm: (id: number) => `tv:sifirlaonay:${id}`,
   swap: (id: number) => `tv:degis:${id}`,
+  correct: (id: number) => `tv:gduzelt:${id}`,
+  correctSelect: (id: number, part: number) => `tv:gmac:${id}:${part}`,
+  correctScore: (matchId: number) => `tv:gskor:${matchId}`,
+  correctScoreForm: (matchId: number) => `tv:gskorform:${matchId}`,
+  correctForfeit: (matchId: number, playerId: number) => `tv:ghukmen:${matchId}:${playerId}`,
   swapForm: (id: number) => `tv:degisform:${id}`,
   apply: (id: number) => `tv:basvur:${id}`,
   applyForm: (id: number) => `tv:basvurform:${id}`,
@@ -185,7 +190,7 @@ export function buildCard(t: Tournament, s: CardState) {
   } else if (t.status === "closed") {
     row.addComponents(b(TV_IDS.setup(t.id), "Ad / Kanallar", "📡"), b(TV_IDS.reopen(t.id), "Başvuruları Aç", "🔓"), b(TV_IDS.draw(t.id), "Kurayı Çek ve Başlat", "🎲", ButtonStyle.Success), b(TV_IDS.cancel(t.id), "İptal Et", "⛔", ButtonStyle.Danger));
   } else if (t.status === "running") {
-    row.addComponents(b(TV_IDS.refresh(t.id), "Fikstürü Yenile", "🔄"));
+    row.addComponents(b(TV_IDS.refresh(t.id), "Fikstürü Yenile", "🔄"), b(TV_IDS.correct(t.id), "Sonuç Düzelt", "🛠️"));
     if (t.currentRound === 1) row.addComponents(b(TV_IDS.reset(t.id), "Kurayı Sıfırla", "♻️", ButtonStyle.Danger));
   }
   row.addComponents(b(TV_IDS.card(t.id), "Kartı Yenile", "🔁"));
@@ -212,6 +217,36 @@ export function buildSwapModal(t: Tournament): ModalBuilder {
       new LabelBuilder().setLabel("Girecek oyuncunun oyun içi ismi").setDescription("Yalnızca veritabanında kaydı yoksa gerekir.").setTextInputComponent(text(TV_FIELDS.swapName, false, "Oyundaki adı", GAME_NAME_MIN, GAME_NAME_MAX)),
       new LabelBuilder().setLabel("Girecek oyuncunun oyun içi ID'si").setDescription("Yalnızca veritabanında kaydı yoksa gerekir.").setTextInputComponent(text(TV_FIELDS.swapId, false, "#c48f57", 3, 13)),
     );
+}
+
+/** Yetkili "Sonuç Düzelt": düzeltilebilir kesin maçların listesi (seçim başına 25, en fazla 5 seçim). */
+export function buildCorrectionPicker(t: Tournament, items: ReadonlyArray<{ id: number; label: string; description: string }>) {
+  const rows: ActionRowBuilder<StringSelectMenuBuilder>[] = [];
+  for (let i = 0; i < items.length && rows.length < 5; i += 25) {
+    const part = items.slice(i, i + 25);
+    rows.push(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(TV_IDS.correctSelect(t.id, rows.length))
+          .setPlaceholder(items.length > 25 ? `Düzeltilecek maç (${i + 1}-${i + part.length})` : "Düzeltilecek maçı seç")
+          .addOptions(part.map((x) => new StringSelectMenuOptionBuilder().setValue(String(x.id)).setLabel(x.label.slice(0, 100)).setDescription(x.description.slice(0, 100)))),
+      ),
+    );
+  }
+  return rows;
+}
+
+/** Seçilen maç için düzeltme yolları: skoru yeniden yaz ya da hükmenle galibi seç. */
+export function buildCorrectionActions(m: TMatch, n: MatchNames) {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(TV_IDS.correctScore(m.id)).setLabel("Skoru Yeniden Yaz").setEmoji("✏️").setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(TV_IDS.correctForfeit(m.id, m.p1)).setLabel(`${n.p1} kazansın`.slice(0, 80)).setEmoji("⚖️").setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(TV_IDS.correctForfeit(m.id, m.p2!)).setLabel(`${n.p2} kazansın`.slice(0, 80)).setEmoji("⚖️").setStyle(ButtonStyle.Danger),
+  );
+}
+
+export function buildCorrectionScoreModal(m: TMatch, n: MatchNames): ModalBuilder {
+  return buildFixModal(m, n).setCustomId(TV_IDS.correctScoreForm(m.id)).setTitle("Sonucu Düzelt (yetkili)");
 }
 
 // ---------------------------------------------------------------- Başvuru
