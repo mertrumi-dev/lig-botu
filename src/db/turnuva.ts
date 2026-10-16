@@ -419,6 +419,99 @@ function advanceIfRoundDone(db: Database, t: Tournament): { newRound: number | n
   return { newRound: next, finished: false };
 }
 
+// ---------------------------------------------------------------- Yetkili sonuç düzeltme (kullanıcı isteği 2026-10-16)
+
+export interface CorrectionTarget {
+  readonly match: TMatch;
+  /** Galibin girdiği sonraki tur maçı (sonuç bu turdaysa null). */
+  readonly next: TMatch | null;
+}
+
+/**
+ * Kesinleşmiş bir sonucun düzeltilebilir olup olmadığı. Düzeltilebilir: bu turun kesin maçı ya da bir önceki turun kesin maçı
+ * (galibinin girdiği maç henüz oynanmamışsa). Bay maçı ve bitmiş turnuva düzeltilmez. Uygun değilse TurnuvaError.
+ */
+export function correctionTarget(db: Database, matchId: number): CorrectionTarget {
+  const m = findTMatch(db, matchId);
+  if (!m) throw new TurnuvaError("Maç bulunamadı.");
+  const t = findTournament(db, m.tournamentId)!;
+  if (t.status !== "running") throw new TurnuvaError(t.status === "finished" ? "Turnuva bitti; sonuç artık düzeltilemez." : "Turnuva sürmüyor.");
+  if (isBye(m)) throw new TurnuvaError("Bay geçilen maçta sonuç olmaz.");
+  if (m.status !== "done") throw new TurnuvaError("Bu maçın sonucu henüz kesinleşmedi; maçın alt başlığındaki yetkili butonlarını kullan.");
+  if (m.round === t.currentRound) return { match: m, next: null };
+  if (m.round !== t.currentRound - 1) throw new TurnuvaError("Yalnızca bu turun ya da bir önceki turun sonucu düzeltilebilir.");
+  const next = listTMatches(db, t.id, t.currentRound).find((x) => x.p1 === m.winner || x.p2 === m.winner) ?? null;
+  if (!next) throw new TurnuvaError("Galibin sonraki tur maçı bulunamadı.");
+  if (!isBye(next) && next.status === "done") throw new TurnuvaError("Galibin sonraki tur maçı oynandı; bu sonuç artık düzeltilemez.");
+  return { match: m, next };
+}
+
+export interface CorrectionResult {
+  readonly match: TMatch;
+  /** Galip değiştiyse güncellenen sonraki tur maçı; değişmediyse null. */
+  readonly next: TMatch | null;
+  /** Sonraki maçın silinmesi gereken eski alt başlığı (yeni oyuncuyla yeniden açılır). */
+  readonly oldNextThreadId: string | null;
+  readonly winnerChanged: boolean;
+}
+
+/**
+ * Yetkili, kesinleşmiş sonucu düzeltir (yanlış galip seçildiyse). Galip değişirse sonraki tur maçında eski galibin yerine yeni galip
+ * girer ve o maç (bildirilmiş skor dahil) sıfırlanır. Tek işlem.
+ */
+export function correctResult(db: Database, matchId: number, by: string, d: { kind: "score"; p1Score: number; p2Score: number } | { kind: "forfeit"; winner: number }): CorrectionResult {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const { match: m, next } = correctionTarget(db, matchId);
+    let winner: number;
+    if (d.kind === "score") {
+      if (d.p1Score === d.p2Score) throw new TurnuvaError("Maç berabere bitemez (altın gol).");
+      winner = d.p1Score > d.p2Score ? m.p1 : m.p2!;
+      db.prepare(`UPDATE tournament_matches SET p1_score = ?, p2_score = ?, winner_player_id = ?, forfeit = 0, decided_by = ?, decided_at = ${NOW} WHERE id = ?`).run(d.p1Score, d.p2Score, winner, by, matchId);
+    } else {
+      if (!isSide(m, d.winner)) throw new TurnuvaError("Hükmen galibi bu maçın oyuncusu olmalı.");
+      winner = d.winner;
+      db.prepare(`UPDATE tournament_matches SET p1_score = NULL, p2_score = NULL, winner_player_id = ?, forfeit = 1, decided_by = ?, decided_at = ${NOW} WHERE id = ?`).run(winner, by, matchId);
+    }
+    const winnerChanged = winner !== m.winner;
+    let oldNextThreadId: string | null = null;
+    if (winnerChanged && next) {
+      const col = next.p1 === m.winner ? "p1_player_id" : "p2_player_id";
+      if (isBye(next)) {
+        db.prepare(`UPDATE tournament_matches SET ${col} = ?, winner_player_id = ? WHERE id = ?`).run(winner, winner, next.id);
+      } else {
+        oldNextThreadId = next.threadId;
+        db.prepare(`UPDATE tournament_matches SET ${col} = ?, status = 'open', p1_score = NULL, p2_score = NULL, reported_by_player_id = NULL, reported_at = NULL, thread_id = NULL WHERE id = ?`).run(winner, next.id);
+      }
+    }
+    db.exec("COMMIT");
+    return { match: findTMatch(db, matchId)!, next: winnerChanged && next ? findTMatch(db, next.id) : null, oldNextThreadId, winnerChanged };
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/** Yetkili "Sonuç Düzelt" listesi: düzeltilebilir kesin maçlar (bu tur ve bir önceki tur). */
+export function correctableMatches(db: Database, tournamentId: number): TMatch[] {
+  const t = findTournament(db, tournamentId);
+  if (!t || t.status !== "running") return [];
+  const out: TMatch[] = [];
+  for (const r of [t.currentRound, t.currentRound - 1]) {
+    if (r < 1) continue;
+    for (const m of listTMatches(db, t.id, r)) {
+      if (isBye(m) || m.status !== "done") continue;
+      try {
+        correctionTarget(db, m.id);
+        out.push(m);
+      } catch {
+        // düzeltilemez
+      }
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- Tur fikstür mesajları
 
 export function roundMessages(db: Database, tournamentId: number, round: number): string[] {

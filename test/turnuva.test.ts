@@ -10,6 +10,8 @@ import {
   TurnuvaError,
   addEntry,
   cancelTournament,
+  correctResult,
+  correctableMatches,
   createTournament,
   decideMatch,
   entryCount,
@@ -271,6 +273,62 @@ describe("1v1 turnuva: veritabanı akışı", () => {
     startTournament(db, t.id, () => 0.5);
     assert.throws(() => replaceEntry(db, t.id, players[0]!, players[4]!), /Kurayı Sıfırla/);
     assert.equal(entryCount(db, t.id), 4);
+  });
+
+  it("sonuç düzeltme: yarı finalde yanlış galip → finalde doğru oyuncu, final sıfırlanır; final oynanınca/bitince düzeltilmez", () => {
+    const t = make(4);
+    setRegistrationOpen(db, t.id, false);
+    startTournament(db, t.id, () => 0.5);
+    const sf = listTMatches(db, t.id, 1);
+    assert.equal(sf.length, 2);
+    const wrong = decideMatch(db, sf[0]!.id, "admin", { kind: "forfeit", winner: sf[0]!.p1 }); // yanlışlıkla p1
+    assert.equal(wrong.newRound, null);
+    // bu turun kesin maçı da düzeltilebilir
+    assert.deepEqual(correctableMatches(db, t.id).map((m) => m.id), [sf[0]!.id]);
+    const r2 = decideMatch(db, sf[1]!.id, "admin", { kind: "score", p1Score: 3, p2Score: 1 });
+    assert.equal(r2.newRound, 2);
+    const final = listTMatches(db, t.id, 2)[0]!;
+    assert.ok([final.p1, final.p2].includes(sf[0]!.p1));
+    setMatchThread(db, final.id, "eski-konu");
+    reportScore(db, final.id, final.p1, 2, 0);
+    assert.deepEqual(new Set(correctableMatches(db, t.id).map((m) => m.id)), new Set([sf[0]!.id, sf[1]!.id]));
+
+    const c = correctResult(db, sf[0]!.id, "admin", { kind: "forfeit", winner: sf[0]!.p2! });
+    assert.equal(c.winnerChanged, true);
+    assert.equal(c.oldNextThreadId, "eski-konu");
+    assert.equal(c.match.winner, sf[0]!.p2);
+    const fixed = listTMatches(db, t.id, 2)[0]!;
+    assert.ok([fixed.p1, fixed.p2].includes(sf[0]!.p2!));
+    assert.ok(![fixed.p1, fixed.p2].includes(sf[0]!.p1));
+    assert.ok([fixed.p1, fixed.p2].includes(sf[1]!.p1)); // diğer yarı finalin galibi yerinde
+    assert.equal(fixed.status, "open");
+    assert.equal(fixed.p1Score, null);
+    assert.equal(fixed.threadId, null);
+    assert.equal(findTournament(db, t.id)!.currentRound, 2);
+
+    // galip aynı kalırsa sonraki maç bozulmaz
+    const same = correctResult(db, sf[1]!.id, "admin", { kind: "score", p1Score: 4, p2Score: 2 });
+    assert.equal(same.winnerChanged, false);
+    assert.equal(same.next, null);
+    assert.throws(() => correctResult(db, sf[1]!.id, "admin", { kind: "score", p1Score: 2, p2Score: 2 }), /berabere/);
+
+    // final oynanınca yarı final düzeltilemez; turnuva bitince hiçbir şey
+    const done = decideMatch(db, fixed.id, "admin", { kind: "score", p1Score: 1, p2Score: 0 });
+    assert.equal(done.finished, true);
+    assert.throws(() => correctResult(db, sf[0]!.id, "admin", { kind: "forfeit", winner: sf[0]!.p1 }), /bitti/);
+    assert.deepEqual(correctableMatches(db, t.id), []);
+  });
+
+  it("sonuç düzeltme: sonraki maç oynandıysa önceki tur düzeltilemez", () => {
+    const t = make(4);
+    setRegistrationOpen(db, t.id, false);
+    startTournament(db, t.id, () => 0.5);
+    const sf = listTMatches(db, t.id, 1);
+    for (const m of sf) decideMatch(db, m.id, "admin", { kind: "forfeit", winner: m.p1 });
+    assert.equal(findTournament(db, t.id)!.currentRound, 2);
+    // final henüz oynanmadı → iki yarı final de düzeltilebilir
+    assert.equal(correctableMatches(db, t.id).length, 2);
+    assert.throws(() => correctResult(db, sf[0]!.id, "admin", { kind: "forfeit", winner: 99999 }), /oyuncusu/);
   });
 
   it("kura sıfırlama: 1. turda maçlar silinir, turnuva kapalıya döner, oyuncu çıkarılıp yeniden çekilir; kesin maç varsa olmaz", () => {

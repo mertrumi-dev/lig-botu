@@ -17,6 +17,7 @@ import {
   setBracketMessage,
   setMatchThread,
   setRoundMessages,
+  type CorrectionResult,
   type DecideResult,
   type ResetLeftovers,
   type TMatch,
@@ -378,4 +379,31 @@ export async function cleanupReset(guild: Guild, t: Tournament, left: ResetLefto
   }
   if (failed > 0) log.warn("Turnuva kura sıfırlama: bazı mesaj/konular silinemedi", { tournamentId: t.id, failed });
   return failed > 0 ? [`${failed} eski fikstür mesajı / maç konusu silinemedi (izin); elle silinebilir.`] : [];
+}
+
+/** Yetkili sonuç düzeltmesinden sonra (2026-10-16): maç konusuna not, galip değiştiyse sonraki maçın konusu yeni oyuncuyla yeniden açılır, fikstür ve ağaç yenilenir. */
+export async function afterCorrection(ctx: AppContext, guild: Guild, r: CorrectionResult): Promise<string[]> {
+  const t = findTournament(ctx.db, r.match.tournamentId)!;
+  const m = r.match;
+  const warnings: string[] = [];
+  const winner = playerInfo(ctx, m.winner);
+  const th = await matchThread(guild, m);
+  if (th) {
+    const img = await matchImage(ctx, t, m);
+    const line = `🛠️ Yetkili sonucu düzeltti: **${winner.name}** ${m.forfeit ? "hükmen " : ""}tur atladı.`;
+    await th.send({ content: line, ...(img ? { files: [img] } : {}), allowedMentions: { users: [] } }).catch(() => null);
+    await th.setArchived(true).catch(() => null);
+  }
+  if (r.oldNextThreadId) {
+    const old = await guild.channels.fetch(r.oldNextThreadId).catch(() => null);
+    if (old && !(await old.delete("1v1 turnuva: önceki tur sonucu düzeltildi").then(() => true).catch(() => false))) warnings.push("Sonraki maçın eski alt başlığı silinemedi (izin); elle silinebilir.");
+  }
+  warnings.push(...(await publishRound(ctx, guild, t, m.round)));
+  if (r.next) {
+    warnings.push(...(await publishRound(ctx, guild, t, r.next.round)));
+    warnings.push(...(await openRoundThreads(ctx, guild, t, r.next.round)));
+  }
+  await refreshBracket(ctx, guild, t.id);
+  log.info("1v1 turnuva sonucu düzeltildi", { tournamentId: t.id, matchId: m.id, winner: m.winner, nextMatchId: r.next?.id ?? null });
+  return warnings;
 }
