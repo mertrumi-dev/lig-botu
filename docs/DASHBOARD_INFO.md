@@ -1,17 +1,18 @@
 ---
-project: lig-botu (TYL BOT)
+product: TYL BOT (lig-botu)
 repo: mertrumi-dev/lig-botu
-type: bot
+type: discord botu
 language: TypeScript (Node.js 24+, type-stripping ile `node src/index.ts`) + discord.js 14, @napi-rs/canvas, node:sqlite
 runs_on: VPS (Windows Server) — kaynak: deploy/README.md, deploy/*.ps1
 run_method: Windows Zamanlanmış Görev (Scheduled Task) "TPL Bot" → deploy/run-bot.cmd döngüsü (SYSTEM)
 status: canlı (kaynak: CLAUDE.md "2026-09-26'da TYL sunucusunda çalışmaya başladı"; bu dosya yazılırken çalışma durumu ölçülmedi)
 ---
 
-## 1. Ne yapıyor
+## 1. Ürün ne yapıyor
 Mamoball oyununun Discord üzerinden yürütülen TYL ligini yöneten Discord botu. Takım başvurusu, fikstür ve günlük hafta
 paylaşımı (her gün 02:00 TR), saat ayarlama, maç sonucu bildirme/onay, puan tablosu, transfer, kupa, 1v1 turnuva, hazırlık
-maçı eşleştirme ve profil/görsel kartlarını üretir. Tüm etkileşim Discord slash komutları, butonlar ve formlar üzerinden.
+maçı eşleştirme ve profil/görsel kartlarını üretir. Kullananlar: TYL Discord sunucusundaki oyuncular, takım kaptanları ve
+yetkililer; tüm etkileşim Discord slash komutları, butonlar ve formlar üzerinden.
 
 ## 2. Nerede ve nasıl çalışıyor
 - Sunucu: Windows Server (adres burada yazılmaz). Klasör düzeni (`deploy/README.md`):
