@@ -1,0 +1,52 @@
+import { PermissionFlagsBits } from "discord.js";
+import type { League, LeagueChannelKey } from "../db/leagues.ts";
+
+export type LeagueChannelGroup = "mac" | "krallik" | "transfer";
+
+export const LEAGUE_CHANNEL_GROUPS: Record<LeagueChannelGroup, { readonly label: string;
+readonly description: string }> = {
+  mac: { label: "Maç kanalları", description: "Sonuç onay, sonuçlar, saat ayarlama, günün maçları, duyuru" },
+  krallik: { label: "Krallık kanalları", description: "Krallık; isteğe bağlı ayrı haftanın oyuncusu / haftanın takımı" },
+  transfer: { label: "Transfer kanalları", description: "Transfer dönemi mesajı ve transferler; isteğe bağlı ayrı fesih kanalı" },
+};
+
+export interface LeagueChannelSetting {
+  readonly key: LeagueChannelKey;
+  readonly group: LeagueChannelGroup;
+  readonly label: string;
+  readonly description: string;
+
+  readonly needs: readonly bigint[];
+
+  readonly optional?: true;
+}
+
+const VIEW_SEND_EMBED = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks];
+const WITH_FILES = [...VIEW_SEND_EMBED, PermissionFlagsBits.AttachFiles];
+const WITH_THREADS = [...WITH_FILES, PermissionFlagsBits.CreatePublicThreads, PermissionFlagsBits.SendMessagesInThreads];
+
+export const LEAGUE_CHANNEL_SETTINGS: readonly LeagueChannelSetting[] = [
+  { key: "resultReviewChannelId", group: "mac", label: "Maç sonuç onay kanalı", description: "Kaptan sonuç bildirimleri; yetkili onaylar; itiraz konuları burada açılır.", needs: WITH_THREADS },
+  { key: "resultsChannelId", group: "mac", label: "Maç sonuçları kanalı", description: "Onaylanan sonuçlar istatistikleriyle burada yayınlanır.", needs: WITH_FILES },
+  { key: "scheduleChannelId", group: "mac", label: "Saat ayarlama kanalı", description: "Haftalık Saat Ayarla mesajı; her maç için konu (thread) açılır.", needs: WITH_THREADS },
+  { key: "dailyMatchesChannelId", group: "mac", label: "Günün maçları kanalı", description: "Kesinleşen maç saatleri ve ertelemeler (görsel kart).", needs: WITH_FILES },
+  { key: "announceChannelId", group: "mac", label: "Duyuru kanalı (isteğe bağlı)", description: "Takım adı/logo değişikliği, yerine gelen takım, sezon takımları duyuruları.", needs: WITH_FILES, optional: true },
+  { key: "kingsChannelId", group: "krallik", label: "Krallık kanalı", description: "Her gün fikstürle gol/asist/CS kralları; ayrı kanal yoksa maçın adamı ve haftanın takımı da.", needs: WITH_FILES },
+  { key: "potwChannelId", group: "krallik", label: "Haftanın oyuncusu kanalı (isteğe bağlı)", description: "Maçın adamı görseli buraya düşer; boşsa krallık kanalına.", needs: WITH_FILES, optional: true },
+  { key: "totwChannelId", group: "krallik", label: "Haftanın takımı kanalı (isteğe bağlı)", description: "Haftanın takımı görseli buraya düşer; boşsa krallık kanalına.", needs: WITH_FILES, optional: true },
+  { key: "transferChannelId", group: "transfer", label: "Transfer kanalı (isteğe bağlı)", description: "Transfer dönemi mesajı (butonlar) ve transfer talepleri (görsel kart); dönem açmak için gerekir.", needs: WITH_FILES, optional: true },
+  { key: "releaseChannelId", group: "transfer", label: "Fesih kanalı (isteğe bağlı)", description: "Fesihler (görsel kart) buraya düşer; boşsa transfer kanalına.", needs: WITH_FILES, optional: true },
+];
+
+export function leagueChannelsOf(group: LeagueChannelGroup): LeagueChannelSetting[] {
+  return LEAGUE_CHANNEL_SETTINGS.filter((s) => s.group === group);
+}
+
+export function isLeagueChannelGroup(raw: string | undefined): raw is LeagueChannelGroup {
+  return raw === "mac" || raw === "krallik" || raw === "transfer";
+}
+
+export function missingLeagueChannels(league: Pick<League, LeagueChannelKey>): string[] {
+  return LEAGUE_CHANNEL_SETTINGS.filter((s) => !s.optional && !league[s.key]).map((s) => s.label);
+}
+

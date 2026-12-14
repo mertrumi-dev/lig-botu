@@ -1,0 +1,39 @@
+import type { Validation } from "../kayit/validation.ts";
+
+export const LEAGUE_NAME_MIN = 2;
+export const LEAGUE_NAME_MAX = 32;
+export const LEAGUE_TEAMS_MIN = 2;
+
+export const LEAGUE_TEAMS_MAX = 25;
+
+export const FORFEIT_RIGHTS_PER_HALF = 3;
+
+export const FORFEIT_SCORE = 3;
+export const POSTPONE_RIGHTS_PER_HALF = 3;
+
+export function validateLeagueName(raw: string): Validation<string> {
+
+  const name = raw.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim();
+  if (name.length < LEAGUE_NAME_MIN) return { ok: false, error: `Lig adı en az ${LEAGUE_NAME_MIN} karakter olmalı.` };
+  if (name.length > LEAGUE_NAME_MAX) return { ok: false, error: `Lig adı en fazla ${LEAGUE_NAME_MAX} karakter olabilir.` };
+  if (name.includes("@") || name.includes("#")) return { ok: false, error: "Lig adı '@' veya '#' içeremez." };
+  return { ok: true, value: name };
+}
+
+export function validateTeamCount(raw: string): Validation<number> {
+  const n = Number.parseInt(raw.trim(), 10);
+  if (!Number.isInteger(n) || String(n) !== raw.trim()) return { ok: false, error: "Takım sayısı tam sayı olmalı (örn. 8)." };
+  if (n < LEAGUE_TEAMS_MIN || n > LEAGUE_TEAMS_MAX) {
+    return { ok: false, error: `Takım sayısı ${LEAGUE_TEAMS_MIN}-${LEAGUE_TEAMS_MAX} arasında olmalı.` };
+  }
+  return { ok: true, value: n };
+}
+
+export function validateTeamSelection(teamCount: number, rawIds: readonly string[]): Validation<number[]> {
+  const ids = [...new Set(rawIds.map((v) => Number.parseInt(v, 10)).filter((n) => Number.isInteger(n)))];
+  if (ids.length !== teamCount) {
+    return { ok: false, error: `Takım sayısı ${teamCount} girildi ama ${ids.length} takım seçildi. Sayı ile seçim eşleşmeli.` };
+  }
+  return { ok: true, value: ids };
+}
+

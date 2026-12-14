@@ -1,0 +1,120 @@
+import {
+  AttachmentBuilder,
+  type ActionRowBuilder,
+  type ButtonBuilder,
+  type Guild,
+} from "discord.js";
+import { listOpenDisputes } from "../db/disputes.ts";
+import { closedTeamIds, getLeagueTeamIds, slotAliases, type League } from "../db/leagues.ts";
+import { findMatchById, listMatches, type Match } from "../db/matches.ts";
+import { getSeasonById } from "../db/seasons.ts";
+import { findApplicationById } from "../db/teams.ts";
+import type { AppContext } from "../discord/types.ts";
+import { log } from "../logger.ts";
+import { uploadAbsolutePath } from "../storage/uploads.ts";
+import { byeTeams, totalRounds } from "./fixture.ts";
+import { renderStandingsImage, renderWeekImage, type ImageTeamMap } from "./image.ts";
+import { standingsText, weekText, type TeamMap } from "./render.ts";
+import { TIEBREAK_NOTE, computeStandings } from "./standings.ts";
+import { reportButtonRow } from "../mac/view.ts";
+
+export function leagueTeamMap(ctx: AppContext, leagueId: number, teamIds: readonly number[]): TeamMap {
+  const closed = new Set(closedTeamIds(ctx.db, leagueId));
+  const map = new Map<number, { name: string;
+  roleId: string | null;
+  logoPath: string | null }>();
+  for (const id of teamIds) {
+    const app = findApplicationById(ctx.db, id);
+    map.set(id, {
+      name: `${app?.name ?? `#${id}`}${closed.has(id) ? " (kapandı)" : ""}`,
+      roleId: app?.roleId ?? null,
+      logoPath: app ? uploadAbsolutePath(ctx.config.dataDir, app.logoPath) : null,
+    });
+  }
+  return map;
+}
+
+function imageTeams(teams: TeamMap): ImageTeamMap {
+  return new Map([...teams].map(([id, t]) => [id, { id, name: t.name, logoPath: t.logoPath }]));
+}
+
+function seasonNumber(ctx: AppContext, league: League): number {
+  return getSeasonById(ctx.db, league.seasonId)?.number ?? 0;
+}
+
+async function send(guild: Guild, channelId: string, content: string, files: readonly AttachmentBuilder[], what: string, components: ActionRowBuilder<ButtonBuilder>[] = []): Promise<string | null> {
+  try {
+    const channel = await guild.channels.fetch(channelId);
+    if (!channel || !channel.isTextBased() || !channel.isSendable()) {
+      log.error("Lig kanalı bulunamadı veya yazılabilir değil", { channelId, what });
+      return `${what} gönderilemedi: kanal bulunamadı ya da bot yazamıyor (<#${channelId}>).`;
+    }
+    await channel.send({ content, files: [...files], components });
+    return null;
+  } catch (err) {
+    log.error("Lig kanalına gönderim başarısız", { err, channelId, what });
+    return `${what} gönderilemedi (<#${channelId}>); kanal izinlerini kontrol edin.`;
+  }
+}
+
+async function weekAttachment(ctx: AppContext, league: League, round: number, teamIds: readonly number[], matches: readonly Match[], teams: TeamMap): Promise<AttachmentBuilder> {
+  const roundMatches = matches.filter((m) => m.round === round);
+  const png = await renderWeekImage({
+    leagueName: league.name,
+    seasonNumber: seasonNumber(ctx, league),
+    round,
+    totalRounds: totalRounds(teamIds.length),
+    matches: roundMatches,
+    byes: byeTeams(teamIds, roundMatches.map((m) => ({ home: m.homeTeamId, away: m.awayTeamId }))),
+    teams: imageTeams(teams),
+  });
+  return new AttachmentBuilder(png, { name: `fikstur-hafta-${round}.png` });
+}
+
+export async function postWeek(guild: Guild, ctx: AppContext, league: League, round: number, day: Date): Promise<string | null> {
+  const teamIds = getLeagueTeamIds(ctx.db, league.id);
+  const teams = leagueTeamMap(ctx, league.id, teamIds);
+  const matches = listMatches(ctx.db, league.id, round);
+  const file = await weekAttachment(ctx, league, round, teamIds, matches, teams);
+  const text = weekText(league, round, totalRounds(teamIds.length), day, teamIds, matches, teams);
+
+  return send(guild, league.fixtureChannelId, text, [file], `${round}. hafta fikstürü`, [reportButtonRow()]);
+}
+
+export async function standingsAttachment(ctx: AppContext, league: League, playedRounds: number): Promise<Buffer> {
+  const teamIds = getLeagueTeamIds(ctx.db, league.id);
+  const teams = leagueTeamMap(ctx, league.id, teamIds);
+  const names = new Map([...teams].map(([id, t]) => [id, t.name]));
+
+  const alias = slotAliases(ctx.db, league.id);
+  const owner = (id: number) => alias.get(id) ?? id;
+  const rows = computeStandings(
+    teamIds,
+    listMatches(ctx.db, league.id).map((m) => ({ home: owner(m.homeTeamId), away: owner(m.awayTeamId), homeScore: m.homeScore, awayScore: m.awayScore, status: m.status, unreported: m.unreported })),
+    names,
+  );
+  return renderStandingsImage({
+    leagueName: league.name,
+    seasonNumber: seasonNumber(ctx, league),
+    playedRounds,
+    totalRounds: totalRounds(teamIds.length),
+    rows,
+    teams: imageTeams(teams),
+  });
+}
+
+export function disputeLines(ctx: AppContext, leagueId: number): string[] {
+  const name = (id: number) => findApplicationById(ctx.db, id)?.name ?? `#${id}`;
+  return listOpenDisputes(ctx.db, leagueId).map((d) => {
+    const m = findMatchById(ctx.db, d.matchId);
+    return m ? `⚖️ İtirazlı maç: ${name(m.homeTeamId)} – ${name(m.awayTeamId)} (itiraz #${d.id}, yetkili kararı bekliyor)` : `⚖️ İtiraz #${d.id} bekliyor`;
+  });
+}
+
+export async function postStandings(guild: Guild, ctx: AppContext, league: League, playedRounds: number): Promise<string | null> {
+  const rounds = totalRounds(getLeagueTeamIds(ctx.db, league.id).length);
+  const file = new AttachmentBuilder(await standingsAttachment(ctx, league, playedRounds), { name: "puan-tablosu.png" });
+  const text = [standingsText(league, playedRounds, rounds), ...disputeLines(ctx, league.id), `-# ${TIEBREAK_NOTE}`].join("\n");
+  return send(guild, league.standingsChannelId, text, [file], "Puan tablosu");
+}
+

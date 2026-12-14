@@ -1,0 +1,25 @@
+{
+  "name": "lig-botu",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mamoball TPL lig yönetim botu (Discord)",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/index.ts",
+    "deploy": "node src/deploy-commands.ts",
+    "check": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "seed:test": "node scripts/seed-test.ts"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.0.9",
+    "discord.js": "^14.27.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.5",
+    "typescript": "~5.9.3"
+  }
+}
